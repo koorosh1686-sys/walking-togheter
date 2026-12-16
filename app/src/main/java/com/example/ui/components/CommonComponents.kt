@@ -1,0 +1,592 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.domain.logic.FitnessMetricsCalculator
+import com.example.domain.model.AntiCheatStatus
+import com.example.domain.model.RaceResult
+import com.example.ui.theme.CharcoalElevated
+import com.example.ui.theme.CharcoalPanel
+import com.example.ui.theme.DeepForestBackground
+import com.example.ui.theme.DeepForestShadow
+import com.example.ui.theme.LimeAccent
+import com.example.ui.theme.LimeAccentMuted
+import com.example.ui.theme.MetricCardStyle
+import com.example.ui.theme.OnLimeDark
+import com.example.ui.theme.PanelBorder
+import com.example.ui.theme.StatusInvalid
+import com.example.ui.theme.StatusReview
+import com.example.ui.theme.StatusValid
+import com.example.ui.theme.StatusWarning
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+
+@Composable
+fun TopographicBackground(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(DeepForestShadow, DeepForestBackground, DeepForestBackground)
+            )
+        )
+        val lineColor = Color(0xFF143530).copy(alpha = 0.42f)
+        val stepCount = 7
+        for (i in 0 until stepCount) {
+            val yBase = size.height * (0.08f + i * 0.13f)
+            val path = Path().apply {
+                moveTo(0f, yBase)
+                cubicTo(
+                    size.width * 0.28f, yBase - 42f - (i * 8f),
+                    size.width * 0.65f, yBase + 46f + (i * 5f),
+                    size.width, yBase - 18f
+                )
+            }
+            drawPath(
+                path = path,
+                color = lineColor,
+                style = Stroke(width = 1.6f)
+            )
+        }
+    }
+}
+
+@Composable
+fun WalkingTogetherTopBar(
+    userInitials: String,
+    hasActiveRace: Boolean,
+    onAvatarClick: () -> Unit,
+    onLiveBadgeClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(LimeAccentMuted)
+                    .border(1.dp, LimeAccent.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.DirectionsRun,
+                    contentDescription = "Walking Together brand icon",
+                    tint = LimeAccent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "WALKING ",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "TOGETHER",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LimeAccent
+                    )
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (hasActiveRace) {
+                Surface(
+                    onClick = onLiveBadgeClick,
+                    shape = RoundedCornerShape(50),
+                    color = LimeAccentMuted,
+                    border = BorderStroke(1.dp, LimeAccent),
+                    modifier = Modifier.testTag("top_live_badge")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(LimeAccent)
+                        )
+                        Text(
+                            text = "LIVE",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = LimeAccent
+                        )
+                    }
+                }
+            } else {
+                IconButton(
+                    onClick = onLiveBadgeClick,
+                    modifier = Modifier.testTag("top_notifications_button")
+                ) {
+                    Box {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsNone,
+                            contentDescription = "View live races",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .align(Alignment.TopEnd)
+                                .clip(CircleShape)
+                                .background(LimeAccent)
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                onClick = onAvatarClick,
+                shape = CircleShape,
+                color = CharcoalElevated,
+                border = BorderStroke(1.5.dp, LimeAccent),
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("top_profile_avatar")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = userInitials,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = LimeAccent
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FitnessPanelCard(
+    modifier: Modifier = Modifier,
+    borderColor: Color = PanelBorder,
+    backgroundColor: Color = CharcoalPanel,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val cardModifier = if (onClick != null) {
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+    } else {
+        modifier.fillMaxWidth()
+    }
+
+    Card(
+        modifier = cardModifier,
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = backgroundColor),
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun AntiCheatStatusBadge(
+    status: AntiCheatStatus,
+    score: Int,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg, icon) = when (status) {
+        AntiCheatStatus.VALID -> Triple(
+            StatusValid.copy(alpha = 0.14f),
+            StatusValid,
+            Icons.Rounded.Verified
+        )
+        AntiCheatStatus.SLIGHTLY_SUSPICIOUS -> Triple(
+            StatusWarning.copy(alpha = 0.14f),
+            StatusWarning,
+            Icons.Rounded.Shield
+        )
+        AntiCheatStatus.NEEDS_MANUAL_REVIEW -> Triple(
+            StatusReview.copy(alpha = 0.16f),
+            StatusReview,
+            Icons.Rounded.WarningAmber
+        )
+        AntiCheatStatus.INVALIDATED -> Triple(
+            StatusInvalid.copy(alpha = 0.16f),
+            StatusInvalid,
+            Icons.Rounded.Security
+        )
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(50),
+        color = bg,
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.45f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = status.label,
+                tint = fg,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = "${status.label} ($score)",
+                style = MaterialTheme.typography.labelSmall,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * Modal displaying saved Match Result & full Anti-Cheat Verification Breakdown.
+ */
+@Composable
+fun RaceResultDetailDialog(
+    result: RaceResult,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = CharcoalPanel,
+            border = BorderStroke(1.dp, PanelBorder)
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "MATCH RESULT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LimeAccent
+                        )
+                        Text(
+                            text = result.title,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = TextPrimary
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("close_result_dialog_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close match result",
+                            tint = TextSecondary
+                        )
+                    }
+                }
+
+                if (result.didWin != null) {
+                    val won = result.didWin
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (won) LimeAccentMuted else CharcoalElevated,
+                        border = BorderStroke(
+                            1.dp,
+                            if (won) LimeAccent else PanelBorder
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = if (won) LimeAccent else TextSecondary
+                                )
+                                Column {
+                                    Text(
+                                        text = when {
+                                            result.antiCheatStatus == AntiCheatStatus.INVALIDATED ->
+                                                "Disqualified by Anti-Cheat"
+                                            won -> "Victory vs ${result.opponentName ?: "Friend"}"
+                                            else -> "Runner-Up vs ${result.opponentName ?: "Friend"}"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (won) LimeAccent else TextPrimary
+                                    )
+                                    result.opponentDistanceKm?.let { oppKm ->
+                                        Text(
+                                            text = "You: ${"%.2f".format(result.distanceKm)} km • ${result.opponentName ?: "Friend"}: ${"%.2f".format(oppKm)} km",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Core Telemetry Grid
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ResultMetricBox(
+                        label = "DISTANCE",
+                        value = "${"%.2f".format(result.distanceKm)} km",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ResultMetricBox(
+                        label = "TIME",
+                        value = FitnessMetricsCalculator.formatDuration(result.elapsedSeconds),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ResultMetricBox(
+                        label = "AVG PACE",
+                        value = "${FitnessMetricsCalculator.formatPace(result.avgPaceSecPerKm)} /km",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ResultMetricBox(
+                        label = "STEPS",
+                        value = "${result.steps}",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ResultMetricBox(
+                        label = "CALORIES",
+                        value = "${result.caloriesBurned.toInt()} kcal",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                HorizontalDivider(color = PanelBorder)
+
+                // Anti-Cheat Audit Section
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "ANTI-CHEAT AUDIT",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                        AntiCheatStatusBadge(
+                            status = result.antiCheatStatus,
+                            score = result.suspicionScore
+                        )
+                    }
+                    Text(
+                        text = result.antiCheatStatus.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+
+                    if (result.triggeredEvents.isEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = CharcoalElevated
+                        ) {
+                            Text(
+                                text = "All 7 telemetry layers passed with 0 suspicious events.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StatusValid,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp)
+                            )
+                        }
+                    } else {
+                        result.triggeredEvents.forEach { ev ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = CharcoalElevated,
+                                border = BorderStroke(1.dp, PanelBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = ev.ruleName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary
+                                        )
+                                        Text(
+                                            text = ev.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "+${ev.points} pts",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = StatusWarning
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("result_done_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LimeAccent,
+                        contentColor = OnLimeDark
+                    )
+                ) {
+                    Text(
+                        text = "Done",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultMetricBox(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = CharcoalElevated,
+        border = BorderStroke(1.dp, PanelBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted
+            )
+            Text(
+                text = value,
+                style = MetricCardStyle.copy(fontSize = MaterialTheme.typography.titleLarge.fontSize),
+                color = TextPrimary,
+                maxLines = 1
+            )
+        }
+    }
+}

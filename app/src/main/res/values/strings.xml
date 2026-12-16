@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Walking Together</string>
+    <string name="tracking_channel_name">Active Race Tracking</string>
+    <string name="tracking_channel_description">Keeps GPS, step counting, and anti-cheat verification active while your race is in progress.</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_create">Race</string>
+    <string name="nav_leaderboard">Leaderboard</string>
+    <string name="nav_profile">Profile</string>
+    <string name="hero_title_top">RUN YOUR</string>
+    <string name="hero_title_accent">OWN RACE</string>
+    <string name="hero_subtitle">Every step counts. Every race makes you stronger.</string>
+    <string name="permission_location_rationale">Precise location and activity recognition keep your distance, steps, and anti-cheat trust score accurate even with the screen off.</string>
+</resources>

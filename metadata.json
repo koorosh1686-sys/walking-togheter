@@ -1,0 +1,6 @@
+{
+  "name": "Walking Together",
+  "description": "Competitive walking and running challenge app with GPS tracking, leveling, leaderboards, and multi-layer anti-cheat verification.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
