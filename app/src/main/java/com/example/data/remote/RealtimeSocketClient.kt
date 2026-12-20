@@ -1,0 +1,186 @@
+package com.example.data.remote
+
+import android.util.Log
+import com.google.firebase.auth.FirebaseAuth
+import io.socket.client.IO
+import io.socket.client.Socket
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.tasks.await
+import org.json.JSONObject
+import java.net.URI
+
+sealed class RealtimeEvent {
+    data class NewMessage(val conversationId: String, val messageId: String, val senderId: String, val senderName: String, val body: String, val createdAt: String) : RealtimeEvent()
+    data class ConversationRead(val conversationId: String, val userId: String, val readAt: String) : RealtimeEvent()
+    data class Typing(val conversationId: String, val userId: String, val displayName: String, val isTyping: Boolean) : RealtimeEvent()
+    data class IncomingCall(val call: IncomingCallEvent) : RealtimeEvent()
+    data class CallAccepted(val callId: String, val userId: String) : RealtimeEvent()
+    data class CallRejected(val callId: String, val userId: String) : RealtimeEvent()
+    data class CallEnded(val callId: String, val sessionEnded: Boolean) : RealtimeEvent()
+}
+
+class RealtimeSocketClient(
+    private val firebaseAuthProvider: () -> FirebaseAuth? = {
+        runCatching { FirebaseAuth.getInstance() }.getOrNull()
+    }
+) {
+    private var socket: Socket? = null
+
+    private val _connected = MutableStateFlow(false)
+    val connected: StateFlow<Boolean> = _connected.asStateFlow()
+
+    private val _events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 64)
+    val events: SharedFlow<RealtimeEvent> = _events.asSharedFlow()
+
+    suspend fun connect() {
+        val baseUrl = BackendConfig.wsBaseUrl.ifBlank {
+            BackendConfig.apiBaseUrl.substringBefore("/api/")
+        }.trimEnd('/')
+        if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
+            return
+        }
+
+        val currentUser = runCatching { firebaseAuthProvider()?.currentUser }.getOrNull() ?: return
+        val idToken = runCatching {
+            currentUser.getIdToken(false).await().token
+        }.getOrNull() ?: return
+
+        disconnect()
+
+        runCatching {
+            val options = IO.Options.builder()
+                .setAuth(mapOf("token" to idToken))
+                .setReconnection(true)
+                .setReconnectionAttempts(Int.MAX_VALUE)
+                .setReconnectionDelay(1500)
+                .setTransports(arrayOf("websocket", "polling"))
+                .build()
+
+            val client = IO.socket(URI.create("$baseUrl/ws"), options)
+            client.on(Socket.EVENT_CONNECT) { _connected.value = true }
+            client.on(Socket.EVENT_DISCONNECT) { _connected.value = false }
+            client.on(Socket.EVENT_CONNECT_ERROR) { args ->
+                _connected.value = false
+                Log.w(TAG, "Socket connect error: ${args.firstOrNull()}")
+            }
+
+            client.on("message:new") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                val convId = root.optString("conversation_id")
+                val msg = root.optJSONObject("message") ?: return@on
+                _events.tryEmit(
+                    RealtimeEvent.NewMessage(
+                        conversationId = convId,
+                        messageId = msg.optString("id"),
+                        senderId = msg.optString("sender_id"),
+                        senderName = msg.optString("sender_name"),
+                        body = msg.optString("body"),
+                        createdAt = msg.optString("created_at")
+                    )
+                )
+            }
+
+            client.on("message:read") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                _events.tryEmit(
+                    RealtimeEvent.ConversationRead(
+                        conversationId = root.optString("conversation_id"),
+                        userId = root.optString("user_id"),
+                        readAt = root.optString("read_at")
+                    )
+                )
+            }
+
+            client.on("conversation:typing") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                _events.tryEmit(
+                    RealtimeEvent.Typing(
+                        conversationId = root.optString("conversationId"),
+                        userId = root.optString("userId"),
+                        displayName = root.optString("displayName"),
+                        isTyping = root.optBoolean("isTyping")
+                    )
+                )
+            }
+
+            client.on("call:incoming") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                _events.tryEmit(
+                    RealtimeEvent.IncomingCall(
+                        IncomingCallEvent(
+                            callId = root.optString("call_id"),
+                            conversationId = root.optString("conversation_id"),
+                            roomName = root.optString("room_name"),
+                            type = root.optString("type", "AUDIO"),
+                            isGroup = root.optBoolean("is_group"),
+                            initiatorName = root.optString("initiator_name", "Runner"),
+                            title = root.optString("title", "Incoming Call")
+                        )
+                    )
+                )
+            }
+
+            client.on("call:accepted") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                _events.tryEmit(
+                    RealtimeEvent.CallAccepted(
+                        callId = root.optString("call_id"),
+                        userId = root.optString("user_id")
+                    )
+                )
+            }
+
+            client.on("call:rejected") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                _events.tryEmit(
+                    RealtimeEvent.CallRejected(
+                        callId = root.optString("call_id"),
+                        userId = root.optString("user_id")
+                    )
+                )
+            }
+
+            client.on("call:ended") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                _events.tryEmit(
+                    RealtimeEvent.CallEnded(
+                        callId = root.optString("call_id"),
+                        sessionEnded = root.optBoolean("session_ended", true)
+                    )
+                )
+            }
+
+            client.connect()
+            socket = client
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to initialize WebSocket: ${err.message}")
+        }
+    }
+
+    fun joinConversation(conversationId: String) {
+        socket?.emit("conversation:join", JSONObject().put("conversationId", conversationId))
+    }
+
+    fun sendTyping(conversationId: String, isTyping: Boolean) {
+        socket?.emit(
+            "conversation:typing",
+            JSONObject().put("conversationId", conversationId).put("isTyping", isTyping)
+        )
+    }
+
+    fun disconnect() {
+        socket?.disconnect()
+        socket?.off()
+        socket = null
+        _connected.value = false
+    }
+
+    companion object {
+        private const val TAG = "RealtimeSocketClient"
+    }
+}

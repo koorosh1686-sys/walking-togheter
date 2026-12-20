@@ -148,3 +148,61 @@ export class ProgressUpdateDto {
 }
 
 export class SubmitFinalResultDto extends ProgressUpdateDto {}
+
+export class SyncCompletedRaceDto {
+  @ApiProperty({ example: 'android-race-1734567890-42' })
+  @IsString()
+  @MaxLength(128)
+  client_race_key!: string;
+
+  @ApiProperty({ enum: RaceType, example: RaceType.solo })
+  @IsEnum(RaceType)
+  type!: RaceType;
+
+  @ApiProperty({ example: 15, minimum: 0, maximum: 1440 })
+  @IsInt()
+  @Min(0)
+  @Max(1440)
+  duration_minutes!: number;
+
+  @ApiProperty({ example: 900, minimum: 1 })
+  @IsInt()
+  @Min(1)
+  @Max(172_800)
+  elapsed_seconds!: number;
+
+  @ApiProperty({ example: 2150.4, minimum: 0 })
+  @IsNumber()
+  @Min(0)
+  @Max(300_000)
+  distance_meters!: number;
+
+  @ApiProperty({ example: 2840, minimum: 0 })
+  @IsInt()
+  @Min(0)
+  @Max(500_000)
+  steps!: number;
+
+  @ApiProperty({ example: 148.5, minimum: 0 })
+  @IsNumber()
+  @Min(0)
+  @Max(50_000)
+  calories!: number;
+
+  @ApiProperty({ example: 1734567890000 })
+  @IsNumber()
+  @Min(1)
+  completed_at_ms!: number;
+
+  @ApiPropertyOptional({ example: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  client_suspicion_score?: number;
+
+  @ApiPropertyOptional({ example: false })
+  @IsOptional()
+  @IsBoolean()
+  did_win?: boolean;
+}

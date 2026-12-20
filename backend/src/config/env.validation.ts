@@ -14,6 +14,12 @@ export interface AppEnvConfig {
   THROTTLE_TTL_SECONDS: number;
   THROTTLE_LIMIT: number;
   RAW_POINT_RETENTION_DAYS: number;
+  FIREBASE_PROJECT_ID: string;
+  FIREBASE_CLIENT_EMAIL: string;
+  FIREBASE_PRIVATE_KEY: string;
+  LIVEKIT_URL: string;
+  LIVEKIT_API_KEY: string;
+  LIVEKIT_API_SECRET: string;
 }
 
 // Ephemeral in-memory fallback secrets strictly for local non-production dev/test
@@ -73,5 +79,11 @@ export function validateEnv(config: Record<string, unknown>): AppEnvConfig {
     THROTTLE_LIMIT: Number.isFinite(throttleLimit) ? throttleLimit : 120,
     RAW_POINT_RETENTION_DAYS:
       Number.isFinite(retentionDays) && retentionDays >= 7 ? retentionDays : 14,
+    FIREBASE_PROJECT_ID: String(config.FIREBASE_PROJECT_ID ?? '').trim(),
+    FIREBASE_CLIENT_EMAIL: String(config.FIREBASE_CLIENT_EMAIL ?? '').trim(),
+    FIREBASE_PRIVATE_KEY: String(config.FIREBASE_PRIVATE_KEY ?? ''),
+    LIVEKIT_URL: String(config.LIVEKIT_URL ?? '').trim(),
+    LIVEKIT_API_KEY: String(config.LIVEKIT_API_KEY ?? '').trim(),
+    LIVEKIT_API_SECRET: String(config.LIVEKIT_API_SECRET ?? '').trim(),
   };
 }

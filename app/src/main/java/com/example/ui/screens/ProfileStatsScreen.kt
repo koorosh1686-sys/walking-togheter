@@ -23,10 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Settings
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.domain.logic.FitnessMetricsCalculator
 import com.example.domain.model.AccountMode
+import com.example.domain.model.AuthActionState
 import com.example.domain.model.RaceResult
 import com.example.domain.model.UserAggregateStats
 import com.example.domain.model.UserProfile
@@ -76,6 +80,9 @@ import com.example.ui.theme.LimeAccentMuted
 import com.example.ui.theme.MetricCardStyle
 import com.example.ui.theme.OnLimeDark
 import com.example.ui.theme.PanelBorder
+import com.example.ui.theme.StatusInvalid
+import com.example.ui.theme.StatusValid
+import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -89,16 +96,23 @@ fun ProfileStatsScreen(
     userStats: UserAggregateStats,
     raceHistory: List<RaceResult>,
     trackingState: LiveTrackingState,
+    authState: AuthActionState = AuthActionState(),
+    isBackendConfigured: Boolean = false,
     onOpenRaceResult: (RaceResult) -> Unit,
-    onUpdateProfile: (String, Float, Float) -> Unit,
-    onSignInWithEmail: (String, String) -> Unit,
-    onSwitchToGuest: () -> Unit,
+    onUpdateProfile: (displayName: String, weightKg: Float, dailyGoalKm: Float, bio: String?) -> Unit,
+    onNavigateToSignIn: () -> Unit,
+    onSendVerificationEmail: () -> Unit,
+    onRefreshVerificationStatus: () -> Unit,
+    onSendPasswordReset: (String) -> Unit,
+    onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit,
     onReplayIntro: () -> Unit,
     onResumeActiveRace: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showAccountSettingsDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     val initials = userProfile.displayName
         .split(" ")
@@ -111,6 +125,7 @@ fun ProfileStatsScreen(
         trackingState.lifecycle == TrackingLifecycleState.PAUSED
 
     val level = userStats.levelProgress
+    val isSignedIn = userProfile.accountMode == AccountMode.EMAIL && !userProfile.email.isNullOrBlank()
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -171,47 +186,133 @@ fun ProfileStatsScreen(
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = TextPrimary
                             )
-                            Icon(
-                                imageVector = Icons.Rounded.Verified,
-                                contentDescription = "Verified account",
-                                tint = LimeAccent,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            if (isSignedIn && userProfile.emailVerified) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Verified,
+                                    contentDescription = "Verified email",
+                                    tint = LimeAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
                         Text(
-                            text = "Level ${level.level} • ${
-                                if (userProfile.accountMode == AccountMode.EMAIL && !userProfile.email.isNullOrBlank()) {
-                                    userProfile.email
-                                } else {
-                                    "Guest Runner (${userProfile.weightKg.toInt()} kg)"
-                                }
-                            }",
+                            text = if (isSignedIn) {
+                                userProfile.email.orEmpty()
+                            } else {
+                                "Guest Runner (${userProfile.weightKg.toInt()} kg)"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
 
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = LimeAccentMuted,
-                            border = BorderStroke(1.dp, LimeAccent.copy(alpha = 0.45f))
+                        if (!userProfile.bio.isNullOrBlank()) {
+                            Text(
+                                text = userProfile.bio,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = LimeAccentMuted,
+                                border = BorderStroke(1.dp, LimeAccent.copy(alpha = 0.45f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Shield,
+                                        contentDescription = null,
+                                        tint = LimeAccent,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Level ${level.level}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = LimeAccent
+                                    )
+                                }
+                            }
+
+                            if (!userProfile.friendCode.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = CharcoalElevated,
+                                    border = BorderStroke(1.dp, PanelBorder)
+                                ) {
+                                    Text(
+                                        text = "Code: ${userProfile.friendCode}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Auth status / feedback banner
+            if (authState.infoMessage != null || authState.errorMessage != null) {
+                item {
+                    val isError = authState.errorMessage != null
+                    val tint = if (isError) StatusInvalid else StatusValid
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = tint.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                    ) {
+                        Text(
+                            text = authState.errorMessage ?: authState.infoMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tint,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+            }
+
+            // Unverified Email Reminder Banner
+            if (isSignedIn && !userProfile.emailVerified) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = StatusWarning.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Shield,
-                                    contentDescription = null,
-                                    tint = LimeAccent,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Level ${level.level} • ${userProfile.accountMode.label}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = LimeAccent
-                                )
+                                Icon(Icons.Rounded.MarkEmailRead, contentDescription = null, tint = StatusWarning)
+                                Text("Verify your email address", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = onSendVerificationEmail,
+                                    border = BorderStroke(1.dp, StatusWarning)
+                                ) {
+                                    Text("Resend Email", color = StatusWarning)
+                                }
+                                TextButton(onClick = onRefreshVerificationStatus) {
+                                    Text("I Verified", color = LimeAccent)
+                                }
                             }
                         }
                     }
@@ -258,7 +359,7 @@ fun ProfileStatsScreen(
                             icon = Icons.Rounded.Flag,
                             label = "Races Completed",
                             value = "${userStats.totalRacesCompleted}",
-                            caption = "All modes combined",
+                            caption = if (isBackendConfigured) "Cloud sync ready" else "Local Room storage",
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -274,20 +375,14 @@ fun ProfileStatsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Level Progress",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TextPrimary
-                            )
+                            Text("Level Progress", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                             Text(
                                 text = "${"%.1f".format(level.totalDistanceKm)} km / ${"%.0f".format(level.nextLevelTargetKm)} km",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = LimeAccent
                             )
                         }
-
                         Spacer(modifier = Modifier.height(12.dp))
-
                         LinearProgressIndicator(
                             progress = { level.progressFraction },
                             modifier = Modifier
@@ -297,52 +392,25 @@ fun ProfileStatsScreen(
                             color = LimeAccent,
                             trackColor = CharcoalElevated
                         )
-
                         Spacer(modifier = Modifier.height(8.dp))
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                text = "${"%.0f".format(level.currentLevelStartKm)} km",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextMuted
-                            )
-                            Text(
-                                text = "Level ${level.level}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LimeAccent
-                            )
-                            Text(
-                                text = "Level ${level.level + 1}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
+                            Text("${"%.0f".format(level.currentLevelStartKm)} km", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                            Text("Level ${level.level}", style = MaterialTheme.typography.labelSmall, color = LimeAccent)
+                            Text("Level ${level.level + 1}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
-
                         Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Star,
-                                contentDescription = null,
-                                tint = LimeAccent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Every 10 km = Next Level",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.Star, contentDescription = null, tint = LimeAccent, modifier = Modifier.size(16.dp))
+                            Text("Every 10 km = Next Level", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                         }
                     }
                 }
             }
 
-            // Recent Activity (Saved Race Results + Anti-Cheat Badges)
+            // Recent Activity
             item {
                 Box(modifier = Modifier.padding(horizontal = 20.dp)) {
                     FitnessPanelCard {
@@ -351,20 +419,10 @@ fun ProfileStatsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Recent Activity",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "${raceHistory.size} saved",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = LimeAccent
-                            )
+                            Text("Recent Activity", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            Text("${raceHistory.size} saved", style = MaterialTheme.typography.labelMedium, color = LimeAccent)
                         }
-
                         Spacer(modifier = Modifier.height(10.dp))
-
                         if (raceHistory.isEmpty()) {
                             Column(
                                 modifier = Modifier
@@ -373,33 +431,15 @@ fun ProfileStatsScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.DirectionsRun,
-                                    contentDescription = null,
-                                    tint = TextMuted,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                                Text(
-                                    text = "No races or solo runs recorded yet.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextSecondary
-                                )
-                                Text(
-                                    text = "Start a Sprint, 24h Endurance, or Solo Run to track distance and earn levels.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextMuted
-                                )
+                                Icon(Icons.AutoMirrored.Rounded.DirectionsRun, contentDescription = null, tint = TextMuted, modifier = Modifier.size(32.dp))
+                                Text("No races or solo runs recorded yet.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                Text("Start a Sprint, 24h Endurance, or Solo Run to track distance and earn levels.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
                             }
                         } else {
-                            val dateFormatter = remember {
-                                SimpleDateFormat("MMM d, HH:mm", Locale.getDefault())
-                            }
+                            val dateFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
                             raceHistory.forEachIndexed { idx, race ->
                                 if (idx > 0) {
-                                    HorizontalDivider(
-                                        color = PanelBorder,
-                                        modifier = Modifier.padding(vertical = 10.dp)
-                                    )
+                                    HorizontalDivider(color = PanelBorder, modifier = Modifier.padding(vertical = 10.dp))
                                 }
                                 Row(
                                     modifier = Modifier
@@ -418,39 +458,21 @@ fun ProfileStatsScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            imageVector = if (race.didWin == true) {
-                                                Icons.Rounded.EmojiEvents
-                                            } else {
-                                                Icons.AutoMirrored.Rounded.DirectionsRun
-                                            },
+                                            imageVector = if (race.didWin == true) Icons.Rounded.EmojiEvents else Icons.AutoMirrored.Rounded.DirectionsRun,
                                             contentDescription = null,
                                             tint = LimeAccent,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
-
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Text(race.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                                         Text(
-                                            text = race.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = TextPrimary
-                                        )
-                                        Text(
-                                            text = "${"%.2f".format(race.distanceKm)} km • ${
-                                                FitnessMetricsCalculator.formatDuration(race.elapsedSeconds)
-                                            } • ${race.caloriesBurned.toInt()} kcal",
+                                            text = "${"%.2f".format(race.distanceKm)} km • ${FitnessMetricsCalculator.formatDuration(race.elapsedSeconds)} • ${race.caloriesBurned.toInt()} kcal",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondary
                                         )
-                                        AntiCheatStatusBadge(
-                                            status = race.antiCheatStatus,
-                                            score = race.suspicionScore
-                                        )
+                                        AntiCheatStatusBadge(status = race.antiCheatStatus, score = race.suspicionScore)
                                     }
-
                                     Column(horizontalAlignment = Alignment.End) {
                                         if (race.didWin != null) {
                                             Text(
@@ -459,11 +481,7 @@ fun ProfileStatsScreen(
                                                 color = if (race.didWin) LimeAccent else TextSecondary
                                             )
                                         }
-                                        Text(
-                                            text = dateFormatter.format(Date(race.timestampMs)),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextMuted
-                                        )
+                                        Text(dateFormatter.format(Date(race.timestampMs)), style = MaterialTheme.typography.bodySmall, color = TextMuted)
                                     }
                                 }
                             }
@@ -472,7 +490,7 @@ fun ProfileStatsScreen(
                 }
             }
 
-            // Bottom Action Buttons: Settings / Account + Edit Profile
+            // Action Buttons
             item {
                 Row(
                     modifier = Modifier
@@ -488,20 +506,12 @@ fun ProfileStatsScreen(
                             .testTag("profile_settings_button"),
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, PanelBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = CharcoalPanel,
-                            contentColor = LimeAccent
-                        )
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = CharcoalPanel, contentColor = LimeAccent)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Account & Settings", maxLines = 1)
+                        Text("Account", maxLines = 1)
                     }
-
                     Button(
                         onClick = { showEditProfileDialog = true },
                         modifier = Modifier
@@ -509,16 +519,9 @@ fun ProfileStatsScreen(
                             .height(50.dp)
                             .testTag("profile_edit_button"),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = LimeAccent,
-                            contentColor = OnLimeDark
-                        )
+                        colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Edit Profile", maxLines = 1)
                     }
@@ -531,28 +534,69 @@ fun ProfileStatsScreen(
         EditProfileDialog(
             profile = userProfile,
             onDismiss = { showEditProfileDialog = false },
-            onSave = { name, weight, goal ->
-                onUpdateProfile(name, weight, goal)
+            onSave = { name, weight, goal, bio ->
+                onUpdateProfile(name, weight, goal, bio)
                 showEditProfileDialog = false
             }
         )
     }
 
     if (showAccountSettingsDialog) {
-        AccountModeDialog(
+        AccountSettingsDialog(
             profile = userProfile,
+            isSignedIn = isSignedIn,
+            isBackendConfigured = isBackendConfigured,
             onDismiss = { showAccountSettingsDialog = false },
-            onSignInEmail = { email, name ->
-                onSignInWithEmail(email, name)
+            onNavigateToSignIn = {
+                showAccountSettingsDialog = false
+                onNavigateToSignIn()
+            },
+            onSendPasswordReset = {
+                userProfile.email?.let(onSendPasswordReset)
                 showAccountSettingsDialog = false
             },
-            onSwitchToGuest = {
-                onSwitchToGuest()
+            onSignOut = {
                 showAccountSettingsDialog = false
+                onSignOut()
+            },
+            onRequestDeleteAccount = {
+                showAccountSettingsDialog = false
+                showDeleteConfirmDialog = true
             },
             onReplayIntro = {
                 showAccountSettingsDialog = false
                 onReplayIntro()
+            }
+        )
+    }
+
+    if (showDeleteConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmDialog = false },
+            containerColor = CharcoalPanel,
+            title = { Text("Delete Account?", color = StatusInvalid) },
+            text = {
+                Text(
+                    text = "This permanently deletes your account, cloud profile, and server-synced data. This action cannot be undone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirmDialog = false
+                        onDeleteAccount()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = StatusInvalid, contentColor = TextPrimary)
+                ) {
+                    Text("Delete Forever", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
             }
         )
     }
@@ -572,36 +616,13 @@ private fun ProfileStatBox(
         color = CharcoalPanel,
         border = BorderStroke(1.dp, PanelBorder)
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = LimeAccent,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(icon, contentDescription = null, tint = LimeAccent, modifier = Modifier.size(18.dp))
+                Text(label, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
-            Text(
-                text = value,
-                style = MetricCardStyle,
-                color = TextPrimary
-            )
-            Text(
-                text = caption,
-                style = MaterialTheme.typography.bodySmall,
-                color = LimeAccent
-            )
+            Text(value, style = MetricCardStyle, color = TextPrimary)
+            Text(caption, style = MaterialTheme.typography.bodySmall, color = LimeAccent)
         }
     }
 }
@@ -610,11 +631,19 @@ private fun ProfileStatBox(
 private fun EditProfileDialog(
     profile: UserProfile,
     onDismiss: () -> Unit,
-    onSave: (String, Float, Float) -> Unit
+    onSave: (String, Float, Float, String?) -> Unit
 ) {
     var name by remember { mutableStateOf(profile.displayName) }
+    var bio by remember { mutableStateOf(profile.bio.orEmpty()) }
     var weightText by remember { mutableStateOf(profile.weightKg.toInt().toString()) }
     var goalText by remember { mutableStateOf(profile.dailyGoalKm.toInt().toString()) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = LimeAccent,
+        unfocusedBorderColor = PanelBorder,
+        focusedTextColor = TextPrimary,
+        unfocusedTextColor = TextPrimary
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -622,163 +651,106 @@ private fun EditProfileDialog(
         title = { Text("Edit Runner Profile", color = TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Display Name") },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = LimeAccent,
-                        unfocusedBorderColor = PanelBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    )
-                )
-                OutlinedTextField(
-                    value = weightText,
-                    onValueChange = { weightText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Body Weight (kg, default 70)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = LimeAccent,
-                        unfocusedBorderColor = PanelBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    )
-                )
-                OutlinedTextField(
-                    value = goalText,
-                    onValueChange = { goalText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Daily Goal (km)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = LimeAccent,
-                        unfocusedBorderColor = PanelBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    )
-                )
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Display Name") }, singleLine = true, colors = fieldColors)
+                OutlinedTextField(value = bio, onValueChange = { bio = it.take(160) }, label = { Text("Bio (optional)") }, maxLines = 2, colors = fieldColors)
+                OutlinedTextField(value = weightText, onValueChange = { weightText = it.filter { ch -> ch.isDigit() } }, label = { Text("Body Weight (kg, default 70)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors)
+                OutlinedTextField(value = goalText, onValueChange = { goalText = it.filter { ch -> ch.isDigit() } }, label = { Text("Daily Goal (km)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors)
             }
         },
         confirmButton = {
             Button(
                 onClick = {
-                    val weight = weightText.toFloatOrNull() ?: 70f
-                    val goal = goalText.toFloatOrNull() ?: 5f
-                    onSave(name, weight, goal)
+                    val weight = weightText.toFloatOrNull()?.coerceIn(30f, 250f) ?: 70f
+                    val goal = goalText.toFloatOrNull()?.coerceIn(1f, 50f) ?: 5f
+                    onSave(name, weight, goal, bio.trim().ifBlank { null })
                 },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = LimeAccent,
-                    contentColor = OnLimeDark
-                )
-            ) {
-                Text("Save")
-            }
+                colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark)
+            ) { Text("Save") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = TextSecondary)
-            }
+            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
         }
     )
 }
 
 @Composable
-private fun AccountModeDialog(
+private fun AccountSettingsDialog(
     profile: UserProfile,
+    isSignedIn: Boolean,
+    isBackendConfigured: Boolean,
     onDismiss: () -> Unit,
-    onSignInEmail: (String, String) -> Unit,
-    onSwitchToGuest: () -> Unit,
+    onNavigateToSignIn: () -> Unit,
+    onSendPasswordReset: () -> Unit,
+    onSignOut: () -> Unit,
+    onRequestDeleteAccount: () -> Unit,
     onReplayIntro: () -> Unit
 ) {
-    var email by remember { mutableStateOf(profile.email ?: "") }
-    var name by remember { mutableStateOf(profile.displayName) }
-
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = CharcoalPanel,
         title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PersonOutline,
-                    contentDescription = null,
-                    tint = LimeAccent
-                )
-                Text("Account Mode", color = TextPrimary)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.PersonOutline, contentDescription = null, tint = LimeAccent)
+                Text("Account & Security", color = TextPrimary)
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Currently using ${profile.accountMode.label}. Sign in with your email to prepare your profile for cloud sync, or stay in Guest Mode.",
+                    text = if (isSignedIn) {
+                        "Signed in as ${profile.email}."
+                    } else {
+                        "Currently using Guest Mode (offline solo runs)."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Display Name") },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = LimeAccent,
-                        unfocusedBorderColor = PanelBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    )
+                Text(
+                    text = if (isBackendConfigured) "Backend API: Configured" else "Backend API: Not configured yet",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isBackendConfigured) StatusValid else StatusWarning
                 )
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it },
-                    label = { Text("Email Address") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = LimeAccent,
-                        unfocusedBorderColor = PanelBorder,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    )
-                )
+
+                HorizontalDivider(color = PanelBorder)
+
+                if (!isSignedIn) {
+                    Button(
+                        onClick = onNavigateToSignIn,
+                        colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Sign In / Create Account", fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    TextButton(onClick = onSendPasswordReset) {
+                        Text("Send Password Reset Email", color = LimeAccent)
+                    }
+                    OutlinedButton(
+                        onClick = onSignOut,
+                        border = BorderStroke(1.dp, PanelBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Sign Out", color = TextPrimary)
+                    }
+                    TextButton(onClick = onRequestDeleteAccount) {
+                        Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = StatusInvalid, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Delete Account", color = StatusInvalid)
+                    }
+                }
+
                 TextButton(
                     onClick = onReplayIntro,
                     modifier = Modifier.testTag("replay_intro_button")
                 ) {
-                    Text("Replay Intro & Sign Up Screen", color = LimeAccent)
+                    Text("Replay Intro Screen", color = TextSecondary)
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    if (email.contains("@")) {
-                        onSignInEmail(email, name)
-                    }
-                },
-                enabled = email.contains("@"),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = LimeAccent,
-                    contentColor = OnLimeDark
-                )
-            ) {
-                Text("Save Email Account")
-            }
-        },
-        dismissButton = {
-            Row {
-                if (profile.accountMode == AccountMode.EMAIL) {
-                    TextButton(onClick = onSwitchToGuest) {
-                        Text("Use Guest", color = TextSecondary)
-                    }
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Close", color = TextSecondary)
-                }
-            }
+            TextButton(onClick = onDismiss) { Text("Close", color = LimeAccent) }
         }
     )
 }

@@ -31,6 +31,7 @@ import {
   ENDURANCE_DURATION_MINUTES,
   ProgressUpdateDto,
   SubmitFinalResultDto,
+  SyncCompletedRaceDto,
 } from './dto/races.dto';
 
 type RaceWithUsers = Race & { creator: User; opponent: User | null };
@@ -872,6 +873,108 @@ export class RacesService {
         level: newLevel,
       },
     });
+  }
+
+  async syncCompletedRace(userId: string, dto: SyncCompletedRaceDto) {
+    const existing = await this.prisma.race.findUnique({
+      where: { clientRaceKey: dto.client_race_key },
+      include: { creator: true, opponent: true },
+    });
+    if (existing) {
+      if (existing.creatorId !== userId) {
+        throw new ForbiddenException('Race sync key belongs to another user.');
+      }
+      return this.formatRace(existing);
+    }
+
+    // Server-side sanity scoring for synced offline runs
+    const avgSpeedKmh =
+      dto.elapsed_seconds > 0
+        ? (dto.distance_meters / dto.elapsed_seconds) * 3.6
+        : 0;
+    let score = dto.client_suspicion_score ?? 0;
+    const events: Array<{ code: string; description: string; points: number }> = [];
+
+    if (avgSpeedKmh > 35) {
+      score += 40;
+      events.push({ code: 'SPEED_OVER_35', description: `Avg speed ${avgSpeedKmh.toFixed(1)} km/h`, points: 40 });
+    } else if (avgSpeedKmh > 28) {
+      score += 20;
+      events.push({ code: 'SPEED_OVER_28', description: `Avg speed ${avgSpeedKmh.toFixed(1)} km/h`, points: 20 });
+    }
+
+    if (dto.distance_meters >= 500 && dto.steps > 0) {
+      const expectedDist = dto.steps * 0.74;
+      const mismatch = Math.abs(dto.distance_meters - expectedDist) / dto.distance_meters;
+      if (mismatch > 0.4) {
+        score += 30;
+        events.push({ code: 'STEP_DISTANCE_MISMATCH', description: 'Step count deviates >40% from distance', points: 30 });
+      }
+    }
+
+    const decision: AntiCheatDecision =
+      score >= 100
+        ? AntiCheatDecision.INVALIDATED
+        : score >= 70
+          ? AntiCheatDecision.NEEDS_REVIEW
+          : score >= 35
+            ? AntiCheatDecision.VALID_BUT_FLAGGED
+            : AntiCheatDecision.VALID;
+
+    const countable =
+      decision === AntiCheatDecision.VALID ||
+      decision === AntiCheatDecision.VALID_BUT_FLAGGED;
+    const endTime = new Date(normalizeTimestampMs(dto.completed_at_ms));
+    const startTime = new Date(endTime.getTime() - dto.elapsed_seconds * 1000);
+
+    const race = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.race.create({
+        data: {
+          clientRaceKey: dto.client_race_key,
+          creatorId: userId,
+          type: dto.type,
+          durationMinutes: dto.duration_minutes,
+          status: countable ? RaceStatus.finished : RaceStatus.invalidated,
+          isPublic: false,
+          startTime,
+          endTime,
+          creatorReady: true,
+          creatorSubmitted: true,
+          creatorDistanceMeters: dto.distance_meters,
+          creatorSteps: dto.steps,
+          creatorCalories: dto.calories,
+          creatorSuspicionScore: score,
+          creatorClientSuspicionScore: dto.client_suspicion_score ?? null,
+          creatorAntiCheatDecision: decision,
+          creatorSuspicionEvents: events as Prisma.InputJsonValue,
+          winnerId: countable && dto.did_win ? userId : null,
+          statsApplied: countable,
+        },
+        include: { creator: true, opponent: true },
+      });
+
+      if (countable) {
+        const current = await tx.user.findUnique({ where: { id: userId } });
+        if (current) {
+          const newTotalDist = current.totalDistanceMeters + dto.distance_meters;
+          await tx.user.update({
+            where: { id: userId },
+            data: {
+              totalDistanceMeters: newTotalDist,
+              totalCalories: current.totalCalories + dto.calories,
+              totalWins: current.totalWins + (dto.did_win ? 1 : 0),
+              racesCompleted: current.racesCompleted + 1,
+              level: calculateLevel(newTotalDist),
+            },
+          });
+        }
+      }
+      return created;
+    });
+
+    await this.redis.deleteByPrefix('leaderboard:');
+    await this.invalidateLiveRaceCache();
+    return this.formatRace(race);
   }
 
   private async generateUniqueInviteCode(): Promise<string> {

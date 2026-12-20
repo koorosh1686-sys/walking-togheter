@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "821081472400",
+    "project_id": "walking-togheter",
+    "storage_bucket": "walking-togheter.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:821081472400:android:2221be4b798645ab130715",
+        "android_client_info": {
+          "package_name": "com.aistudio.walkingtogether.wtkpzq"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyALdGXumL_tC5OzR06pCKY84B0umiBNkOU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

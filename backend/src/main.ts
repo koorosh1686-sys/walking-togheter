@@ -61,6 +61,9 @@ async function bootstrap() {
     .addTag('Users')
     .addTag('Friends')
     .addTag('Races')
+    .addTag('Chat & Groups')
+    .addTag('Calls (LiveKit)')
+    .addTag('Notifications')
     .addTag('Leaderboards')
     .addTag('Training Plan')
     .build();

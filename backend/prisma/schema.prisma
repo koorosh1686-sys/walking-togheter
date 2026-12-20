@@ -35,12 +35,66 @@ enum AntiCheatDecision {
   INVALIDATED
 }
 
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum ConversationRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum MessageType {
+  TEXT
+  SYSTEM
+  RACE_INVITE
+  CALL_EVENT
+}
+
+enum CallType {
+  AUDIO
+  VIDEO
+}
+
+enum CallStatus {
+  RINGING
+  ACTIVE
+  ENDED
+  MISSED
+  REJECTED
+}
+
+enum CallParticipantStatus {
+  INVITED
+  JOINED
+  DECLINED
+  LEFT
+  MISSED
+}
+
+enum NotificationType {
+  PRIVATE_MESSAGE
+  GROUP_MESSAGE
+  INCOMING_AUDIO_CALL
+  INCOMING_VIDEO_CALL
+  GROUP_CALL
+  FRIEND_INVITE
+  RACE_INVITE
+  RACE_EVENT
+  SYSTEM
+}
+
 model User {
   id                  String   @id @default(uuid()) @db.Uuid
+  firebaseUid         String?  @unique @map("firebase_uid") @db.VarChar(128)
   email               String?  @unique @db.VarChar(255)
+  emailVerified       Boolean  @default(false) @map("email_verified")
   passwordHash        String?  @map("password_hash") @db.VarChar(255)
   displayName         String   @map("display_name") @db.VarChar(80)
   avatarUrl           String?  @map("avatar_url") @db.VarChar(512)
+  bio                 String?  @db.VarChar(300)
   friendCode          String   @unique @map("friend_code") @db.VarChar(16)
   isGuest             Boolean  @default(false) @map("is_guest")
   weightKg            Float    @default(70) @map("weight_kg")
@@ -53,19 +107,29 @@ model User {
   racesCompleted      Int      @default(0) @map("races_completed")
 
   refreshTokenHash    String?  @map("refresh_token_hash") @db.VarChar(255)
+  lastSeenAt          DateTime? @map("last_seen_at") @db.Timestamptz(3)
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  sentFriendRequests     Friendship[]        @relation("FriendRequester")
-  receivedFriendRequests Friendship[]        @relation("FriendAddressee")
-  createdRaces           Race[]              @relation("RaceCreator")
-  opponentRaces          Race[]              @relation("RaceOpponent")
-  wonRaces               Race[]              @relation("RaceWinner")
+  sentFriendRequests     Friendship[]         @relation("FriendRequester")
+  receivedFriendRequests Friendship[]         @relation("FriendAddressee")
+  createdRaces           Race[]               @relation("RaceCreator")
+  opponentRaces          Race[]               @relation("RaceOpponent")
+  wonRaces               Race[]               @relation("RaceWinner")
   progressPoints         RaceProgressPoint[]
+  deviceTokens           DeviceToken[]
+  createdConversations   Conversation[]       @relation("ConversationCreator")
+  conversationMembers    ConversationMember[]
+  sentMessages           Message[]
+  messageReceipts        MessageReceipt[]
+  initiatedCalls         CallSession[]        @relation("CallInitiator")
+  callParticipations     CallParticipant[]
+  notifications          Notification[]
 
   @@index([totalDistanceMeters(sort: Desc)])
   @@index([totalWins(sort: Desc)])
   @@index([level(sort: Desc)])
+  @@index([displayName])
   @@map("users")
 }
 
@@ -87,44 +151,45 @@ model Friendship {
 }
 
 model Race {
-  id                          String             @id @default(uuid()) @db.Uuid
-  creatorId                   String             @map("creator_id") @db.Uuid
-  opponentId                  String?            @map("opponent_id") @db.Uuid
-  type                        RaceType
-  durationMinutes             Int                @map("duration_minutes")
-  status                      RaceStatus         @default(waiting)
-  isPublic                    Boolean            @default(true) @map("is_public")
+  id                           String             @id @default(uuid()) @db.Uuid
+  clientRaceKey                String?            @unique @map("client_race_key") @db.VarChar(128)
+  creatorId                    String             @map("creator_id") @db.Uuid
+  opponentId                   String?            @map("opponent_id") @db.Uuid
+  type                         RaceType
+  durationMinutes              Int                @map("duration_minutes")
+  status                       RaceStatus         @default(waiting)
+  isPublic                     Boolean            @default(true) @map("is_public")
 
-  startTime                   DateTime?          @map("start_time") @db.Timestamptz(3)
-  endTime                     DateTime?          @map("end_time") @db.Timestamptz(3)
+  startTime                    DateTime?          @map("start_time") @db.Timestamptz(3)
+  endTime                      DateTime?          @map("end_time") @db.Timestamptz(3)
 
-  creatorReady                Boolean            @default(false) @map("creator_ready")
-  opponentReady               Boolean            @default(false) @map("opponent_ready")
-  creatorSubmitted            Boolean            @default(false) @map("creator_submitted")
-  opponentSubmitted           Boolean            @default(false) @map("opponent_submitted")
+  creatorReady                 Boolean            @default(false) @map("creator_ready")
+  opponentReady                Boolean            @default(false) @map("opponent_ready")
+  creatorSubmitted             Boolean            @default(false) @map("creator_submitted")
+  opponentSubmitted            Boolean            @default(false) @map("opponent_submitted")
 
-  creatorDistanceMeters       Float              @default(0) @map("creator_distance_meters")
-  opponentDistanceMeters      Float              @default(0) @map("opponent_distance_meters")
-  creatorSteps                Int                @default(0) @map("creator_steps")
-  opponentSteps               Int                @default(0) @map("opponent_steps")
-  creatorCalories             Float              @default(0) @map("creator_calories")
-  opponentCalories            Float              @default(0) @map("opponent_calories")
+  creatorDistanceMeters        Float              @default(0) @map("creator_distance_meters")
+  opponentDistanceMeters       Float              @default(0) @map("opponent_distance_meters")
+  creatorSteps                 Int                @default(0) @map("creator_steps")
+  opponentSteps                Int                @default(0) @map("opponent_steps")
+  creatorCalories              Float              @default(0) @map("creator_calories")
+  opponentCalories             Float              @default(0) @map("opponent_calories")
 
-  winnerId                    String?            @map("winner_id") @db.Uuid
+  winnerId                     String?            @map("winner_id") @db.Uuid
 
-  creatorSuspicionScore       Int                @default(0) @map("creator_suspicion_score")
-  opponentSuspicionScore      Int                @default(0) @map("opponent_suspicion_score")
-  creatorClientSuspicionScore Int?               @map("creator_client_suspicion_score")
-  opponentClientSuspicionScore Int?              @map("opponent_client_suspicion_score")
-  creatorAntiCheatDecision    AntiCheatDecision? @map("creator_anti_cheat_decision")
-  opponentAntiCheatDecision   AntiCheatDecision? @map("opponent_anti_cheat_decision")
-  creatorSuspicionEvents      Json               @default("[]") @map("creator_suspicion_events")
-  opponentSuspicionEvents     Json               @default("[]") @map("opponent_suspicion_events")
+  creatorSuspicionScore        Int                @default(0) @map("creator_suspicion_score")
+  opponentSuspicionScore       Int                @default(0) @map("opponent_suspicion_score")
+  creatorClientSuspicionScore  Int?               @map("creator_client_suspicion_score")
+  opponentClientSuspicionScore Int?               @map("opponent_client_suspicion_score")
+  creatorAntiCheatDecision     AntiCheatDecision? @map("creator_anti_cheat_decision")
+  opponentAntiCheatDecision    AntiCheatDecision? @map("opponent_anti_cheat_decision")
+  creatorSuspicionEvents       Json               @default("[]") @map("creator_suspicion_events")
+  opponentSuspicionEvents      Json               @default("[]") @map("opponent_suspicion_events")
 
-  statsApplied                Boolean            @default(false) @map("stats_applied")
-  inviteCode                  String?            @unique @map("invite_code") @db.VarChar(16)
-  createdAt                   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt                   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  statsApplied                 Boolean            @default(false) @map("stats_applied")
+  inviteCode                   String?            @unique @map("invite_code") @db.VarChar(16)
+  createdAt                    DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   creator        User                @relation("RaceCreator", fields: [creatorId], references: [id], onDelete: Cascade)
   opponent       User?               @relation("RaceOpponent", fields: [opponentId], references: [id], onDelete: SetNull)
@@ -166,4 +231,147 @@ model RaceProgressPoint {
   @@index([raceId, userId, recordedAt(sort: Asc)])
   @@index([expiresAt])
   @@map("race_progress_points")
+}
+
+model DeviceToken {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  token      String   @unique @db.VarChar(512)
+  platform   String   @default("android") @db.VarChar(32)
+  deviceName String?  @map("device_name") @db.VarChar(120)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+model Conversation {
+  id            String           @id @default(uuid()) @db.Uuid
+  type          ConversationType
+  title         String?          @db.VarChar(120)
+  description   String?          @db.VarChar(400)
+  avatarUrl     String?          @map("avatar_url") @db.VarChar(512)
+  directKey     String?          @unique @map("direct_key") @db.VarChar(120)
+  creatorId     String           @map("creator_id") @db.Uuid
+  lastMessageAt DateTime?        @map("last_message_at") @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator      User                 @relation("ConversationCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  members      ConversationMember[]
+  messages     Message[]
+  callSessions CallSession[]
+
+  @@index([lastMessageAt(sort: Desc)])
+  @@map("conversations")
+}
+
+model ConversationMember {
+  id             String           @id @default(uuid()) @db.Uuid
+  conversationId String           @map("conversation_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  role           ConversationRole @default(MEMBER)
+  lastReadAt     DateTime?        @map("last_read_at") @db.Timestamptz(3)
+  muted          Boolean          @default(false)
+  joinedAt       DateTime         @default(now()) @map("joined_at") @db.Timestamptz(3)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+  @@map("conversation_members")
+}
+
+model Message {
+  id             String      @id @default(uuid()) @db.Uuid
+  conversationId String      @map("conversation_id") @db.Uuid
+  senderId       String      @map("sender_id") @db.Uuid
+  type           MessageType @default(TEXT)
+  body           String      @db.VarChar(4000)
+  metadata       Json        @default("{}")
+  clientMsgId    String?     @map("client_msg_id") @db.VarChar(128)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt      DateTime?   @map("deleted_at") @db.Timestamptz(3)
+
+  conversation Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User             @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  receipts     MessageReceipt[]
+
+  @@unique([conversationId, clientMsgId])
+  @@index([conversationId, createdAt(sort: Desc)])
+  @@index([senderId])
+  @@map("messages")
+}
+
+model MessageReceipt {
+  id          String    @id @default(uuid()) @db.Uuid
+  messageId   String    @map("message_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  deliveredAt DateTime? @map("delivered_at") @db.Timestamptz(3)
+  readAt      DateTime? @map("read_at") @db.Timestamptz(3)
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+  @@map("message_receipts")
+}
+
+model CallSession {
+  id             String     @id @default(uuid()) @db.Uuid
+  conversationId String?    @map("conversation_id") @db.Uuid
+  initiatorId    String     @map("initiator_id") @db.Uuid
+  roomName       String     @unique @map("room_name") @db.VarChar(128)
+  type           CallType
+  isGroup        Boolean    @default(false) @map("is_group")
+  status         CallStatus @default(RINGING)
+  startedAt      DateTime   @default(now()) @map("started_at") @db.Timestamptz(3)
+  answeredAt     DateTime?  @map("answered_at") @db.Timestamptz(3)
+  endedAt        DateTime?  @map("ended_at") @db.Timestamptz(3)
+
+  conversation Conversation?     @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  initiator    User              @relation("CallInitiator", fields: [initiatorId], references: [id], onDelete: Cascade)
+  participants CallParticipant[]
+
+  @@index([conversationId, status])
+  @@index([initiatorId, status])
+  @@map("call_sessions")
+}
+
+model CallParticipant {
+  id       String                @id @default(uuid()) @db.Uuid
+  callId   String                @map("call_id") @db.Uuid
+  userId   String                @map("user_id") @db.Uuid
+  status   CallParticipantStatus @default(INVITED)
+  joinedAt DateTime?             @map("joined_at") @db.Timestamptz(3)
+  leftAt   DateTime?             @map("left_at") @db.Timestamptz(3)
+
+  call CallSession @relation(fields: [callId], references: [id], onDelete: Cascade)
+  user User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([callId, userId])
+  @@index([userId, status])
+  @@map("call_participants")
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  title     String           @db.VarChar(160)
+  body      String           @db.VarChar(500)
+  data      Json             @default("{}")
+  isRead    Boolean          @default(false) @map("is_read")
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt(sort: Desc)])
+  @@map("notifications")
 }

@@ -2,9 +2,16 @@
     <string name="app_name">Walking Together</string>
     <string name="tracking_channel_name">Active Race Tracking</string>
     <string name="tracking_channel_description">Keeps GPS, step counting, and anti-cheat verification active while your race is in progress.</string>
+    <string name="messages_channel_name">Messages &amp; Groups</string>
+    <string name="messages_channel_description">Notifications for direct messages and group chats.</string>
+    <string name="calls_channel_name">Incoming Calls</string>
+    <string name="calls_channel_description">High-priority alerts for incoming audio and video calls.</string>
+    <string name="races_channel_name">Races &amp; Invites</string>
+    <string name="races_channel_description">Updates for race invitations, starts, and results.</string>
     <string name="nav_home">Home</string>
     <string name="nav_create">Race</string>
-    <string name="nav_leaderboard">Leaderboard</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_leaderboard">Ranks</string>
     <string name="nav_profile">Profile</string>
     <string name="hero_title_top">RUN YOUR</string>
     <string name="hero_title_accent">OWN RACE</string>

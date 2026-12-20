@@ -6,9 +6,13 @@ enum class AccountMode(val label: String) {
 }
 
 data class UserProfile(
-    val id: String = "local_runner_1",
+    val id: String = "",
+    val backendUserId: String = "",
     val displayName: String = "Runner",
     val email: String? = null,
+    val emailVerified: Boolean = false,
+    val bio: String? = null,
+    val friendCode: String? = null,
     val accountMode: AccountMode = AccountMode.GUEST,
     val weightKg: Float = 70f,
     val dailyGoalKm: Float = 5f,
@@ -59,4 +63,10 @@ data class TrainingPlanDay(
     val focus: String,
     val tip: String,
     val isCompleted: Boolean = false
+)
+
+data class AuthActionState(
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+    val infoMessage: String? = null
 )

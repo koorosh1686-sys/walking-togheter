@@ -5,15 +5,20 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AntiCheatModule } from './anti-cheat/anti-cheat.module';
 import { AuthModule } from './auth/auth.module';
+import { CallsModule } from './calls/calls.module';
+import { ChatModule } from './chat/chat.module';
 import { GlobalExceptionFilter } from './common/filters/http-exception.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { ResponseEnvelopeInterceptor } from './common/interceptors/response-envelope.interceptor';
 import { validateEnv } from './config/env.validation';
+import { FirebaseModule } from './firebase/firebase.module';
 import { FriendsModule } from './friends/friends.module';
 import { HealthModule } from './health/health.module';
 import { LeaderboardsModule } from './leaderboards/leaderboards.module';
+import { NotificationsModule } from './notifications/notifications.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RacesModule } from './races/races.module';
+import { RealtimeModule } from './realtime/realtime.module';
 import { RedisModule } from './redis/redis.module';
 import { TrainingPlanModule } from './training-plan/training-plan.module';
 import { UsersModule } from './users/users.module';
@@ -38,12 +43,17 @@ import { UsersModule } from './users/users.module';
     ScheduleModule.forRoot(),
     PrismaModule,
     RedisModule,
+    FirebaseModule,
+    RealtimeModule,
+    NotificationsModule,
     HealthModule,
     AuthModule,
     UsersModule,
     FriendsModule,
     AntiCheatModule,
     RacesModule,
+    ChatModule,
+    CallsModule,
     LeaderboardsModule,
     TrainingPlanModule,
   ],

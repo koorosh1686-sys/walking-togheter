@@ -87,7 +87,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun CreateRaceScreen(
     initialMode: RaceMode,
-    onGenerateInviteCode: suspend (String) -> String,
+    onGenerateInviteCode: suspend (RaceMode, Int) -> Result<String>,
     onStartRace: (RaceConfiguration) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -100,13 +100,26 @@ fun CreateRaceScreen(
     var opponentName by rememberSaveable { mutableStateOf("Alex") }
     var friendlyMode by rememberSaveable { mutableStateOf(false) }
     var inviteCode by rememberSaveable { mutableStateOf("") }
+    var inviteError by rememberSaveable { mutableStateOf<String?>(null) }
     var permissionDeniedWarning by rememberSaveable { mutableStateOf(false) }
 
     val sprintDurations = remember { listOf(5, 10, 15, 30, 45, 60) }
 
-    LaunchedEffect(participationType, selectedMode) {
+    LaunchedEffect(participationType, selectedMode, selectedSprintMinutes) {
         if (participationType == RaceParticipationType.CHALLENGE_FRIEND && inviteCode.isEmpty()) {
-            inviteCode = onGenerateInviteCode(selectedMode.displayName)
+            val dur = when (selectedMode) {
+                RaceMode.SPRINT -> selectedSprintMinutes
+                RaceMode.ENDURANCE -> 24 * 60
+                RaceMode.SOLO -> 0
+            }
+            onGenerateInviteCode(selectedMode, dur)
+                .onSuccess { code ->
+                    inviteCode = code
+                    inviteError = null
+                }
+                .onFailure { err ->
+                    inviteError = err.message ?: "Server invite code unavailable."
+                }
         }
     }
 
@@ -437,26 +450,48 @@ fun CreateRaceScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "INVITE CODE",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextMuted
                                 )
                                 Text(
-                                    text = inviteCode.ifEmpty { "Generating..." },
+                                    text = when {
+                                        inviteCode.isNotEmpty() -> inviteCode
+                                        inviteError != null -> "Unavailable"
+                                        else -> "Generating..."
+                                    },
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = LimeAccent
+                                    color = if (inviteError != null && inviteCode.isEmpty()) StatusWarning else LimeAccent
                                 )
+                                inviteError?.let { err ->
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
                             }
                             OutlinedButton(
                                 onClick = {
                                     scope.launch {
-                                        val code = inviteCode.ifEmpty {
-                                            onGenerateInviteCode(selectedMode.displayName)
-                                                .also { inviteCode = it }
+                                        val code = if (inviteCode.isNotEmpty()) {
+                                            inviteCode
+                                        } else {
+                                            val dur = when (selectedMode) {
+                                                RaceMode.SPRINT -> selectedSprintMinutes
+                                                RaceMode.ENDURANCE -> 24 * 60
+                                                RaceMode.SOLO -> 0
+                                            }
+                                            onGenerateInviteCode(selectedMode, dur).getOrElse { err ->
+                                                inviteError = err.message ?: "Server invite code unavailable."
+                                                ""
+                                            }.also { if (it.isNotEmpty()) { inviteCode = it; inviteError = null } }
                                         }
-                                        shareRaceInvite(context, opponentName, selectedMode, code)
+                                        if (code.isNotEmpty()) {
+                                            shareRaceInvite(context, opponentName, selectedMode, code)
+                                        }
                                     }
                                 },
                                 shape = RoundedCornerShape(12.dp),

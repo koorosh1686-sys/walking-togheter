@@ -37,4 +37,10 @@ export class UpdateProfileDto {
   @Min(1)
   @Max(50)
   daily_goal_km?: number;
+
+  @ApiPropertyOptional({ example: 'Morning runner preparing for a 10K.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  bio?: string;
 }

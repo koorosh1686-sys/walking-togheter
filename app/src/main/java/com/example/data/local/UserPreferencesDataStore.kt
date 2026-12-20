@@ -17,15 +17,25 @@ private val Context.userPrefsDataStore: DataStore<Preferences> by preferencesDat
     name = "walking_together_user_prefs"
 )
 
+/**
+ * Local preferences cache ONLY. Never stores passwords or password hashes.
+ * Authentication identity is managed strictly by Firebase Authentication.
+ */
 class UserPreferencesDataStore(private val context: Context) {
     private object Keys {
+        val UID = stringPreferencesKey("firebase_uid")
+        val BACKEND_USER_ID = stringPreferencesKey("backend_user_id")
         val DISPLAY_NAME = stringPreferencesKey("display_name")
         val EMAIL = stringPreferencesKey("email")
-        val PASSWORD_HASH = stringPreferencesKey("password_hash")
+        val EMAIL_VERIFIED = booleanPreferencesKey("email_verified")
+        val BIO = stringPreferencesKey("bio")
+        val FRIEND_CODE = stringPreferencesKey("friend_code")
+        val LEGACY_PASSWORD_HASH = stringPreferencesKey("password_hash")
         val ACCOUNT_MODE = stringPreferencesKey("account_mode")
         val WEIGHT_KG = floatPreferencesKey("weight_kg")
         val DAILY_GOAL_KM = floatPreferencesKey("daily_goal_km")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
+        val LAST_FCM_TOKEN = stringPreferencesKey("last_fcm_token")
     }
 
     val userProfileFlow: Flow<UserProfile> = context.userPrefsDataStore.data.map { prefs ->
@@ -34,13 +44,13 @@ class UserPreferencesDataStore(private val context: Context) {
         }.getOrDefault(AccountMode.GUEST)
 
         UserProfile(
-            id = if (mode == AccountMode.EMAIL && !prefs[Keys.EMAIL].isNullOrBlank()) {
-                "user_${prefs[Keys.EMAIL].hashCode()}"
-            } else {
-                "guest_runner_local"
-            },
-            displayName = prefs[Keys.DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "Alex Runner",
+            id = prefs[Keys.UID]?.takeIf { it.isNotBlank() } ?: "",
+            backendUserId = prefs[Keys.BACKEND_USER_ID] ?: "",
+            displayName = prefs[Keys.DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "Runner",
             email = prefs[Keys.EMAIL],
+            emailVerified = prefs[Keys.EMAIL_VERIFIED] ?: false,
+            bio = prefs[Keys.BIO],
+            friendCode = prefs[Keys.FRIEND_CODE],
             accountMode = mode,
             weightKg = prefs[Keys.WEIGHT_KG] ?: 70f,
             dailyGoalKm = prefs[Keys.DAILY_GOAL_KM] ?: 5f,
@@ -48,51 +58,65 @@ class UserPreferencesDataStore(private val context: Context) {
         )
     }
 
+    /**
+     * Removes any insecure legacy password_hash saved by older builds.
+     */
+    suspend fun purgeLegacyPasswordHash() {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs.remove(Keys.LEGACY_PASSWORD_HASH)
+        }
+    }
+
+    suspend fun cacheAuthenticatedProfile(
+        uid: String,
+        email: String?,
+        emailVerified: Boolean,
+        displayName: String,
+        weightKg: Float,
+        dailyGoalKm: Float,
+        bio: String? = null,
+        friendCode: String? = null,
+        backendUserId: String? = null
+    ) {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs.remove(Keys.LEGACY_PASSWORD_HASH)
+            prefs[Keys.UID] = uid
+            prefs[Keys.ACCOUNT_MODE] = AccountMode.EMAIL.name
+            if (!email.isNullOrBlank()) prefs[Keys.EMAIL] = email.trim()
+            prefs[Keys.EMAIL_VERIFIED] = emailVerified
+            prefs[Keys.DISPLAY_NAME] = displayName.trim().ifEmpty { "Runner" }
+            prefs[Keys.WEIGHT_KG] = weightKg.coerceIn(30f, 250f)
+            prefs[Keys.DAILY_GOAL_KM] = dailyGoalKm.coerceIn(1f, 50f)
+            if (bio != null) prefs[Keys.BIO] = bio.trim()
+            if (!friendCode.isNullOrBlank()) prefs[Keys.FRIEND_CODE] = friendCode
+            if (!backendUserId.isNullOrBlank()) prefs[Keys.BACKEND_USER_ID] = backendUserId
+            prefs[Keys.HAS_COMPLETED_ONBOARDING] = true
+        }
+    }
+
     suspend fun updateProfile(
         displayName: String,
         weightKg: Float,
-        dailyGoalKm: Float
+        dailyGoalKm: Float,
+        bio: String? = null
     ) {
         context.userPrefsDataStore.edit { prefs ->
-            prefs[Keys.DISPLAY_NAME] = displayName.trim().ifEmpty { "Alex Runner" }
-            prefs[Keys.WEIGHT_KG] = weightKg.coerceIn(30f, 250f)
-            prefs[Keys.DAILY_GOAL_KM] = dailyGoalKm.coerceIn(1f, 50f)
-        }
-    }
-
-    suspend fun signInWithEmail(email: String, displayName: String) {
-        context.userPrefsDataStore.edit { prefs ->
-            prefs[Keys.EMAIL] = email.trim()
-            prefs[Keys.ACCOUNT_MODE] = AccountMode.EMAIL.name
-            if (displayName.isNotBlank()) {
-                prefs[Keys.DISPLAY_NAME] = displayName.trim()
-            }
-            prefs[Keys.HAS_COMPLETED_ONBOARDING] = true
-        }
-    }
-
-    suspend fun registerAccount(
-        displayName: String,
-        email: String,
-        password: String,
-        weightKg: Float,
-        dailyGoalKm: Float
-    ) {
-        context.userPrefsDataStore.edit { prefs ->
+            prefs.remove(Keys.LEGACY_PASSWORD_HASH)
             prefs[Keys.DISPLAY_NAME] = displayName.trim().ifEmpty { "Runner" }
-            prefs[Keys.EMAIL] = email.trim()
-            prefs[Keys.PASSWORD_HASH] = password.hashCode().toString()
-            prefs[Keys.ACCOUNT_MODE] = AccountMode.EMAIL.name
             prefs[Keys.WEIGHT_KG] = weightKg.coerceIn(30f, 250f)
             prefs[Keys.DAILY_GOAL_KM] = dailyGoalKm.coerceIn(1f, 50f)
-            prefs[Keys.HAS_COMPLETED_ONBOARDING] = true
+            if (bio != null) prefs[Keys.BIO] = bio.trim()
         }
     }
 
     suspend fun continueAsGuest(displayName: String = "Guest Runner", weightKg: Float = 70f) {
         context.userPrefsDataStore.edit { prefs ->
+            prefs.remove(Keys.LEGACY_PASSWORD_HASH)
+            prefs.remove(Keys.UID)
+            prefs.remove(Keys.BACKEND_USER_ID)
             prefs.remove(Keys.EMAIL)
-            prefs.remove(Keys.PASSWORD_HASH)
+            prefs.remove(Keys.EMAIL_VERIFIED)
+            prefs.remove(Keys.FRIEND_CODE)
             prefs[Keys.ACCOUNT_MODE] = AccountMode.GUEST.name
             prefs[Keys.DISPLAY_NAME] = displayName.trim().ifEmpty { "Guest Runner" }
             prefs[Keys.WEIGHT_KG] = weightKg.coerceIn(30f, 250f)
@@ -100,10 +124,15 @@ class UserPreferencesDataStore(private val context: Context) {
         }
     }
 
-    suspend fun switchToGuestMode() {
+    suspend fun clearSessionToGuest() {
         context.userPrefsDataStore.edit { prefs ->
+            prefs.remove(Keys.LEGACY_PASSWORD_HASH)
+            prefs.remove(Keys.UID)
+            prefs.remove(Keys.BACKEND_USER_ID)
             prefs.remove(Keys.EMAIL)
-            prefs.remove(Keys.PASSWORD_HASH)
+            prefs.remove(Keys.EMAIL_VERIFIED)
+            prefs.remove(Keys.FRIEND_CODE)
+            prefs.remove(Keys.BIO)
             prefs[Keys.ACCOUNT_MODE] = AccountMode.GUEST.name
         }
     }
@@ -111,6 +140,13 @@ class UserPreferencesDataStore(private val context: Context) {
     suspend fun setOnboardingCompleted(completed: Boolean) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.HAS_COMPLETED_ONBOARDING] = completed
+        }
+    }
+
+    suspend fun saveLastFcmToken(token: String?) {
+        context.userPrefsDataStore.edit { prefs ->
+            if (token.isNullOrBlank()) prefs.remove(Keys.LAST_FCM_TOKEN)
+            else prefs[Keys.LAST_FCM_TOKEN] = token
         }
     }
 }

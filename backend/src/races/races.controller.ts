@@ -21,6 +21,7 @@ import {
   JoinByCodeDto,
   ProgressUpdateDto,
   SubmitFinalResultDto,
+  SyncCompletedRaceDto,
 } from './dto/races.dto';
 import { RacesService } from './races.service';
 
@@ -55,6 +56,17 @@ export class RacesController {
   ) {
     const data = await this.racesService.getMyRaceHistory(user.id, query);
     return { success: true, data };
+  }
+
+  @HttpCode(HttpStatus.OK)
+  @Post('sync')
+  @ApiOperation({ summary: 'Idempotently sync a completed mobile race with server validation' })
+  async syncRace(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SyncCompletedRaceDto,
+  ) {
+    const data = await this.racesService.syncCompletedRace(user.id, dto);
+    return { success: true, data, message: 'Race synced' };
   }
 
   @HttpCode(HttpStatus.OK)
