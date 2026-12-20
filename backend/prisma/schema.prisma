@@ -1,0 +1,169 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum RaceType {
+  sprint
+  endurance
+  solo
+  friendly
+}
+
+enum RaceStatus {
+  waiting
+  active
+  finished
+  cancelled
+  invalidated
+}
+
+enum AntiCheatDecision {
+  VALID
+  VALID_BUT_FLAGGED
+  NEEDS_REVIEW
+  INVALIDATED
+}
+
+model User {
+  id                  String   @id @default(uuid()) @db.Uuid
+  email               String?  @unique @db.VarChar(255)
+  passwordHash        String?  @map("password_hash") @db.VarChar(255)
+  displayName         String   @map("display_name") @db.VarChar(80)
+  avatarUrl           String?  @map("avatar_url") @db.VarChar(512)
+  friendCode          String   @unique @map("friend_code") @db.VarChar(16)
+  isGuest             Boolean  @default(false) @map("is_guest")
+  weightKg            Float    @default(70) @map("weight_kg")
+  dailyGoalKm         Float    @default(5) @map("daily_goal_km")
+
+  totalDistanceMeters Float    @default(0) @map("total_distance_meters")
+  totalWins           Int      @default(0) @map("total_wins")
+  level               Int      @default(1)
+  totalCalories       Float    @default(0) @map("total_calories")
+  racesCompleted      Int      @default(0) @map("races_completed")
+
+  refreshTokenHash    String?  @map("refresh_token_hash") @db.VarChar(255)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  sentFriendRequests     Friendship[]        @relation("FriendRequester")
+  receivedFriendRequests Friendship[]        @relation("FriendAddressee")
+  createdRaces           Race[]              @relation("RaceCreator")
+  opponentRaces          Race[]              @relation("RaceOpponent")
+  wonRaces               Race[]              @relation("RaceWinner")
+  progressPoints         RaceProgressPoint[]
+
+  @@index([totalDistanceMeters(sort: Desc)])
+  @@index([totalWins(sort: Desc)])
+  @@index([level(sort: Desc)])
+  @@map("users")
+}
+
+model Friendship {
+  id          String           @id @default(uuid()) @db.Uuid
+  requesterId String           @map("requester_id") @db.Uuid
+  addresseeId String           @map("addressee_id") @db.Uuid
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  requester User @relation("FriendRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee User @relation("FriendAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+  @@index([requesterId, status])
+  @@index([addresseeId, status])
+  @@map("friendships")
+}
+
+model Race {
+  id                          String             @id @default(uuid()) @db.Uuid
+  creatorId                   String             @map("creator_id") @db.Uuid
+  opponentId                  String?            @map("opponent_id") @db.Uuid
+  type                        RaceType
+  durationMinutes             Int                @map("duration_minutes")
+  status                      RaceStatus         @default(waiting)
+  isPublic                    Boolean            @default(true) @map("is_public")
+
+  startTime                   DateTime?          @map("start_time") @db.Timestamptz(3)
+  endTime                     DateTime?          @map("end_time") @db.Timestamptz(3)
+
+  creatorReady                Boolean            @default(false) @map("creator_ready")
+  opponentReady               Boolean            @default(false) @map("opponent_ready")
+  creatorSubmitted            Boolean            @default(false) @map("creator_submitted")
+  opponentSubmitted           Boolean            @default(false) @map("opponent_submitted")
+
+  creatorDistanceMeters       Float              @default(0) @map("creator_distance_meters")
+  opponentDistanceMeters      Float              @default(0) @map("opponent_distance_meters")
+  creatorSteps                Int                @default(0) @map("creator_steps")
+  opponentSteps               Int                @default(0) @map("opponent_steps")
+  creatorCalories             Float              @default(0) @map("creator_calories")
+  opponentCalories            Float              @default(0) @map("opponent_calories")
+
+  winnerId                    String?            @map("winner_id") @db.Uuid
+
+  creatorSuspicionScore       Int                @default(0) @map("creator_suspicion_score")
+  opponentSuspicionScore      Int                @default(0) @map("opponent_suspicion_score")
+  creatorClientSuspicionScore Int?               @map("creator_client_suspicion_score")
+  opponentClientSuspicionScore Int?              @map("opponent_client_suspicion_score")
+  creatorAntiCheatDecision    AntiCheatDecision? @map("creator_anti_cheat_decision")
+  opponentAntiCheatDecision   AntiCheatDecision? @map("opponent_anti_cheat_decision")
+  creatorSuspicionEvents      Json               @default("[]") @map("creator_suspicion_events")
+  opponentSuspicionEvents     Json               @default("[]") @map("opponent_suspicion_events")
+
+  statsApplied                Boolean            @default(false) @map("stats_applied")
+  inviteCode                  String?            @unique @map("invite_code") @db.VarChar(16)
+  createdAt                   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator        User                @relation("RaceCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  opponent       User?               @relation("RaceOpponent", fields: [opponentId], references: [id], onDelete: SetNull)
+  winner         User?               @relation("RaceWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+  progressPoints RaceProgressPoint[]
+
+  @@index([status, endTime])
+  @@index([status, isPublic])
+  @@index([creatorId, status])
+  @@index([opponentId, status])
+  @@index([createdAt(sort: Desc)])
+  @@map("races")
+}
+
+model RaceProgressPoint {
+  id                    String   @id @default(uuid()) @db.Uuid
+  raceId                String   @map("race_id") @db.Uuid
+  userId                String   @map("user_id") @db.Uuid
+  recordedAt            DateTime @map("recorded_at") @db.Timestamptz(3)
+  latitude              Float
+  longitude             Float
+  accuracy              Float
+  distanceMeters        Float    @map("distance_meters")
+  steps                 Int
+  calories              Float
+  speedKmh              Float    @map("speed_kmh")
+  accelerationMagnitude Float    @map("acceleration_magnitude")
+  accelerometerFreqHz   Float?   @map("accelerometer_freq_hz")
+  mockLocation          Boolean  @default(false) @map("mock_location")
+  provider              String   @default("gps") @db.VarChar(32)
+  clientSuspicionScore  Int?     @map("client_suspicion_score")
+  isFinal               Boolean  @default(false) @map("is_final")
+  expiresAt             DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  race Race @relation(fields: [raceId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([raceId, userId, recordedAt(sort: Asc)])
+  @@index([expiresAt])
+  @@map("race_progress_points")
+}

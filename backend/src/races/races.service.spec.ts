@@ -1,0 +1,195 @@
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { AntiCheatDecision, RaceStatus, RaceType } from '@prisma/client';
+import { AntiCheatService } from '../anti-cheat/anti-cheat.service';
+import { calculateLevel } from '../common/utils/level.util';
+import { RacesService } from './races.service';
+
+describe('RacesService & Leveling', () => {
+  it('computes level using floor(total_distance_km / 10) + 1', () => {
+    expect(calculateLevel(0)).toBe(1);
+    expect(calculateLevel(9_999)).toBe(1);
+    expect(calculateLevel(10_000)).toBe(2);
+    expect(calculateLevel(25_400)).toBe(3);
+    expect(calculateLevel(128_700)).toBe(13);
+  });
+
+  function buildService() {
+    const prismaMock: {
+      race: {
+        findFirst: jest.Mock;
+        findUnique: jest.Mock;
+        create: jest.Mock;
+        update: jest.Mock;
+      };
+      user: {
+        findUnique: jest.Mock;
+        update: jest.Mock;
+      };
+      raceProgressPoint: {
+        findMany: jest.Mock;
+      };
+      $transaction: jest.Mock;
+    } = {
+      race: {
+        findFirst: jest.fn(),
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+      },
+      user: {
+        findUnique: jest.fn(),
+        update: jest.fn(),
+      },
+      raceProgressPoint: {
+        findMany: jest.fn(),
+      },
+      $transaction: jest.fn(),
+    };
+    prismaMock.$transaction.mockImplementation(
+      (fn: (tx: typeof prismaMock) => Promise<unknown>) => fn(prismaMock),
+    );
+
+    const redisMock = {
+      acquireLock: jest.fn().mockResolvedValue(true),
+      releaseLock: jest.fn().mockResolvedValue(undefined),
+      deleteByPrefix: jest.fn().mockResolvedValue(undefined),
+      publish: jest.fn().mockResolvedValue(undefined),
+      getJson: jest.fn().mockResolvedValue(null),
+      setJson: jest.fn().mockResolvedValue(undefined),
+    };
+
+    const configMock = {
+      get: jest.fn((key: string) =>
+        key === 'RAW_POINT_RETENTION_DAYS' ? 14 : undefined,
+      ),
+    } as unknown as ConfigService;
+
+    const usersMock = {
+      formatPublicUser: jest.fn((u: { id: string; displayName: string }) => ({
+        id: u.id,
+        display_name: u.displayName,
+      })),
+    };
+
+    const friendsMock = {
+      getFriendIds: jest.fn().mockResolvedValue([]),
+    };
+
+    const service = new RacesService(
+      prismaMock as never,
+      redisMock as never,
+      configMock,
+      new AntiCheatService(),
+      usersMock as never,
+      friendsMock as never,
+    );
+
+    return { service, prismaMock, redisMock };
+  }
+
+  it('rejects invalid sprint durations', async () => {
+    const { service } = buildService();
+    await expect(
+      service.createRace(
+        { id: 'u1', isGuest: false },
+        { type: RaceType.sprint, duration_minutes: 12 },
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('blocks guest users from creating ranked Sprint or Endurance races', async () => {
+    const { service } = buildService();
+    await expect(
+      service.createRace(
+        { id: 'guest1', isGuest: true },
+        { type: RaceType.endurance },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('prevents a user from starting a second active solo race', async () => {
+    const { service, prismaMock } = buildService();
+    prismaMock.race.findFirst.mockResolvedValue({
+      id: 'existing-active-race',
+      type: RaceType.solo,
+    });
+
+    await expect(
+      service.createRace(
+        { id: 'u1', isGuest: false },
+        { type: RaceType.solo },
+      ),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('does not credit user stats when a race result is invalidated', async () => {
+    const { service, prismaMock } = buildService();
+    const now = new Date();
+    const mockRace = {
+      id: 'race-1',
+      creatorId: 'u1',
+      opponentId: null,
+      type: RaceType.sprint,
+      durationMinutes: 10,
+      status: RaceStatus.active,
+      isPublic: false,
+      startTime: now,
+      endTime: new Date(now.getTime() + 600_000),
+      creatorReady: true,
+      opponentReady: false,
+      creatorSubmitted: true,
+      opponentSubmitted: false,
+      creatorDistanceMeters: 1500,
+      opponentDistanceMeters: 0,
+      creatorSteps: 2000,
+      opponentSteps: 0,
+      creatorCalories: 100,
+      opponentCalories: 0,
+      winnerId: null,
+      creatorSuspicionScore: 0,
+      opponentSuspicionScore: 0,
+      creatorClientSuspicionScore: 0,
+      opponentClientSuspicionScore: null,
+      creatorAntiCheatDecision: null,
+      opponentAntiCheatDecision: null,
+      creatorSuspicionEvents: [],
+      opponentSuspicionEvents: [],
+      statsApplied: false,
+      inviteCode: null,
+      createdAt: now,
+      updatedAt: now,
+      creator: { id: 'u1', displayName: 'Cheater' },
+      opponent: null,
+    };
+
+    prismaMock.race.findUnique.mockResolvedValue(mockRace);
+    prismaMock.raceProgressPoint.findMany.mockResolvedValue([
+      {
+        recordedAt: now,
+        latitude: 35.6892,
+        longitude: 51.389,
+        accuracy: 10,
+        distanceMeters: 1500,
+        steps: 2000,
+        calories: 100,
+        speedKmh: 9,
+        accelerationMagnitude: 11,
+        accelerometerFreqHz: 2.1,
+        mockLocation: true,
+        provider: 'gps',
+      },
+    ]);
+    prismaMock.race.update.mockImplementation(
+      async ({ data }: { data: Record<string, unknown> }) => ({
+        ...mockRace,
+        ...data,
+      }),
+    );
+
+    const out = await service.finalizeRace('race-1');
+    expect(out.race.status).toBe(RaceStatus.invalidated);
+    expect(out.race.creator_anti_cheat_decision).toBe(AntiCheatDecision.INVALIDATED);
+    expect(prismaMock.user.update).not.toHaveBeenCalled();
+  });
+});
