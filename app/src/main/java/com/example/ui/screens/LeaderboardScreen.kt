@@ -42,12 +42,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.domain.model.LeaderboardCategory
 import com.example.domain.model.LeaderboardEntry
 import com.example.domain.model.LivePublicRace
 import com.example.domain.model.UserProfile
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocaleManager
+import com.example.i18n.labelRes
 import com.example.tracking.LiveTrackingState
 import com.example.tracking.TrackingLifecycleState
 import com.example.ui.components.FitnessPanelCard
@@ -82,6 +87,8 @@ fun LeaderboardScreen(
     onResumeActiveRace: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val language = LocalAppLanguage.current
+    val unitKm = stringResource(R.string.unit_km)
     val initials = userProfile.displayName
         .split(" ")
         .filter { it.isNotBlank() }
@@ -121,7 +128,7 @@ fun LeaderboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "Every step counts. Together.",
+                        text = stringResource(R.string.brand_tagline),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
@@ -131,7 +138,7 @@ fun LeaderboardScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh leaderboards",
+                            contentDescription = stringResource(R.string.leaderboard_refresh_cd),
                             tint = LimeAccent
                         )
                     }
@@ -149,7 +156,7 @@ fun LeaderboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "LIVE RACES",
+                            text = stringResource(R.string.home_live_races_title),
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -188,11 +195,11 @@ fun LeaderboardScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
                                                     Text(race.participantA, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                                                    Text("VS", style = MaterialTheme.typography.labelSmall, color = LimeAccent)
+                                                    Text(stringResource(R.string.label_vs), style = MaterialTheme.typography.labelSmall, color = LimeAccent)
                                                     Text(race.participantB, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                                                 }
                                                 Text(
-                                                    text = "${"%.2f".format(race.distanceAKm)} km • ${race.modeLabel}",
+                                                    text = "${LocaleManager.formatDecimal(race.distanceAKm, 2, language)} $unitKm • ${race.modeLabel}",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = TextSecondary
                                                 )
@@ -204,7 +211,7 @@ fun LeaderboardScreen(
                                             color = LimeAccent
                                         ) {
                                             Text(
-                                                text = "LIVE",
+                                                text = stringResource(R.string.status_live),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                 color = OnLimeDark,
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -222,7 +229,7 @@ fun LeaderboardScreen(
                             }
                             else -> {
                                 Text(
-                                    text = "No live public races right now. Start one to compete!",
+                                    text = stringResource(R.string.leaderboard_no_live_races),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -239,7 +246,7 @@ fun LeaderboardScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "LEADERBOARD",
+                        text = stringResource(R.string.leaderboard_title),
                         style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary
                     )
@@ -268,7 +275,7 @@ fun LeaderboardScreen(
                                 modifier = Modifier.testTag("leaderboard_tab_${category.name.lowercase()}"),
                                 text = {
                                     Text(
-                                        text = category.label,
+                                        text = stringResource(category.labelRes()),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                         ),
@@ -309,7 +316,7 @@ fun LeaderboardScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = LimeAccent, modifier = Modifier.size(32.dp))
-                                    Text("Global Rankings Unavailable", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                                    Text(stringResource(R.string.leaderboard_unavailable_title), style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                                     Text(leaderboardError, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                 }
                             }
@@ -322,7 +329,7 @@ fun LeaderboardScreen(
                         Box(modifier = Modifier.padding(horizontal = 20.dp)) {
                             FitnessPanelCard {
                                 Text(
-                                    text = "No ranked runners yet. Complete and sync a race to appear on the global leaderboard.",
+                                    text = stringResource(R.string.leaderboard_empty),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -355,8 +362,8 @@ fun LeaderboardScreen(
                         ) {
                             Icon(Icons.Rounded.Star, contentDescription = null, tint = LimeAccent, modifier = Modifier.size(28.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Keep walking. Keep climbing.", style = MaterialTheme.typography.titleSmall, color = LimeAccent)
-                                Text("Every 10 km unlocks a new level and boosts your rank.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Text(stringResource(R.string.leaderboard_footer_title), style = MaterialTheme.typography.titleSmall, color = LimeAccent)
+                                Text(stringResource(R.string.leaderboard_footer_desc), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }
                             Icon(Icons.AutoMirrored.Rounded.TrendingUp, contentDescription = null, tint = LimeAccent, modifier = Modifier.size(24.dp))
                         }
@@ -387,6 +394,8 @@ private fun LeaderboardRowCard(
     entry: LeaderboardEntry,
     category: LeaderboardCategory
 ) {
+    val language = LocalAppLanguage.current
+    val unitKm = stringResource(R.string.unit_km)
     val medalColor = when (rank) {
         1 -> MedalGold
         2 -> MedalSilver
@@ -427,10 +436,10 @@ private fun LeaderboardRowCard(
                             .border(1.5.dp, medalColor, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("$rank", style = MaterialTheme.typography.labelLarge, color = medalColor)
+                        Text(LocaleManager.formatInteger(rank, language), style = MaterialTheme.typography.labelLarge, color = medalColor)
                     }
                 } else {
-                    Text("$rank", style = MaterialTheme.typography.titleMedium, color = TextSecondary)
+                    Text(LocaleManager.formatInteger(rank, language), style = MaterialTheme.typography.titleMedium, color = TextSecondary)
                 }
             }
             AvatarCircle(entry.name.take(1))
@@ -438,25 +447,40 @@ private fun LeaderboardRowCard(
                 Text(entry.name, style = MaterialTheme.typography.titleSmall, color = if (entry.isCurrentUser) LimeAccent else TextPrimary)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Rounded.EmojiEvents, contentDescription = null, tint = if (rank <= 3) LimeAccent else TextMuted, modifier = Modifier.size(13.dp))
-                    Text("${entry.totalWins} Wins • Lvl ${entry.level}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    Text(
+                        text = stringResource(
+                            R.string.leaderboard_entry_meta,
+                            LocaleManager.formatInteger(entry.totalWins, language),
+                            LocaleManager.formatInteger(entry.level, language)
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
+                val formattedDistance = "${LocaleManager.formatDecimal(entry.totalDistanceKm, 1, language)} $unitKm"
                 val primaryMetric = when (category) {
-                    LeaderboardCategory.TOP_DISTANCE -> "${"%.1f".format(entry.totalDistanceKm)} km"
-                    LeaderboardCategory.MOST_WINS -> "${entry.totalWins} wins"
-                    LeaderboardCategory.HIGHEST_LEVEL -> "Lvl ${entry.level}"
+                    LeaderboardCategory.TOP_DISTANCE -> formattedDistance
+                    LeaderboardCategory.MOST_WINS -> stringResource(
+                        R.string.leaderboard_wins_metric,
+                        LocaleManager.formatInteger(entry.totalWins, language)
+                    )
+                    LeaderboardCategory.HIGHEST_LEVEL -> stringResource(
+                        R.string.leaderboard_level_metric,
+                        LocaleManager.formatInteger(entry.level, language)
+                    )
                 }
                 val subMetric = when (category) {
-                    LeaderboardCategory.TOP_DISTANCE -> "Total"
-                    LeaderboardCategory.MOST_WINS -> "${"%.1f".format(entry.totalDistanceKm)} km"
-                    LeaderboardCategory.HIGHEST_LEVEL -> "${"%.1f".format(entry.totalDistanceKm)} km"
+                    LeaderboardCategory.TOP_DISTANCE -> stringResource(R.string.leaderboard_total_label)
+                    LeaderboardCategory.MOST_WINS -> formattedDistance
+                    LeaderboardCategory.HIGHEST_LEVEL -> formattedDistance
                 }
                 Text(primaryMetric, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
                 Text(subMetric, style = MaterialTheme.typography.bodySmall, color = TextMuted)
             }
             if (medalColor != null) {
-                Icon(Icons.Rounded.MilitaryTech, contentDescription = "Rank $rank tier", tint = medalColor, modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.MilitaryTech, contentDescription = stringResource(R.string.leaderboard_rank_tier_cd, rank), tint = medalColor, modifier = Modifier.size(22.dp))
             }
         }
     }

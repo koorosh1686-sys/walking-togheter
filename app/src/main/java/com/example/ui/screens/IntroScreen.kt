@@ -37,7 +37,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,9 +52,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.i18n.AppLanguage
+import com.example.ui.components.LanguagePickerChip
+import com.example.ui.components.LanguagePickerDialog
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.LimeAccent
@@ -74,33 +82,49 @@ private data class IntroPageContent(
 
 @Composable
 fun IntroScreen(
+    currentLanguage: AppLanguage = AppLanguage.ENGLISH,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onContinueToSignUp: () -> Unit,
     onGoToSignIn: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showLanguagePicker by remember { mutableStateOf(false) }
+
     val pages = listOf(
         IntroPageContent(
-            eyebrow = "TIMED SPRINTS & 24H ENDURANCE",
-            titleTop = "RUN YOUR",
-            titleAccent = "OWN RACE",
-            description = "Challenge friends or push solo across 5–60 minute Sprints, 24-hour Endurance battles, and offline Solo Runs.",
-            highlights = listOf("5–60 Min Sprints", "24h Endurance", "Friend Invites"),
+            eyebrow = stringResource(R.string.intro_page1_eyebrow),
+            titleTop = stringResource(R.string.intro_page1_title_top),
+            titleAccent = stringResource(R.string.intro_page1_title_accent),
+            description = stringResource(R.string.intro_page1_desc),
+            highlights = listOf(
+                stringResource(R.string.intro_page1_chip1),
+                stringResource(R.string.intro_page1_chip2),
+                stringResource(R.string.intro_page1_chip3)
+            ),
             icon = Icons.Rounded.Bolt
         ),
         IntroPageContent(
-            eyebrow = "PRECISION TELEMETRY & FAIR PLAY",
-            titleTop = "EVERY STEP",
-            titleAccent = "VERIFIED",
-            description = "Real-time GPS distance, hardware step counting, and 7-layer anti-cheat verification keep every leaderboard rank honest.",
-            highlights = listOf("Live GPS Route", "Step & Calorie Tracking", "Anti-Cheat Shield"),
+            eyebrow = stringResource(R.string.intro_page2_eyebrow),
+            titleTop = stringResource(R.string.intro_page2_title_top),
+            titleAccent = stringResource(R.string.intro_page2_title_accent),
+            description = stringResource(R.string.intro_page2_desc),
+            highlights = listOf(
+                stringResource(R.string.intro_page2_chip1),
+                stringResource(R.string.intro_page2_chip2),
+                stringResource(R.string.intro_page2_chip3)
+            ),
             icon = Icons.Rounded.VerifiedUser
         ),
         IntroPageContent(
-            eyebrow = "LEVEL UP EVERY 10 KILOMETERS",
-            titleTop = "CLIMB THE",
-            titleAccent = "LEADERBOARD",
-            description = "Earn a new level every 10 km, follow the 7-day beginner training plan, and track your wins over time.",
-            highlights = listOf("1 Level / 10 km", "Live Community Races", "7-Day Plan"),
+            eyebrow = stringResource(R.string.intro_page3_eyebrow),
+            titleTop = stringResource(R.string.intro_page3_title_top),
+            titleAccent = stringResource(R.string.intro_page3_title_accent),
+            description = stringResource(R.string.intro_page3_desc),
+            highlights = listOf(
+                stringResource(R.string.intro_page3_chip1),
+                stringResource(R.string.intro_page3_chip2),
+                stringResource(R.string.intro_page3_chip3)
+            ),
             icon = Icons.Rounded.EmojiEvents
         )
     )
@@ -140,34 +164,43 @@ fun IntroScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.DirectionsRun,
-                            contentDescription = "Walking Together icon",
+                            contentDescription = stringResource(R.string.brand_icon_cd),
                             tint = LimeAccent,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                     Row {
                         Text(
-                            text = "WALKING ",
+                            text = "${stringResource(R.string.brand_walking)} ",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = TextPrimary
                         )
                         Text(
-                            text = "TOGETHER",
+                            text = stringResource(R.string.brand_together),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = LimeAccent
                         )
                     }
                 }
 
-                TextButton(
-                    onClick = onContinueToSignUp,
-                    modifier = Modifier.testTag("intro_skip_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = "Skip",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = TextSecondary
+                    LanguagePickerChip(
+                        currentLanguage = currentLanguage,
+                        onClick = { showLanguagePicker = true }
                     )
+                    TextButton(
+                        onClick = onContinueToSignUp,
+                        modifier = Modifier.testTag("intro_skip_button")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_skip),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TextSecondary
+                        )
+                    }
                 }
             }
 
@@ -234,7 +267,9 @@ fun IntroScreen(
                     )
                 ) {
                     Text(
-                        text = if (isLastPage) "Get Started" else "Continue",
+                        text = stringResource(
+                            if (isLastPage) R.string.action_get_started else R.string.action_continue
+                        ),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -250,18 +285,26 @@ fun IntroScreen(
                     modifier = Modifier.testTag("intro_signin_link")
                 ) {
                     Text(
-                        text = "Already have an account? ",
+                        text = stringResource(R.string.intro_have_account),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
                     Text(
-                        text = "Sign In",
+                        text = stringResource(R.string.intro_sign_in),
                         style = MaterialTheme.typography.labelLarge,
                         color = LimeAccent
                     )
                 }
             }
         }
+    }
+
+    if (showLanguagePicker) {
+        LanguagePickerDialog(
+            currentLanguage = currentLanguage,
+            onSelectLanguage = onSelectLanguage,
+            onDismiss = { showLanguagePicker = false }
+        )
     }
 }
 

@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.data.remote.BackendConfig
 import com.example.data.repository.RaceRepository
 import com.example.data.repository.UserRepository
@@ -16,12 +17,16 @@ import com.example.domain.model.RaceResult
 import com.example.domain.model.TrainingPlanDay
 import com.example.domain.model.UserAggregateStats
 import com.example.domain.model.UserProfile
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocaleManager
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuthException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -31,10 +36,18 @@ class MainAppViewModel(
 ) : ViewModel() {
 
     val loadedUserProfile: StateFlow<UserProfile?> = userRepository.userProfile
+        .onEach { profile ->
+            LocaleManager.currentLanguage = AppLanguage.fromTag(profile.preferredLocale)
+        }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val userProfile: StateFlow<UserProfile> = userRepository.userProfile
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), UserProfile())
+
+    val currentLanguage: StateFlow<AppLanguage> = userRepository.userProfile
+        .map { AppLanguage.fromTag(it.preferredLocale) }
+        .onEach { LocaleManager.currentLanguage = it }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, LocaleManager.currentLanguage)
 
     val userStats: StateFlow<UserAggregateStats> = raceRepository.observeUserStats()
         .stateIn(
@@ -68,11 +81,17 @@ class MainAppViewModel(
     private val _leaderboardError = MutableStateFlow<String?>(null)
     val leaderboardError: StateFlow<String?> = _leaderboardError.asStateFlow()
 
+    private val _leaderboardErrorResId = MutableStateFlow<Int?>(null)
+    val leaderboardErrorResId: StateFlow<Int?> = _leaderboardErrorResId.asStateFlow()
+
     private val _livePublicRaces = MutableStateFlow<List<LivePublicRace>>(emptyList())
     val livePublicRaces: StateFlow<List<LivePublicRace>> = _livePublicRaces.asStateFlow()
 
     private val _liveRacesError = MutableStateFlow<String?>(null)
     val liveRacesError: StateFlow<String?> = _liveRacesError.asStateFlow()
+
+    private val _liveRacesErrorResId = MutableStateFlow<Int?>(null)
+    val liveRacesErrorResId: StateFlow<Int?> = _liveRacesErrorResId.asStateFlow()
 
     private val _authActionState = MutableStateFlow(AuthActionState())
     val authActionState: StateFlow<AuthActionState> = _authActionState.asStateFlow()
@@ -91,16 +110,25 @@ class MainAppViewModel(
         }
     }
 
+    fun setLanguage(language: AppLanguage) {
+        LocaleManager.currentLanguage = language
+        viewModelScope.launch {
+            userRepository.setPreferredLocale(language.tag)
+        }
+    }
+
     fun refreshLiveRaces() {
         viewModelScope.launch {
             raceRepository.getLivePublicRaces()
                 .onSuccess {
                     _livePublicRaces.value = it
                     _liveRacesError.value = null
+                    _liveRacesErrorResId.value = null
                 }
                 .onFailure { err ->
                     _livePublicRaces.value = emptyList()
-                    _liveRacesError.value = err.message ?: "Unable to load live races."
+                    _liveRacesError.value = err.message
+                    _liveRacesErrorResId.value = if (err.message.isNullOrBlank()) R.string.err_load_live_races else null
                 }
         }
     }
@@ -113,10 +141,12 @@ class MainAppViewModel(
                 .onSuccess {
                     _leaderboardEntries.value = it
                     _leaderboardError.value = null
+                    _leaderboardErrorResId.value = null
                 }
                 .onFailure { err ->
                     _leaderboardEntries.value = emptyList()
-                    _leaderboardError.value = err.message ?: "Unable to load leaderboard."
+                    _leaderboardError.value = err.message
+                    _leaderboardErrorResId.value = if (err.message.isNullOrBlank()) R.string.err_load_leaderboard else null
                 }
             _leaderboardLoading.value = false
         }
@@ -138,12 +168,10 @@ class MainAppViewModel(
             _authActionState.value = AuthActionState(isLoading = true)
             userRepository.updateProfile(displayName, weightKg, dailyGoalKm, bio)
                 .onSuccess {
-                    _authActionState.value = AuthActionState(infoMessage = "Profile updated.")
+                    _authActionState.value = AuthActionState(infoResId = R.string.auth_msg_profile_updated)
                 }
                 .onFailure { err ->
-                    _authActionState.value = AuthActionState(
-                        errorMessage = formatAuthError(err)
-                    )
+                    _authActionState.value = formatAuthErrorState(err)
                 }
         }
     }
@@ -153,13 +181,13 @@ class MainAppViewModel(
             _authActionState.value = AuthActionState(isLoading = true)
             userRepository.signInWithEmail(email, password)
                 .onSuccess {
-                    _authActionState.value = AuthActionState(infoMessage = "Signed in successfully.")
+                    _authActionState.value = AuthActionState(infoResId = R.string.auth_msg_signed_in)
                     refreshLiveRaces()
                     refreshLeaderboard()
                     onSuccess()
                 }
                 .onFailure { err ->
-                    _authActionState.value = AuthActionState(errorMessage = formatAuthError(err))
+                    _authActionState.value = formatAuthErrorState(err)
                 }
         }
     }
@@ -176,15 +204,13 @@ class MainAppViewModel(
             _authActionState.value = AuthActionState(isLoading = true)
             userRepository.registerAccount(displayName, email, password, weightKg, dailyGoalKm)
                 .onSuccess {
-                    _authActionState.value = AuthActionState(
-                        infoMessage = "Account created. Verification email sent."
-                    )
+                    _authActionState.value = AuthActionState(infoResId = R.string.auth_msg_account_created)
                     refreshLiveRaces()
                     refreshLeaderboard()
                     onSuccess()
                 }
                 .onFailure { err ->
-                    _authActionState.value = AuthActionState(errorMessage = formatAuthError(err))
+                    _authActionState.value = formatAuthErrorState(err)
                 }
         }
     }
@@ -195,11 +221,12 @@ class MainAppViewModel(
             userRepository.sendPasswordReset(email)
                 .onSuccess {
                     _authActionState.value = AuthActionState(
-                        infoMessage = "Password reset email sent to ${email.trim()}."
+                        infoResId = R.string.auth_msg_reset_sent,
+                        messageArg = email.trim()
                     )
                 }
                 .onFailure { err ->
-                    _authActionState.value = AuthActionState(errorMessage = formatAuthError(err))
+                    _authActionState.value = formatAuthErrorState(err)
                 }
         }
     }
@@ -209,12 +236,10 @@ class MainAppViewModel(
             _authActionState.value = AuthActionState(isLoading = true)
             userRepository.sendEmailVerification()
                 .onSuccess {
-                    _authActionState.value = AuthActionState(
-                        infoMessage = "Verification link sent. Check your inbox."
-                    )
+                    _authActionState.value = AuthActionState(infoResId = R.string.auth_msg_verification_sent)
                 }
                 .onFailure { err ->
-                    _authActionState.value = AuthActionState(errorMessage = formatAuthError(err))
+                    _authActionState.value = formatAuthErrorState(err)
                 }
         }
     }
@@ -225,11 +250,11 @@ class MainAppViewModel(
             userRepository.refreshVerificationStatus()
                 .onSuccess { verified ->
                     _authActionState.value = AuthActionState(
-                        infoMessage = if (verified) "Your email is verified." else "Email is not verified yet."
+                        infoResId = if (verified) R.string.auth_msg_email_verified else R.string.auth_msg_email_not_verified
                     )
                 }
                 .onFailure { err ->
-                    _authActionState.value = AuthActionState(errorMessage = formatAuthError(err))
+                    _authActionState.value = formatAuthErrorState(err)
                 }
         }
     }
@@ -252,11 +277,11 @@ class MainAppViewModel(
             _authActionState.value = AuthActionState(isLoading = true)
             userRepository.signOut()
                 .onSuccess {
-                    _authActionState.value = AuthActionState(infoMessage = "Signed out.")
+                    _authActionState.value = AuthActionState(infoResId = R.string.auth_msg_signed_out)
                     onSignedOut()
                 }
                 .onFailure { err ->
-                    _authActionState.value = AuthActionState(errorMessage = formatAuthError(err))
+                    _authActionState.value = formatAuthErrorState(err)
                 }
         }
     }
@@ -266,11 +291,11 @@ class MainAppViewModel(
             _authActionState.value = AuthActionState(isLoading = true)
             userRepository.deleteAccount()
                 .onSuccess {
-                    _authActionState.value = AuthActionState(infoMessage = "Account deleted.")
+                    _authActionState.value = AuthActionState(infoResId = R.string.auth_msg_account_deleted)
                     onDeleted()
                 }
                 .onFailure { err ->
-                    _authActionState.value = AuthActionState(errorMessage = formatAuthError(err))
+                    _authActionState.value = formatAuthErrorState(err)
                 }
         }
     }
@@ -301,20 +326,28 @@ class MainAppViewModel(
         _selectedRaceResult.value = null
     }
 
-    private fun formatAuthError(err: Throwable): String {
+    private fun formatAuthErrorState(err: Throwable): AuthActionState {
         return when (err) {
-            is FirebaseNetworkException -> "No internet connection. Please check your network and try again."
+            is FirebaseNetworkException -> AuthActionState(errorResId = R.string.auth_err_network)
             is FirebaseAuthException -> when (err.errorCode) {
                 "ERROR_INVALID_CREDENTIAL", "ERROR_WRONG_PASSWORD", "ERROR_USER_NOT_FOUND" ->
-                    "Incorrect email or password."
-                "ERROR_EMAIL_ALREADY_IN_USE" -> "An account already exists with that email."
-                "ERROR_WEAK_PASSWORD" -> "Please choose a stronger password (6+ characters)."
-                "ERROR_INVALID_EMAIL" -> "Please enter a valid email address."
-                "ERROR_REQUIRES_RECENT_LOGIN" -> "Please sign in again before deleting your account."
-                "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait a moment and try again."
-                else -> err.localizedMessage ?: "Authentication error."
+                    AuthActionState(errorResId = R.string.auth_err_invalid_creds)
+                "ERROR_EMAIL_ALREADY_IN_USE" -> AuthActionState(errorResId = R.string.auth_err_email_in_use)
+                "ERROR_WEAK_PASSWORD" -> AuthActionState(errorResId = R.string.auth_err_weak_password)
+                "ERROR_INVALID_EMAIL" -> AuthActionState(errorResId = R.string.auth_err_email_invalid)
+                "ERROR_REQUIRES_RECENT_LOGIN" -> AuthActionState(errorResId = R.string.auth_err_recent_login)
+                "ERROR_TOO_MANY_REQUESTS" -> AuthActionState(errorResId = R.string.auth_err_too_many_requests)
+                else -> if (!err.localizedMessage.isNullOrBlank()) {
+                    AuthActionState(errorMessage = err.localizedMessage)
+                } else {
+                    AuthActionState(errorResId = R.string.auth_err_generic)
+                }
             }
-            else -> err.localizedMessage ?: "Something went wrong. Please try again."
+            else -> if (!err.localizedMessage.isNullOrBlank()) {
+                AuthActionState(errorMessage = err.localizedMessage)
+            } else {
+                AuthActionState(errorResId = R.string.err_something_wrong)
+            }
         }
     }
 

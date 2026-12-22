@@ -1,5 +1,6 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsIn,
   IsNumber,
   IsOptional,
   IsString,
@@ -9,6 +10,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { SUPPORTED_LOCALES } from '../../i18n/locales';
 
 export class UpdateProfileDto {
   @ApiPropertyOptional({ example: 'Alex Morgan' })
@@ -43,4 +45,17 @@ export class UpdateProfileDto {
   @IsString()
   @MaxLength(300)
   bio?: string;
+
+  @ApiPropertyOptional({ example: 'fa', enum: SUPPORTED_LOCALES })
+  @IsOptional()
+  @IsString()
+  @IsIn(SUPPORTED_LOCALES)
+  preferred_locale?: string;
+}
+
+export class UpdateLocaleDto {
+  @ApiProperty({ example: 'fa', enum: SUPPORTED_LOCALES })
+  @IsString()
+  @IsIn(SUPPORTED_LOCALES)
+  preferred_locale!: string;
 }

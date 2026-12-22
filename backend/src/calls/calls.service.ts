@@ -146,6 +146,17 @@ export class CallsService {
           screen: 'call',
         },
         highPriority: true,
+        localization: {
+          key: isGroup
+            ? 'group_call'
+            : dto.type === CallType.VIDEO
+              ? 'incoming_call_video'
+              : 'incoming_call_audio',
+          params: {
+            groupTitle: membership.conversation.title || '',
+            callerName: membership.user.displayName,
+          },
+        },
       });
     }
 

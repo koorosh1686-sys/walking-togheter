@@ -1,0 +1,461 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand & App -->
+    <string name="app_name">Walking Together</string>
+    <string name="brand_walking">WALKING</string>
+    <string name="brand_together">TOGETHER</string>
+    <string name="brand_icon_cd">Walking Together 브랜드 아이콘</string>
+    <string name="brand_tagline">한 걸음 한 걸음이 소중합니다. 함께 걸어요.</string>
+
+    <!-- Language Picker -->
+    <string name="language_label">언어</string>
+    <string name="language_picker_title">언어 선택</string>
+    <string name="language_picker_subtitle">앱을 다시 시작하지 않아도 변경 사항이 즉시 적용됩니다.</string>
+    <string name="language_current_badge">사용 중</string>
+    <string name="language_rtl_badge">오른쪽→왼쪽</string>
+    <string name="language_button_cd">언어 변경</string>
+
+    <!-- Notification Channels -->
+    <string name="tracking_channel_name">실시간 레이스 추적</string>
+    <string name="tracking_channel_description">레이스 진행 중 GPS, 걸음 수 측정, 부정행위 방지 검증을 활성 상태로 유지합니다.</string>
+    <string name="messages_channel_name">메시지 및 그룹</string>
+    <string name="messages_channel_description">개인 메시지 및 그룹 채팅 알림.</string>
+    <string name="calls_channel_name">수신 통화</string>
+    <string name="calls_channel_description">음성 및 영상 통화 수신에 대한 높은 우선순위 알림.</string>
+    <string name="races_channel_name">레이스 및 초대</string>
+    <string name="races_channel_description">레이스 초대, 시작 및 결과 업데이트.</string>
+    <string name="notif_tracking_title">Walking Together • %1$s</string>
+    <string name="notif_tracking_body">%1$s • %2$s • %3$s걸음</string>
+    <string name="notif_default_body">새 업데이트</string>
+
+    <!-- Common Actions & Units -->
+    <string name="action_close">닫기</string>
+    <string name="action_cancel">취소</string>
+    <string name="action_save">저장</string>
+    <string name="action_done">완료</string>
+    <string name="action_continue">계속</string>
+    <string name="action_skip">건너뛰기</string>
+    <string name="action_get_started">시작하기</string>
+    <string name="action_refresh">새로고침</string>
+    <string name="action_or">또는</string>
+    <string name="unit_km">km</string>
+    <string name="unit_min">분</string>
+    <string name="unit_kcal">kcal</string>
+    <string name="unit_pace_km">/km</string>
+    <string name="unit_steps">걸음</string>
+    <string name="unit_no_sensor">센서 없음</string>
+    <string name="status_live">LIVE</string>
+    <string name="status_paused">일시정지</string>
+    <string name="status_live_label">라이브</string>
+    <string name="status_paused_label">일시정지</string>
+    <string name="label_you">나</string>
+    <string name="label_friend">친구</string>
+    <string name="label_vs">VS</string>
+    <string name="label_vs_lower">vs</string>
+    <string name="label_selected">선택됨</string>
+    <string name="label_completed">완료</string>
+    <string name="label_won">승리</string>
+    <string name="label_mark_complete">완료 표시</string>
+    <string name="permission_location_rationale">정밀 위치 및 신체 활동 권한이 있으면 화면이 꺼져 있어도 거리, 걸음 수, 부정행위 방지 신뢰 점수를 정확히 유지할 수 있습니다.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">홈</string>
+    <string name="nav_create">레이스</string>
+    <string name="nav_chat">채팅</string>
+    <string name="nav_leaderboard">순위</string>
+    <string name="nav_profile">프로필</string>
+    <string name="top_bar_view_live_races_cd">라이브 레이스 보기</string>
+
+    <!-- Intro Screen -->
+    <string name="intro_page1_eyebrow">시간 제한 스프린트 &amp; 24시간 지구력</string>
+    <string name="intro_page1_title_top">나만의</string>
+    <string name="intro_page1_title_accent">레이스를 달리세요</string>
+    <string name="intro_page1_desc">5~60분 스프린트, 24시간 지구력 대결, 오프라인 솔로 런으로 친구와 경쟁하거나 혼자 도전하세요.</string>
+    <string name="intro_page1_chip1">5~60분 스프린트</string>
+    <string name="intro_page1_chip2">24시간 지구력</string>
+    <string name="intro_page1_chip3">친구 초대</string>
+    <string name="intro_page2_eyebrow">정밀 측정 및 페어플레이</string>
+    <string name="intro_page2_title_top">모든 걸음을</string>
+    <string name="intro_page2_title_accent">정확히 검증</string>
+    <string name="intro_page2_desc">실시간 GPS 거리, 기기 걸음 수 센서, 7단계 부정행위 방지 검증으로 공정한 리더보드를 유지합니다.</string>
+    <string name="intro_page2_chip1">실시간 GPS 경로</string>
+    <string name="intro_page2_chip2">걸음 및 칼로리 측정</string>
+    <string name="intro_page2_chip3">부정행위 방지 실드</string>
+    <string name="intro_page3_eyebrow">10km마다 레벨업</string>
+    <string name="intro_page3_title_top">리더보드의</string>
+    <string name="intro_page3_title_accent">정상에 도전</string>
+    <string name="intro_page3_desc">10km마다 새 레벨을 얻고 7일 초보자 트레이닝 플랜을 따라 승리를 쌓아가세요.</string>
+    <string name="intro_page3_chip1">1레벨 / 10km</string>
+    <string name="intro_page3_chip2">라이브 커뮤니티 레이스</string>
+    <string name="intro_page3_chip3">7일 플랜</string>
+    <string name="intro_have_account">이미 계정이 있으신가요? </string>
+    <string name="intro_sign_in">로그인</string>
+
+    <!-- Sign Up / Sign In Screen -->
+    <string name="auth_back_to_intro_cd">소개 화면으로 돌아가기</string>
+    <string name="auth_welcome_back">다시 오신 것을 환영합니다</string>
+    <string name="auth_create_account_title">계정 만들기</string>
+    <string name="auth_signin_subtitle">계정으로 로그인해 레이스, 리더보드, 채팅, 통화를 동기화하세요.</string>
+    <string name="auth_signup_subtitle">러너 계정을 만들어 경쟁하고 레벨을 쌓고 친구와 채팅·통화하세요.</string>
+    <string name="auth_tab_signup">회원가입</string>
+    <string name="auth_tab_signin">로그인</string>
+    <string name="auth_field_full_name">이름</string>
+    <string name="auth_field_email">이메일 주소</string>
+    <string name="auth_field_password">비밀번호 (6자 이상)</string>
+    <string name="auth_hide_password_cd">비밀번호 숨기기</string>
+    <string name="auth_show_password_cd">비밀번호 보기</string>
+    <string name="auth_forgot_password">비밀번호를 잊으셨나요?</string>
+    <string name="auth_field_weight_kg">체중 (kg)</string>
+    <string name="auth_field_daily_goal_km">일일 목표 (km)</string>
+    <string name="auth_btn_signin">로그인</string>
+    <string name="auth_btn_create_account">계정 만들기</string>
+    <string name="auth_btn_guest">게스트로 계속하기 (오프라인 솔로)</string>
+    <string name="auth_guest_default_name">게스트 러너</string>
+    <string name="auth_err_name_short">이름을 2자 이상 입력해 주세요.</string>
+    <string name="auth_err_email_invalid">유효한 이메일 주소를 입력해 주세요.</string>
+    <string name="auth_err_password_short">비밀번호는 6자 이상이어야 합니다.</string>
+    <string name="auth_reset_title">비밀번호 재설정</string>
+    <string name="auth_reset_desc">이메일 주소를 입력하시면 비밀번호 재설정 링크를 보내드립니다.</string>
+    <string name="auth_reset_send">링크 보내기</string>
+    <string name="auth_msg_profile_updated">프로필이 업데이트되었습니다.</string>
+    <string name="auth_msg_signed_in">로그인되었습니다.</string>
+    <string name="auth_msg_account_created">계정이 생성되었습니다. 인증 이메일을 보냈습니다.</string>
+    <string name="auth_msg_reset_sent">%1$s(으)로 비밀번호 재설정 이메일을 보냈습니다.</string>
+    <string name="auth_msg_verification_sent">인증 링크를 보냈습니다. 받은편지함을 확인하세요.</string>
+    <string name="auth_msg_email_verified">이메일이 인증되었습니다.</string>
+    <string name="auth_msg_email_not_verified">아직 이메일이 인증되지 않았습니다.</string>
+    <string name="auth_msg_signed_out">로그아웃되었습니다.</string>
+    <string name="auth_msg_account_deleted">계정이 삭제되었습니다.</string>
+    <string name="auth_err_network">인터넷에 연결되어 있지 않습니다. 네트워크를 확인하고 다시 시도하세요.</string>
+    <string name="auth_err_invalid_creds">이메일 또는 비밀번호가 올바르지 않습니다.</string>
+    <string name="auth_err_email_in_use">해당 이메일로 이미 계정이 존재합니다.</string>
+    <string name="auth_err_weak_password">더 강력한 비밀번호(6자 이상)를 선택하세요.</string>
+    <string name="auth_err_recent_login">계정을 삭제하기 전에 다시 로그인해 주세요.</string>
+    <string name="auth_err_too_many_requests">시도 횟수가 너무 많습니다. 잠시 후 다시 시도하세요.</string>
+    <string name="auth_err_generic">인증 오류가 발생했습니다.</string>
+    <string name="err_something_wrong">문제가 발생했습니다. 다시 시도해 주세요.</string>
+    <string name="err_load_live_races">라이브 레이스를 불러올 수 없습니다.</string>
+    <string name="err_load_leaderboard">리더보드를 불러올 수 없습니다.</string>
+
+    <!-- Home Screen -->
+    <string name="hero_title_top">나만의</string>
+    <string name="hero_title_accent">레이스를 달리세요</string>
+    <string name="hero_subtitle">모든 걸음이 소중합니다. 모든 레이스가 당신을 더 강하게 만듭니다.</string>
+    <string name="home_race_paused_banner">레이스 일시정지 • 탭하여 재개</string>
+    <string name="home_race_live_banner">라이브 레이스 진행 중</string>
+    <string name="home_race_banner_metrics">%1$s km • %2$s • %3$s걸음</string>
+    <string name="home_return_active_race_cd">진행 중인 레이스로 돌아가기</string>
+    <string name="home_sprint_title">스프린트 레이스</string>
+    <string name="home_sprint_badge">5–60분</string>
+    <string name="home_sprint_subtitle">빠르고 강렬하게. 결승선을 가장 먼저 통과하세요.</string>
+    <string name="home_sprint_meta_left">5–60분</string>
+    <string name="home_sprint_meta_right">경쟁</string>
+    <string name="home_endurance_title">24시간 지구력</string>
+    <string name="home_endurance_badge">24H</string>
+    <string name="home_endurance_subtitle">한계에 도전하세요. 한 걸음씩 꾸준히.</string>
+    <string name="home_endurance_meta_left">24시간</string>
+    <string name="home_endurance_meta_right">커뮤니티</string>
+    <string name="home_solo_title">솔로 / 친선 런</string>
+    <string name="home_solo_badge">오프라인</string>
+    <string name="home_solo_subtitle">혼자 또는 친구와 함께 — 레벨에 반영됩니다.</string>
+    <string name="home_solo_meta_left">시간 자유</string>
+    <string name="home_solo_meta_right">솔로 / 듀오</string>
+    <string name="home_select_mode_cd">%1$s 선택</string>
+    <string name="home_quick_stats_title">빠른 통계</string>
+    <string name="home_view_progress">진행 상황 보기</string>
+    <string name="home_stat_level">레벨</string>
+    <string name="home_stat_km_to_next">다음까지 %1$s km</string>
+    <string name="home_stat_total_distance">총 거리</string>
+    <string name="home_stat_10km_per_level">10km당 1레벨</string>
+    <string name="home_stat_wins">승리</string>
+    <string name="home_stat_races_count">%1$s 레이스</string>
+    <string name="home_live_races_title">라이브 레이스</string>
+    <string name="home_leaderboards_link">리더보드</string>
+    <string name="home_training_plan_eyebrow">초보자 일일 트레이닝 플랜</string>
+    <string name="home_training_plan_summary">7일 기초 플랜 • %1$d / %2$d 완료</string>
+    <string name="home_training_expand_cd">플랜 펼치기</string>
+    <string name="home_training_collapse_cd">플랜 접기</string>
+    <string name="home_training_day_title">%1$d일차: %2$s</string>
+    <string name="home_training_day_meta">%1$d분 • %2$s — %3$s</string>
+
+    <!-- Training Plan Days -->
+    <string name="plan_day1_title">빠른 기초 걷기</string>
+    <string name="plan_day1_focus">가벼운 유산소</string>
+    <string name="plan_day1_tip">일정한 리듬을 유지하고 바른 자세에 집중하세요.</string>
+    <string name="plan_day2_title">걷기 &amp; 가벼운 조깅 인터벌</string>
+    <string name="plan_day2_focus">페이스 조절</string>
+    <string name="plan_day2_tip">3분 빠른 걷기와 1분 가벼운 조깅을 번갈아 진행하세요.</string>
+    <string name="plan_day3_title">액티브 리커버리 산책</string>
+    <string name="plan_day3_focus">회복</string>
+    <string name="plan_day3_tip">매일 꾸준함을 기르기 위해 편안한 보폭으로 걸으세요.</string>
+    <string name="plan_day4_title">5K 템포 빌더</string>
+    <string name="plan_day4_focus">지구력</string>
+    <string name="plan_day4_tip">중간 15분 동안 일정한 페이스를 유지하세요.</string>
+    <string name="plan_day5_title">스프린트 케이던스 드릴</string>
+    <string name="plan_day5_focus">스피드</string>
+    <string name="plan_day5_tip">자연스러운 팔 스윙과 가볍고 빠른 발디딤에 집중하세요.</string>
+    <string name="plan_day6_title">안정 거리 걷기/달리기</string>
+    <string name="plan_day6_focus">스태미나</string>
+    <string name="plan_day6_tip">수분을 충분히 섭취하고 대화 가능한 강도를 유지하세요.</string>
+    <string name="plan_day7_title">레이스 데이 튠업</string>
+    <string name="plan_day7_focus">준비 완료</string>
+    <string name="plan_day7_tip">짧은 15분 스프린트 테스트로 나만의 기준을 설정하세요.</string>
+
+    <!-- Race Modes & Anti-Cheat -->
+    <string name="mode_sprint">스프린트</string>
+    <string name="mode_endurance">지구력</string>
+    <string name="mode_solo">솔로 런</string>
+    <string name="mode_sprint_full">스프린트 레이스</string>
+    <string name="mode_endurance_full">24시간 지구력</string>
+    <string name="mode_solo_full">솔로 / 친선 런</string>
+    <string name="anticheat_valid">정상</string>
+    <string name="anticheat_slightly_suspicious">약간 의심됨</string>
+    <string name="anticheat_manual_review">검토 필요</string>
+    <string name="anticheat_invalidated">무효</string>
+    <string name="anticheat_valid_summary">GPS, 걸음 수, 모션 센서가 실제 사람의 활동과 일치합니다.</string>
+    <string name="anticheat_slightly_summary">경미한 이상이 감지되었습니다. 모니터링하며 기록됩니다.</string>
+    <string name="anticheat_review_summary">비정상적인 측정 패턴이 수동 검토 대상으로 표시되었습니다.</string>
+    <string name="anticheat_invalid_summary">높은 의심 점수로 인해 공식 순위에서 제외되었습니다.</string>
+
+    <!-- Create Race Screen -->
+    <string name="create_race_title">레이스 시작</string>
+    <string name="create_race_subtitle">레이스를 선택하고 나 자신이나 친구에게 도전하세요.</string>
+    <string name="create_race_duration_label">레이스 시간</string>
+    <string name="create_race_24h_title">24시간</string>
+    <string name="create_race_24h_desc">24시간 동안 최대 거리를 기록하세요. 백그라운드에서도 안전하게 실행됩니다.</string>
+    <string name="create_race_24h_selected_cd">24시간 선택됨</string>
+    <string name="create_race_solo_open_title">시간 자유 • 오프라인 지원</string>
+    <string name="create_race_solo_open_desc">카운트다운 없이 나만의 페이스로 달리세요. 모든 거리는 통계와 레벨에 반영됩니다.</string>
+    <string name="create_race_type_label">레이스 유형</string>
+    <string name="create_race_type_solo_title">솔로</string>
+    <string name="create_race_type_solo_sub">나 자신과의 경쟁</string>
+    <string name="create_race_type_friend_title">친구 도전</string>
+    <string name="create_race_type_friend_sub">친구를 레이스에 초대</string>
+    <string name="create_race_invite_section">친구 초대</string>
+    <string name="create_race_friend_name_label">친구 이름</string>
+    <string name="create_race_invite_code_label">초대 코드</string>
+    <string name="create_race_invite_unavailable">사용 불가</string>
+    <string name="create_race_invite_generating">생성 중…</string>
+    <string name="create_race_invite_server_err">서버 초대 코드를 사용할 수 없습니다.</string>
+    <string name="create_race_send_invite">초대 보내기</string>
+    <string name="create_race_friendly_toggle">친선 런 (비경쟁)</string>
+    <string name="create_race_location_warning">GPS 거리 측정과 부정행위 방지 검증을 위해 위치 권한이 필요합니다. 시작하려면 권한을 허용하세요.</string>
+    <string name="create_race_cta_start_run">런 시작</string>
+    <string name="create_race_cta_create_race">레이스 만들기</string>
+    <string name="create_race_share_text">%1$s님, Walking Together의 %2$s 챌린지에 함께해요! 초대 코드: %3$s</string>
+    <string name="create_race_share_subject">Walking Together 레이스 초대</string>
+    <string name="create_race_share_chooser">친구 초대</string>
+
+    <!-- Active Tracking Screen -->
+    <string name="tracking_back_cd">백그라운드에서 추적 계속</string>
+    <string name="tracking_live_subtitle">%1$s • 실시간 추적</string>
+    <string name="tracking_gps_locked">GPS 연결됨 • ±%1$s m</string>
+    <string name="tracking_gps_acquiring">GPS 신호 수신 중…</string>
+    <string name="tracking_distance">거리</string>
+    <string name="tracking_time">시간</string>
+    <string name="tracking_remaining">남은 시간: %1$s</string>
+    <string name="tracking_goal_progress">일일 목표 %2$s km 중 %1$d%%</string>
+    <string name="tracking_pace">페이스</string>
+    <string name="tracking_steps">걸음 수</string>
+    <string name="tracking_calories">칼로리</string>
+    <string name="tracking_duel_progress">대결 진행률</string>
+    <string name="tracking_you_vs">나 vs %1$s</string>
+    <string name="tracking_ahead_by">%1$s km 앞서는 중 (목표 페이스)</string>
+    <string name="tracking_behind_by">%1$s이(가) %2$s km 앞서는 중 (목표 페이스)</string>
+    <string name="tracking_pause">일시정지</string>
+    <string name="tracking_resume">재개</string>
+    <string name="tracking_finish">레이스 종료</string>
+    <string name="tracking_background_note">화면을 잠가도 백그라운드 GPS가 계속 작동합니다</string>
+    <string name="tracking_route_placeholder">이동하면 실시간 GPS 경로 지도가 표시됩니다</string>
+    <string name="tracking_anticheat_title">실시간 부정행위 방지 모니터</string>
+    <string name="tracking_anticheat_score">의심 점수: %1$d (%2$s)</string>
+    <string name="tracking_anticheat_desc">가짜 GPS, 속도 급상승(28/35 km/h 초과), GPS 점프, 정확도, 걸음-거리 비율, 가속도계 흔들림 패턴, 신호 손실을 모니터링합니다.</string>
+    <string name="tracking_anticheat_clean">아직 의심스러운 이상이 감지되지 않았습니다.</string>
+
+    <!-- Leaderboard Screen -->
+    <string name="leaderboard_title">리더보드</string>
+    <string name="leaderboard_refresh_cd">리더보드 새로고침</string>
+    <string name="leaderboard_tab_distance">최장 거리</string>
+    <string name="leaderboard_tab_wins">최다 승리</string>
+    <string name="leaderboard_tab_level">최고 레벨</string>
+    <string name="leaderboard_no_live_races">현재 공개 라이브 레이스가 없습니다. 새 레이스를 시작해 보세요!</string>
+    <string name="leaderboard_unavailable_title">글로벌 순위를 사용할 수 없습니다</string>
+    <string name="leaderboard_empty">아직 순위에 오른 러너가 없습니다. 레이스를 완료하고 동기화해 순위에 올라 보세요.</string>
+    <string name="leaderboard_footer_title">계속 걷고, 계속 올라가세요.</string>
+    <string name="leaderboard_footer_desc">10km마다 새 레벨이 열리고 순위가 상승합니다.</string>
+    <string name="leaderboard_entry_meta">%1$s승 • Lv %2$s</string>
+    <string name="leaderboard_wins_metric">%1$s승</string>
+    <string name="leaderboard_level_metric">Lv %1$s</string>
+    <string name="leaderboard_total_label">합계</string>
+    <string name="leaderboard_rank_tier_cd">%1$d위 등급</string>
+
+    <!-- Profile & Stats Screen -->
+    <string name="profile_verified_email_cd">인증된 이메일</string>
+    <string name="profile_guest_label">게스트 러너 (%1$s kg)</string>
+    <string name="profile_level_badge">레벨 %1$s</string>
+    <string name="profile_friend_code">코드: %1$s</string>
+    <string name="profile_verify_email_banner">이메일 주소를 인증해 주세요</string>
+    <string name="profile_resend_email">인증 메일 재발송</string>
+    <string name="profile_i_verified">인증 완료</string>
+    <string name="profile_stat_distance">총 거리</string>
+    <string name="profile_stat_verified_runs">검증된 런 %1$s회</string>
+    <string name="profile_stat_wins">총 승리</string>
+    <string name="profile_stat_wins_caption">친구 및 스프린트 대결</string>
+    <string name="profile_stat_calories">소모 칼로리</string>
+    <string name="profile_stat_calories_caption">체중 %1$s kg 기준 추정</string>
+    <string name="profile_stat_completed">완료한 레이스</string>
+    <string name="profile_stat_cloud_ready">클라우드 동기화 준비됨</string>
+    <string name="profile_stat_local_only">로컬 저장소</string>
+    <string name="profile_level_progress">레벨 진행률</string>
+    <string name="profile_level_rule">10 km = 다음 레벨</string>
+    <string name="profile_recent_activity">최근 활동</string>
+    <string name="profile_saved_count">%1$s개 저장됨</string>
+    <string name="profile_empty_history">아직 기록된 레이스나 솔로 런이 없습니다.</string>
+    <string name="profile_empty_history_sub">스프린트, 24시간 지구력 또는 솔로 런을 시작해 거리를 기록하고 레벨을 올려 보세요.</string>
+    <string name="profile_btn_account">계정</string>
+    <string name="profile_btn_edit">프로필 편집</string>
+    <string name="profile_edit_title">러너 프로필 편집</string>
+    <string name="profile_edit_display_name">표시 이름</string>
+    <string name="profile_edit_bio">소개 (선택)</string>
+    <string name="profile_edit_weight">체중 (kg, 기본 70)</string>
+    <string name="profile_edit_daily_goal">일일 목표 (km)</string>
+    <string name="profile_settings_title">계정 및 보안</string>
+    <string name="profile_settings_signed_in">%1$s 계정으로 로그인됨.</string>
+    <string name="profile_settings_guest">현재 게스트 모드(오프라인 솔로 런) 사용 중.</string>
+    <string name="profile_settings_backend_on">백엔드 API: 설정됨</string>
+    <string name="profile_settings_backend_off">백엔드 API: 아직 설정되지 않음</string>
+    <string name="profile_settings_signin_cta">로그인 / 계정 만들기</string>
+    <string name="profile_settings_reset_password">비밀번호 재설정 이메일 보내기</string>
+    <string name="profile_settings_signout">로그아웃</string>
+    <string name="profile_settings_delete">계정 삭제</string>
+    <string name="profile_settings_replay_intro">소개 화면 다시 보기</string>
+    <string name="profile_delete_title">계정을 삭제하시겠습니까?</string>
+    <string name="profile_delete_desc">계정, 클라우드 프로필 및 서버 동기화 데이터가 영구적으로 삭제됩니다. 이 작업은 되돌릴 수 없습니다.</string>
+    <string name="profile_delete_confirm">영구 삭제</string>
+
+    <!-- Match Result Dialog -->
+    <string name="result_eyebrow">경기 결과</string>
+    <string name="result_close_cd">경기 결과 닫기</string>
+    <string name="result_disqualified">부정행위 방지로 실격</string>
+    <string name="result_victory_vs">%1$s 상대 승리</string>
+    <string name="result_runner_up_vs">%1$s 상대 준우승</string>
+    <string name="result_scores_compare">나: %1$s km • %2$s: %3$s km</string>
+    <string name="result_avg_pace">평균 페이스</string>
+    <string name="result_anticheat_audit">부정행위 방지 감사</string>
+    <string name="result_all_passed">7개 측정 레이어가 모두 의심 이벤트 0건으로 통과했습니다.</string>
+
+    <!-- Chat List Screen -->
+    <string name="chat_title">메시지</string>
+    <string name="chat_subtitle_no_backend">실시간 채팅 및 통화를 사용하려면 백엔드 서버를 연결하세요</string>
+    <string name="chat_subtitle_signed_out">로그인하여 러닝 파트너와 채팅하고 통화하세요</string>
+    <string name="chat_subtitle_connected">연결됨 • 실시간 동기화 활성</string>
+    <string name="chat_subtitle_syncing">서버와 동기화 중…</string>
+    <string name="chat_new_group_cd">그룹 만들기</string>
+    <string name="chat_refresh_cd">채팅 새로고침</string>
+    <string name="chat_server_disconnected_title">서버가 연결되지 않음</string>
+    <string name="chat_server_disconnected_desc">실시간 개인 채팅, 그룹 메시지 및 음성/영상 통화를 사용하려면 배포된 백엔드를 가리키는 API_BASE_URL 및 WS_BASE_URL이 필요합니다.</string>
+    <string name="chat_signin_required_title">채팅에는 계정이 필요합니다</string>
+    <string name="chat_signin_required_desc">게스트 모드는 솔로 운동을 오프라인으로 유지합니다. 친구에게 메시지를 보내고 그룹을 만들거나 통화하려면 이메일 계정으로 로그인하세요.</string>
+    <string name="chat_signin_cta">로그인 또는 계정 만들기</string>
+    <string name="chat_tab_all">전체</string>
+    <string name="chat_tab_direct">개인</string>
+    <string name="chat_tab_groups">그룹</string>
+    <string name="chat_empty_title">아직 대화가 없습니다</string>
+    <string name="chat_empty_desc">이름이나 친구 코드로 러너를 검색해 개인 채팅이나 그룹을 시작하세요.</string>
+    <string name="chat_btn_new_chat">새 채팅</string>
+    <string name="chat_btn_new_group">새 그룹</string>
+    <string name="chat_fab_new_cd">새 대화 시작</string>
+    <string name="chat_default_group">러닝 그룹</string>
+    <string name="chat_default_direct">개인 채팅</string>
+    <string name="chat_no_messages_yet">아직 메시지가 없습니다 — 인사를 건네보세요!</string>
+    <string name="chat_dialog_direct_title">개인 채팅 시작</string>
+    <string name="chat_search_hint">이름 또는 친구 코드</string>
+    <string name="chat_no_users_found">일치하는 러너가 없습니다.</string>
+    <string name="chat_action_chat">채팅</string>
+    <string name="chat_dialog_group_title">러닝 그룹 만들기</string>
+    <string name="chat_group_name_label">그룹 이름</string>
+    <string name="chat_group_desc_label">설명 (선택)</string>
+    <string name="chat_search_members_label">추가할 멤버 검색</string>
+    <string name="chat_create_group_btn">그룹 만들기</string>
+    <string name="chat_err_backend_missing">백엔드 서버 URL이 아직 설정되지 않았습니다.</string>
+    <string name="chat_err_signin_needed">채팅과 통화를 사용하려면 이메일 계정으로 로그인하세요.</string>
+    <string name="chat_err_load_conversations">대화를 불러오지 못했습니다.</string>
+    <string name="chat_err_start_direct">채팅을 시작할 수 없습니다.</string>
+    <string name="chat_err_create_group">그룹을 만들 수 없습니다.</string>
+    <string name="chat_err_update_group">그룹을 업데이트하지 못했습니다.</string>
+    <string name="chat_err_add_members">멤버를 추가하지 못했습니다.</string>
+    <string name="chat_err_remove_member">멤버를 업데이트하지 못했습니다.</string>
+    <string name="chat_err_load_messages">메시지를 불러오지 못했습니다.</string>
+    <string name="chat_err_send_message">메시지 전송에 실패했습니다.</string>
+    <string name="chat_msg_group_updated">그룹이 업데이트되었습니다.</string>
+    <string name="chat_msg_members_added">멤버가 추가되었습니다.</string>
+    <string name="chat_typing_label">%1$s님이 입력 중…</string>
+    <string name="chat_someone">누군가</string>
+
+    <!-- Conversation Screen -->
+    <string name="conv_back_cd">채팅 목록으로 돌아가기</string>
+    <string name="conv_default_title">대화</string>
+    <string name="conv_realtime_connected">실시간 연결됨</string>
+    <string name="conv_offline_syncing">오프라인 / 동기화 중</string>
+    <string name="conv_audio_call_cd">음성 통화 시작</string>
+    <string name="conv_video_call_cd">영상 통화 시작</string>
+    <string name="conv_group_info_cd">그룹 정보</string>
+    <string name="conv_load_older">이전 메시지 불러오기</string>
+    <string name="conv_message_placeholder">메시지…</string>
+    <string name="conv_send_cd">메시지 보내기</string>
+    <string name="conv_group_details_title">그룹 세부정보</string>
+    <string name="conv_group_title_label">그룹 제목</string>
+    <string name="conv_group_desc_label">설명</string>
+    <string name="conv_save_group_info">그룹 정보 저장</string>
+    <string name="conv_members_header">멤버 (%1$s)</string>
+    <string name="conv_remove_member_cd">멤버 제거</string>
+    <string name="conv_add_member_label">멤버 추가…</string>
+    <string name="conv_add_member_cd">추가</string>
+    <string name="conv_leave_group">그룹 나가기</string>
+
+    <!-- Calls & Incoming Overlay -->
+    <string name="call_incoming_audio">음성 통화 수신</string>
+    <string name="call_incoming_video">영상 통화 수신</string>
+    <string name="call_incoming_from">발신자: %1$s</string>
+    <string name="call_decline_cd">통화 거절</string>
+    <string name="call_accept_cd">통화 수락</string>
+    <string name="call_preparing">통화 준비 중…</string>
+    <string name="call_connecting">연결 중…</string>
+    <string name="call_connected">연결됨</string>
+    <string name="call_connected_group">라이브 그룹 • %1$s명 연결됨</string>
+    <string name="call_reconnecting">다시 연결 중…</string>
+    <string name="call_ended">통화 종료</string>
+    <string name="call_error_failed">통화 연결에 실패했습니다</string>
+    <string name="call_default_video">영상 통화</string>
+    <string name="call_default_audio">음성 통화</string>
+    <string name="call_mic_rationale">통화에서 말하려면 마이크 권한이 필요합니다.</string>
+    <string name="call_allow_permissions">권한 허용</string>
+    <string name="call_mute_mic_cd">마이크 음소거</string>
+    <string name="call_unmute_mic_cd">음소거 해제</string>
+    <string name="call_camera_off_cd">카메라 끄기</string>
+    <string name="call_camera_on_cd">카메라 켜기</string>
+    <string name="call_flip_camera_cd">카메라 전환</string>
+    <string name="call_speaker_off_cd">스피커 끄기</string>
+    <string name="call_speaker_on_cd">스피커 켜기</string>
+    <string name="call_end_cd">통화 종료</string>
+    <string name="call_muted">음소거됨</string>
+    <string name="call_err_backend_missing">통화에는 백엔드 서버 설정이 필요합니다.</string>
+    <string name="call_err_no_token">통화 서버가 토큰을 반환하지 않았습니다.</string>
+    <string name="call_err_start">통화를 시작할 수 없습니다.</string>
+    <string name="call_err_join">통화에 참여하지 못했습니다.</string>
+    <string name="call_err_accept">통화를 수락할 수 없습니다.</string>
+
+    <!-- Plurals -->
+    <string name="anticheat_points_badge">+%1$s점</string>
+    <string name="tracking_anticheat_event_item">• %1$s (+%2$s)</string>
+
+    <plurals name="plural_members">
+        <item quantity="other">멤버 %d명</item>
+    </plurals>
+    <plurals name="plural_selected_members">
+        <item quantity="other">멤버 %d명 선택됨</item>
+    </plurals>
+    <plurals name="plural_unread_messages">
+        <item quantity="other">읽지 않은 메시지 %d개</item>
+    </plurals>
+</resources>

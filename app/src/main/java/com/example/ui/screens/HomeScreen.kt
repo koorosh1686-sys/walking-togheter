@@ -60,15 +60,22 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.domain.logic.FitnessMetricsCalculator
 import com.example.domain.model.LivePublicRace
 import com.example.domain.model.RaceMode
 import com.example.domain.model.TrainingPlanDay
 import com.example.domain.model.UserAggregateStats
 import com.example.domain.model.UserProfile
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocaleManager
+import com.example.i18n.trainingDayFocusRes
+import com.example.i18n.trainingDayTipRes
+import com.example.i18n.trainingDayTitleRes
 import com.example.tracking.LiveTrackingState
 import com.example.tracking.TrackingLifecycleState
 import com.example.ui.components.FitnessPanelCard
@@ -98,6 +105,7 @@ fun HomeScreen(
     onToggleTrainingDay: (Int, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val language = LocalAppLanguage.current
     var trainingExpanded by rememberSaveable { mutableStateOf(false) }
 
     val initials = userProfile.displayName
@@ -172,17 +180,20 @@ fun HomeScreen(
                                     Column {
                                         Text(
                                             text = if (trackingState.lifecycle == TrackingLifecycleState.PAUSED) {
-                                                "RACE PAUSED • TAP TO RESUME"
+                                                stringResource(R.string.home_race_paused_banner)
                                             } else {
-                                                "LIVE RACE IN PROGRESS"
+                                                stringResource(R.string.home_race_live_banner)
                                             },
                                             style = MaterialTheme.typography.labelMedium,
                                             color = LimeAccent
                                         )
                                         Text(
-                                            text = "${"%.2f".format(trackingState.distanceKm)} km • ${
-                                                FitnessMetricsCalculator.formatDuration(trackingState.elapsedSeconds)
-                                            } • ${trackingState.steps} steps",
+                                            text = stringResource(
+                                                R.string.home_race_banner_metrics,
+                                                LocaleManager.formatDecimal(trackingState.distanceKm, 2, language),
+                                                LocaleManager.formatTimer(trackingState.elapsedSeconds, language),
+                                                LocaleManager.formatInteger(trackingState.steps, language)
+                                            ),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = TextPrimary
                                         )
@@ -190,7 +201,7 @@ fun HomeScreen(
                                 }
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = "Return to active race",
+                                    contentDescription = stringResource(R.string.home_return_active_race_cd),
                                     tint = LimeAccent
                                 )
                             }
@@ -213,33 +224,33 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     RaceModeHighlightCard(
-                        title = "SPRINT RACE",
-                        badgeText = "5–60 MIN",
-                        subtitle = "Fast. Intense. First to the finish.",
-                        metaLeft = "5–60 min",
-                        metaRight = "Compete",
+                        title = stringResource(R.string.home_sprint_title),
+                        badgeText = stringResource(R.string.home_sprint_badge),
+                        subtitle = stringResource(R.string.home_sprint_subtitle),
+                        metaLeft = stringResource(R.string.home_sprint_meta_left),
+                        metaRight = stringResource(R.string.home_sprint_meta_right),
                         icon = Icons.Rounded.Bolt,
                         onClick = { onSelectRaceMode(RaceMode.SPRINT) },
                         testTag = "home_sprint_card"
                     )
 
                     RaceModeHighlightCard(
-                        title = "ENDURANCE 24H",
-                        badgeText = "24H",
-                        subtitle = "Push your limits. One step at a time.",
-                        metaLeft = "24 hours",
-                        metaRight = "Community",
+                        title = stringResource(R.string.home_endurance_title),
+                        badgeText = stringResource(R.string.home_endurance_badge),
+                        subtitle = stringResource(R.string.home_endurance_subtitle),
+                        metaLeft = stringResource(R.string.home_endurance_meta_left),
+                        metaRight = stringResource(R.string.home_endurance_meta_right),
                         icon = Icons.Rounded.Timer,
                         onClick = { onSelectRaceMode(RaceMode.ENDURANCE) },
                         testTag = "home_endurance_card"
                     )
 
                     RaceModeHighlightCard(
-                        title = "SOLO / FRIENDLY RUN",
-                        badgeText = "OFFLINE",
-                        subtitle = "Run solo or with a friend — counts toward your level.",
-                        metaLeft = "Open duration",
-                        metaRight = "Solo or Duo",
+                        title = stringResource(R.string.home_solo_title),
+                        badgeText = stringResource(R.string.home_solo_badge),
+                        subtitle = stringResource(R.string.home_solo_subtitle),
+                        metaLeft = stringResource(R.string.home_solo_meta_left),
+                        metaRight = stringResource(R.string.home_solo_meta_right),
                         icon = Icons.AutoMirrored.Rounded.DirectionsRun,
                         onClick = { onSelectRaceMode(RaceMode.SOLO) },
                         testTag = "home_solo_card"
@@ -344,18 +355,18 @@ private fun HeroBanner(modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "RUN YOUR",
+                text = stringResource(R.string.hero_title_top),
                 style = MaterialTheme.typography.displayLarge,
                 color = TextPrimary
             )
             Text(
-                text = "OWN RACE",
+                text = stringResource(R.string.hero_title_accent),
                 style = MaterialTheme.typography.displayLarge,
                 color = LimeAccent
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Every step counts. Every race makes you stronger.",
+                text = stringResource(R.string.hero_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = TextSecondary
             )
@@ -466,7 +477,7 @@ private fun RaceModeHighlightCard(
 
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = "Select $title",
+                contentDescription = stringResource(R.string.home_select_mode_cd, title),
                 tint = LimeAccent,
                 modifier = Modifier.size(24.dp)
             )
@@ -479,6 +490,8 @@ private fun QuickStatsPanel(
     userStats: UserAggregateStats,
     onViewProgress: () -> Unit
 ) {
+    val language = LocalAppLanguage.current
+    val unitKm = stringResource(R.string.unit_km)
     FitnessPanelCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -486,7 +499,7 @@ private fun QuickStatsPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "YOUR QUICK STATS",
+                text = stringResource(R.string.home_quick_stats_title),
                 style = MaterialTheme.typography.labelMedium,
                 color = TextSecondary
             )
@@ -500,7 +513,7 @@ private fun QuickStatsPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "View Progress",
+                        text = stringResource(R.string.home_view_progress),
                         style = MaterialTheme.typography.labelMedium,
                         color = LimeAccent
                     )
@@ -522,9 +535,16 @@ private fun QuickStatsPanel(
         ) {
             QuickStatColumn(
                 icon = Icons.Rounded.Landscape,
-                label = "LEVEL",
-                value = "${userStats.levelProgress.level}",
-                caption = "${"%.1f".format(userStats.levelProgress.nextLevelTargetKm - userStats.levelProgress.totalDistanceKm)} km to next",
+                label = stringResource(R.string.home_stat_level),
+                value = LocaleManager.formatInteger(userStats.levelProgress.level, language),
+                caption = stringResource(
+                    R.string.home_stat_km_to_next,
+                    LocaleManager.formatDecimal(
+                        userStats.levelProgress.nextLevelTargetKm - userStats.levelProgress.totalDistanceKm,
+                        1,
+                        language
+                    )
+                ),
                 modifier = Modifier.weight(1f)
             )
             VerticalDivider(
@@ -533,9 +553,9 @@ private fun QuickStatsPanel(
             )
             QuickStatColumn(
                 icon = Icons.Rounded.Route,
-                label = "TOTAL DISTANCE",
-                value = "${"%.1f".format(userStats.totalDistanceKm)} km",
-                caption = "10 km per level",
+                label = stringResource(R.string.home_stat_total_distance),
+                value = "${LocaleManager.formatDecimal(userStats.totalDistanceKm, 1, language)} $unitKm",
+                caption = stringResource(R.string.home_stat_10km_per_level),
                 modifier = Modifier.weight(1f)
             )
             VerticalDivider(
@@ -544,9 +564,12 @@ private fun QuickStatsPanel(
             )
             QuickStatColumn(
                 icon = Icons.Rounded.EmojiEvents,
-                label = "WINS",
-                value = "${userStats.totalWins}",
-                caption = "${userStats.totalRacesCompleted} races",
+                label = stringResource(R.string.home_stat_wins),
+                value = LocaleManager.formatInteger(userStats.totalWins, language),
+                caption = stringResource(
+                    R.string.home_stat_races_count,
+                    LocaleManager.formatInteger(userStats.totalRacesCompleted, language)
+                ),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -608,6 +631,8 @@ private fun LiveRacesPreviewPanel(
     liveRaces: List<LivePublicRace>,
     onViewAll: () -> Unit
 ) {
+    val language = LocalAppLanguage.current
+    val unitKm = stringResource(R.string.unit_km)
     FitnessPanelCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -619,7 +644,7 @@ private fun LiveRacesPreviewPanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "LIVE RACES",
+                    text = stringResource(R.string.home_live_races_title),
                     style = MaterialTheme.typography.labelMedium,
                     color = TextSecondary
                 )
@@ -640,7 +665,7 @@ private fun LiveRacesPreviewPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Leaderboards",
+                        text = stringResource(R.string.home_leaderboards_link),
                         style = MaterialTheme.typography.labelMedium,
                         color = LimeAccent
                     )
@@ -682,7 +707,7 @@ private fun LiveRacesPreviewPanel(
                             color = TextPrimary
                         )
                         Text(
-                            text = "vs",
+                            text = stringResource(R.string.label_vs_lower),
                             style = MaterialTheme.typography.labelSmall,
                             color = LimeAccent
                         )
@@ -693,7 +718,7 @@ private fun LiveRacesPreviewPanel(
                         )
                     }
                     Text(
-                        text = "${"%.2f".format(race.distanceAKm)} km • ${race.modeLabel}",
+                        text = "${LocaleManager.formatDecimal(race.distanceAKm, 2, language)} $unitKm • ${race.modeLabel}",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -704,7 +729,7 @@ private fun LiveRacesPreviewPanel(
                     color = LimeAccent
                 ) {
                     Text(
-                        text = "LIVE",
+                        text = stringResource(R.string.status_live),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = OnLimeDark,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -742,19 +767,21 @@ private fun BeginnerTrainingPlanPanel(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "BEGINNER DAILY TRAINING PLAN",
+                    text = stringResource(R.string.home_training_plan_eyebrow),
                     style = MaterialTheme.typography.labelMedium,
                     color = LimeAccent
                 )
                 Text(
-                    text = "7-Day Foundation • $completedCount of $totalCount completed",
+                    text = stringResource(R.string.home_training_plan_summary, completedCount, totalCount),
                     style = MaterialTheme.typography.titleSmall,
                     color = TextPrimary
                 )
             }
             Icon(
                 imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                contentDescription = if (expanded) "Collapse plan" else "Expand plan",
+                contentDescription = stringResource(
+                    if (expanded) R.string.home_training_collapse_cd else R.string.home_training_expand_cd
+                ),
                 tint = LimeAccent
             )
         }
@@ -802,17 +829,28 @@ private fun BeginnerTrainingPlanPanel(
                                 } else {
                                     Icons.Rounded.RadioButtonUnchecked
                                 },
-                                contentDescription = if (day.isCompleted) "Completed" else "Mark complete",
+                                contentDescription = stringResource(
+                                    if (day.isCompleted) R.string.label_completed else R.string.label_mark_complete
+                                ),
                                 tint = if (day.isCompleted) LimeAccent else TextMuted
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Day ${day.dayNumber}: ${day.title}",
+                                    text = stringResource(
+                                        R.string.home_training_day_title,
+                                        day.dayNumber,
+                                        stringResource(trainingDayTitleRes(day.dayNumber))
+                                    ),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "${day.targetDurationMinutes} min • ${day.focus} — ${day.tip}",
+                                    text = stringResource(
+                                        R.string.home_training_day_meta,
+                                        day.targetDurationMinutes,
+                                        stringResource(trainingDayFocusRes(day.dayNumber)),
+                                        stringResource(trainingDayTipRes(day.dayNumber))
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )

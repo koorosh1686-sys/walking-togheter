@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.PersonOutline
@@ -59,19 +60,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.domain.logic.FitnessMetricsCalculator
+import com.example.R
 import com.example.domain.model.AccountMode
 import com.example.domain.model.AuthActionState
 import com.example.domain.model.RaceResult
 import com.example.domain.model.UserAggregateStats
 import com.example.domain.model.UserProfile
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocaleManager
 import com.example.tracking.LiveTrackingState
 import com.example.tracking.TrackingLifecycleState
 import com.example.ui.components.AntiCheatStatusBadge
 import com.example.ui.components.FitnessPanelCard
+import com.example.ui.components.LanguagePickerDialog
 import com.example.ui.components.WalkingTogetherTopBar
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
@@ -86,9 +92,6 @@ import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun ProfileStatsScreen(
@@ -108,11 +111,17 @@ fun ProfileStatsScreen(
     onDeleteAccount: () -> Unit,
     onReplayIntro: () -> Unit,
     onResumeActiveRace: () -> Unit,
+    currentLanguage: AppLanguage = AppLanguage.ENGLISH,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val language = LocalAppLanguage.current
+    val unitKm = stringResource(R.string.unit_km)
+    val unitKcal = stringResource(R.string.unit_kcal)
     var showEditProfileDialog by remember { mutableStateOf(false) }
     var showAccountSettingsDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var showLanguagePickerDialog by remember { mutableStateOf(false) }
 
     val initials = userProfile.displayName
         .split(" ")
@@ -189,7 +198,7 @@ fun ProfileStatsScreen(
                             if (isSignedIn && userProfile.emailVerified) {
                                 Icon(
                                     imageVector = Icons.Rounded.Verified,
-                                    contentDescription = "Verified email",
+                                    contentDescription = stringResource(R.string.profile_verified_email_cd),
                                     tint = LimeAccent,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -200,7 +209,10 @@ fun ProfileStatsScreen(
                             text = if (isSignedIn) {
                                 userProfile.email.orEmpty()
                             } else {
-                                "Guest Runner (${userProfile.weightKg.toInt()} kg)"
+                                stringResource(
+                                    R.string.profile_guest_label,
+                                    LocaleManager.formatInteger(userProfile.weightKg.toInt(), language)
+                                )
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
@@ -232,7 +244,10 @@ fun ProfileStatsScreen(
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = "Level ${level.level}",
+                                        text = stringResource(
+                                            R.string.profile_level_badge,
+                                            LocaleManager.formatInteger(level.level, language)
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = LimeAccent
                                     )
@@ -246,7 +261,7 @@ fun ProfileStatsScreen(
                                     border = BorderStroke(1.dp, PanelBorder)
                                 ) {
                                     Text(
-                                        text = "Code: ${userProfile.friendCode}",
+                                        text = stringResource(R.string.profile_friend_code, userProfile.friendCode),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextSecondary,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -259,9 +274,23 @@ fun ProfileStatsScreen(
             }
 
             // Auth status / feedback banner
-            if (authState.infoMessage != null || authState.errorMessage != null) {
+            val hasAuthError = authState.errorResId != null || authState.errorMessage != null
+            val hasAuthInfo = authState.infoResId != null || authState.infoMessage != null
+            if (hasAuthInfo || hasAuthError) {
                 item {
-                    val isError = authState.errorMessage != null
+                    val resolvedErrorText = when {
+                        authState.errorResId != null && authState.messageArg != null ->
+                            stringResource(authState.errorResId, authState.messageArg)
+                        authState.errorResId != null -> stringResource(authState.errorResId)
+                        else -> authState.errorMessage
+                    }
+                    val resolvedInfoText = when {
+                        authState.infoResId != null && authState.messageArg != null ->
+                            stringResource(authState.infoResId, authState.messageArg)
+                        authState.infoResId != null -> stringResource(authState.infoResId)
+                        else -> authState.infoMessage
+                    }
+                    val isError = resolvedErrorText != null
                     val tint = if (isError) StatusInvalid else StatusValid
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -272,7 +301,7 @@ fun ProfileStatsScreen(
                             .padding(horizontal = 20.dp)
                     ) {
                         Text(
-                            text = authState.errorMessage ?: authState.infoMessage.orEmpty(),
+                            text = resolvedErrorText ?: resolvedInfoText.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = tint,
                             modifier = Modifier.padding(12.dp)
@@ -301,17 +330,17 @@ fun ProfileStatsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Icon(Icons.Rounded.MarkEmailRead, contentDescription = null, tint = StatusWarning)
-                                Text("Verify your email address", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                                Text(stringResource(R.string.profile_verify_email_banner), color = TextPrimary, fontWeight = FontWeight.SemiBold)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedButton(
                                     onClick = onSendVerificationEmail,
                                     border = BorderStroke(1.dp, StatusWarning)
                                 ) {
-                                    Text("Resend Email", color = StatusWarning)
+                                    Text(stringResource(R.string.profile_resend_email), color = StatusWarning)
                                 }
                                 TextButton(onClick = onRefreshVerificationStatus) {
-                                    Text("I Verified", color = LimeAccent)
+                                    Text(stringResource(R.string.profile_i_verified), color = LimeAccent)
                                 }
                             }
                         }
@@ -331,16 +360,19 @@ fun ProfileStatsScreen(
                     ) {
                         ProfileStatBox(
                             icon = Icons.Rounded.Route,
-                            label = "Total Distance",
-                            value = "${"%.2f".format(userStats.totalDistanceKm)} km",
-                            caption = "${userStats.validRacesCount} verified runs",
+                            label = stringResource(R.string.profile_stat_distance),
+                            value = "${LocaleManager.formatDecimal(userStats.totalDistanceKm, 2, language)} $unitKm",
+                            caption = stringResource(
+                                R.string.profile_stat_verified_runs,
+                                LocaleManager.formatInteger(userStats.validRacesCount, language)
+                            ),
                             modifier = Modifier.weight(1f)
                         )
                         ProfileStatBox(
                             icon = Icons.Rounded.EmojiEvents,
-                            label = "Total Wins",
-                            value = "${userStats.totalWins}",
-                            caption = "Friend & sprint duels",
+                            label = stringResource(R.string.profile_stat_wins),
+                            value = LocaleManager.formatInteger(userStats.totalWins, language),
+                            caption = stringResource(R.string.profile_stat_wins_caption),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -350,16 +382,21 @@ fun ProfileStatsScreen(
                     ) {
                         ProfileStatBox(
                             icon = Icons.Rounded.LocalFireDepartment,
-                            label = "Calories Burned",
-                            value = "${userStats.totalCalories.toInt()} kcal",
-                            caption = "Est. at ${userProfile.weightKg.toInt()} kg",
+                            label = stringResource(R.string.profile_stat_calories),
+                            value = "${LocaleManager.formatInteger(userStats.totalCalories.toInt(), language)} $unitKcal",
+                            caption = stringResource(
+                                R.string.profile_stat_calories_caption,
+                                LocaleManager.formatInteger(userProfile.weightKg.toInt(), language)
+                            ),
                             modifier = Modifier.weight(1f)
                         )
                         ProfileStatBox(
                             icon = Icons.Rounded.Flag,
-                            label = "Races Completed",
-                            value = "${userStats.totalRacesCompleted}",
-                            caption = if (isBackendConfigured) "Cloud sync ready" else "Local Room storage",
+                            label = stringResource(R.string.profile_stat_completed),
+                            value = LocaleManager.formatInteger(userStats.totalRacesCompleted, language),
+                            caption = stringResource(
+                                if (isBackendConfigured) R.string.profile_stat_cloud_ready else R.string.profile_stat_local_only
+                            ),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -375,9 +412,9 @@ fun ProfileStatsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Level Progress", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            Text(stringResource(R.string.profile_level_progress), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                             Text(
-                                text = "${"%.1f".format(level.totalDistanceKm)} km / ${"%.0f".format(level.nextLevelTargetKm)} km",
+                                text = "${LocaleManager.formatDecimal(level.totalDistanceKm, 1, language)} $unitKm / ${LocaleManager.formatDecimal(level.nextLevelTargetKm, 0, language)} $unitKm",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = LimeAccent
                             )
@@ -397,14 +434,74 @@ fun ProfileStatsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("${"%.0f".format(level.currentLevelStartKm)} km", style = MaterialTheme.typography.bodySmall, color = TextMuted)
-                            Text("Level ${level.level}", style = MaterialTheme.typography.labelSmall, color = LimeAccent)
-                            Text("Level ${level.level + 1}", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("${LocaleManager.formatDecimal(level.currentLevelStartKm, 0, language)} $unitKm", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                            Text(
+                                stringResource(R.string.profile_level_badge, LocaleManager.formatInteger(level.level, language)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LimeAccent
+                            )
+                            Text(
+                                stringResource(R.string.profile_level_badge, LocaleManager.formatInteger(level.level + 1, language)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Icons.Rounded.Star, contentDescription = null, tint = LimeAccent, modifier = Modifier.size(16.dp))
-                            Text("Every 10 km = Next Level", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text(stringResource(R.string.profile_level_rule), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
+                    }
+                }
+            }
+
+            // Language Quick Row
+            item {
+                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    FitnessPanelCard(
+                        onClick = { showLanguagePickerDialog = true },
+                        modifier = Modifier.testTag("profile_language_row")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Language,
+                                    contentDescription = stringResource(R.string.language_button_cd),
+                                    tint = LimeAccent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = stringResource(R.string.language_label),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary
+                                    )
+                                    Text(
+                                        text = currentLanguage.englishName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = LimeAccentMuted,
+                                border = BorderStroke(1.dp, LimeAccent.copy(alpha = 0.45f))
+                            ) {
+                                Text(
+                                    text = currentLanguage.nativeName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = LimeAccent,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -419,8 +516,12 @@ fun ProfileStatsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Recent Activity", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                            Text("${raceHistory.size} saved", style = MaterialTheme.typography.labelMedium, color = LimeAccent)
+                            Text(stringResource(R.string.profile_recent_activity), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                            Text(
+                                stringResource(R.string.profile_saved_count, LocaleManager.formatInteger(raceHistory.size, language)),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LimeAccent
+                            )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         if (raceHistory.isEmpty()) {
@@ -432,11 +533,10 @@ fun ProfileStatsScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Icon(Icons.AutoMirrored.Rounded.DirectionsRun, contentDescription = null, tint = TextMuted, modifier = Modifier.size(32.dp))
-                                Text("No races or solo runs recorded yet.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                                Text("Start a Sprint, 24h Endurance, or Solo Run to track distance and earn levels.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                                Text(stringResource(R.string.profile_empty_history), style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                Text(stringResource(R.string.profile_empty_history_sub), style = MaterialTheme.typography.bodySmall, color = TextMuted)
                             }
                         } else {
-                            val dateFormatter = remember { SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()) }
                             raceHistory.forEachIndexed { idx, race ->
                                 if (idx > 0) {
                                     HorizontalDivider(color = PanelBorder, modifier = Modifier.padding(vertical = 10.dp))
@@ -467,7 +567,7 @@ fun ProfileStatsScreen(
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(race.title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                                         Text(
-                                            text = "${"%.2f".format(race.distanceKm)} km • ${FitnessMetricsCalculator.formatDuration(race.elapsedSeconds)} • ${race.caloriesBurned.toInt()} kcal",
+                                            text = "${LocaleManager.formatDecimal(race.distanceKm, 2, language)} $unitKm • ${LocaleManager.formatTimer(race.elapsedSeconds, language)} • ${LocaleManager.formatInteger(race.caloriesBurned.toInt(), language)} $unitKcal",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondary
                                         )
@@ -476,12 +576,12 @@ fun ProfileStatsScreen(
                                     Column(horizontalAlignment = Alignment.End) {
                                         if (race.didWin != null) {
                                             Text(
-                                                text = if (race.didWin) "Won" else "Completed",
+                                                text = stringResource(if (race.didWin) R.string.label_won else R.string.label_completed),
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = if (race.didWin) LimeAccent else TextSecondary
                                             )
                                         }
-                                        Text(dateFormatter.format(Date(race.timestampMs)), style = MaterialTheme.typography.bodySmall, color = TextMuted)
+                                        Text(LocaleManager.formatDateTime(race.timestampMs, language), style = MaterialTheme.typography.bodySmall, color = TextMuted)
                                     }
                                 }
                             }
@@ -510,7 +610,7 @@ fun ProfileStatsScreen(
                     ) {
                         Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Account", maxLines = 1)
+                        Text(stringResource(R.string.profile_btn_account), maxLines = 1)
                     }
                     Button(
                         onClick = { showEditProfileDialog = true },
@@ -523,11 +623,19 @@ fun ProfileStatsScreen(
                     ) {
                         Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Edit Profile", maxLines = 1)
+                        Text(stringResource(R.string.profile_btn_edit), maxLines = 1)
                     }
                 }
             }
         }
+    }
+
+    if (showLanguagePickerDialog) {
+        LanguagePickerDialog(
+            currentLanguage = currentLanguage,
+            onSelectLanguage = onSelectLanguage,
+            onDismiss = { showLanguagePickerDialog = false }
+        )
     }
 
     if (showEditProfileDialog) {
@@ -546,6 +654,11 @@ fun ProfileStatsScreen(
             profile = userProfile,
             isSignedIn = isSignedIn,
             isBackendConfigured = isBackendConfigured,
+            currentLanguage = currentLanguage,
+            onOpenLanguagePicker = {
+                showAccountSettingsDialog = false
+                showLanguagePickerDialog = true
+            },
             onDismiss = { showAccountSettingsDialog = false },
             onNavigateToSignIn = {
                 showAccountSettingsDialog = false
@@ -574,10 +687,10 @@ fun ProfileStatsScreen(
         AlertDialog(
             onDismissRequest = { showDeleteConfirmDialog = false },
             containerColor = CharcoalPanel,
-            title = { Text("Delete Account?", color = StatusInvalid) },
+            title = { Text(stringResource(R.string.profile_delete_title), color = StatusInvalid) },
             text = {
                 Text(
-                    text = "This permanently deletes your account, cloud profile, and server-synced data. This action cannot be undone.",
+                    text = stringResource(R.string.profile_delete_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -590,12 +703,12 @@ fun ProfileStatsScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = StatusInvalid, contentColor = TextPrimary)
                 ) {
-                    Text("Delete Forever", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.profile_delete_confirm), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text("Cancel", color = TextSecondary)
+                    Text(stringResource(R.string.action_cancel), color = TextSecondary)
                 }
             }
         )
@@ -648,13 +761,13 @@ private fun EditProfileDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = CharcoalPanel,
-        title = { Text("Edit Runner Profile", color = TextPrimary) },
+        title = { Text(stringResource(R.string.profile_edit_title), color = TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Display Name") }, singleLine = true, colors = fieldColors)
-                OutlinedTextField(value = bio, onValueChange = { bio = it.take(160) }, label = { Text("Bio (optional)") }, maxLines = 2, colors = fieldColors)
-                OutlinedTextField(value = weightText, onValueChange = { weightText = it.filter { ch -> ch.isDigit() } }, label = { Text("Body Weight (kg, default 70)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors)
-                OutlinedTextField(value = goalText, onValueChange = { goalText = it.filter { ch -> ch.isDigit() } }, label = { Text("Daily Goal (km)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors)
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.profile_edit_display_name)) }, singleLine = true, colors = fieldColors)
+                OutlinedTextField(value = bio, onValueChange = { bio = it.take(160) }, label = { Text(stringResource(R.string.profile_edit_bio)) }, maxLines = 2, colors = fieldColors)
+                OutlinedTextField(value = weightText, onValueChange = { weightText = it.filter { ch -> ch.isDigit() } }, label = { Text(stringResource(R.string.profile_edit_weight)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors)
+                OutlinedTextField(value = goalText, onValueChange = { goalText = it.filter { ch -> ch.isDigit() } }, label = { Text(stringResource(R.string.profile_edit_daily_goal)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors)
             }
         },
         confirmButton = {
@@ -665,10 +778,10 @@ private fun EditProfileDialog(
                     onSave(name, weight, goal, bio.trim().ifBlank { null })
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark)
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.action_save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel), color = TextSecondary) }
         }
     )
 }
@@ -678,6 +791,8 @@ private fun AccountSettingsDialog(
     profile: UserProfile,
     isSignedIn: Boolean,
     isBackendConfigured: Boolean,
+    currentLanguage: AppLanguage,
+    onOpenLanguagePicker: () -> Unit,
     onDismiss: () -> Unit,
     onNavigateToSignIn: () -> Unit,
     onSendPasswordReset: () -> Unit,
@@ -691,27 +806,41 @@ private fun AccountSettingsDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.PersonOutline, contentDescription = null, tint = LimeAccent)
-                Text("Account & Security", color = TextPrimary)
+                Text(stringResource(R.string.profile_settings_title), color = TextPrimary)
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = if (isSignedIn) {
-                        "Signed in as ${profile.email}."
+                        stringResource(R.string.profile_settings_signed_in, profile.email.orEmpty())
                     } else {
-                        "Currently using Guest Mode (offline solo runs)."
+                        stringResource(R.string.profile_settings_guest)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
                 Text(
-                    text = if (isBackendConfigured) "Backend API: Configured" else "Backend API: Not configured yet",
+                    text = stringResource(
+                        if (isBackendConfigured) R.string.profile_settings_backend_on else R.string.profile_settings_backend_off
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (isBackendConfigured) StatusValid else StatusWarning
                 )
 
                 HorizontalDivider(color = PanelBorder)
+
+                OutlinedButton(
+                    onClick = onOpenLanguagePicker,
+                    border = BorderStroke(1.dp, PanelBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_language_button")
+                ) {
+                    Icon(Icons.Rounded.Language, contentDescription = null, tint = LimeAccent, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("${stringResource(R.string.language_label)}: ${currentLanguage.nativeName}", color = TextPrimary)
+                }
 
                 if (!isSignedIn) {
                     Button(
@@ -719,11 +848,11 @@ private fun AccountSettingsDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Sign In / Create Account", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.profile_settings_signin_cta), fontWeight = FontWeight.Bold)
                     }
                 } else {
                     TextButton(onClick = onSendPasswordReset) {
-                        Text("Send Password Reset Email", color = LimeAccent)
+                        Text(stringResource(R.string.profile_settings_reset_password), color = LimeAccent)
                     }
                     OutlinedButton(
                         onClick = onSignOut,
@@ -732,12 +861,12 @@ private fun AccountSettingsDialog(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Sign Out", color = TextPrimary)
+                        Text(stringResource(R.string.profile_settings_signout), color = TextPrimary)
                     }
                     TextButton(onClick = onRequestDeleteAccount) {
                         Icon(Icons.Rounded.DeleteForever, contentDescription = null, tint = StatusInvalid, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Delete Account", color = StatusInvalid)
+                        Text(stringResource(R.string.profile_settings_delete), color = StatusInvalid)
                     }
                 }
 
@@ -745,12 +874,12 @@ private fun AccountSettingsDialog(
                     onClick = onReplayIntro,
                     modifier = Modifier.testTag("replay_intro_button")
                 ) {
-                    Text("Replay Intro Screen", color = TextSecondary)
+                    Text(stringResource(R.string.profile_settings_replay_intro), color = TextSecondary)
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Close", color = LimeAccent) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close), color = LimeAccent) }
         }
     )
 }

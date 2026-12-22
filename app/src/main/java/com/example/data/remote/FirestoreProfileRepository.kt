@@ -20,7 +20,8 @@ data class FirestoreUserProfileDoc(
     val totalWins: Int = 0,
     val level: Int = 1,
     val totalCalories: Double = 0.0,
-    val racesCompleted: Int = 0
+    val racesCompleted: Int = 0,
+    val preferredLocale: String? = null
 )
 
 /**
@@ -51,7 +52,8 @@ class FirestoreProfileRepository(
                 totalWins = (snap.get("totalWins") as? Number)?.toInt() ?: 0,
                 level = (snap.get("level") as? Number)?.toInt() ?: 1,
                 totalCalories = (snap.get("totalCalories") as? Number)?.toDouble() ?: 0.0,
-                racesCompleted = (snap.get("racesCompleted") as? Number)?.toInt() ?: 0
+                racesCompleted = (snap.get("racesCompleted") as? Number)?.toInt() ?: 0,
+                preferredLocale = com.example.i18n.AppLanguage.normalizeTagOrNull(snap.getString("preferredLocale"))
             )
             Result.success(doc)
         } catch (ce: CancellationException) {
@@ -70,6 +72,7 @@ class FirestoreProfileRepository(
         dailyGoalKm: Float,
         bio: String? = null,
         friendCode: String? = null,
+        preferredLocale: String? = null,
         isNewAccount: Boolean = false
     ): Result<Unit> {
         if (uid.isBlank()) return Result.failure(IllegalArgumentException("Missing user UID"))
@@ -84,6 +87,9 @@ class FirestoreProfileRepository(
         if (!email.isNullOrBlank()) payload["email"] = email.trim().take(255)
         if (!bio.isNullOrBlank()) payload["bio"] = bio.trim().take(300)
         if (!friendCode.isNullOrBlank()) payload["friendCode"] = friendCode.trim().take(20)
+        com.example.i18n.AppLanguage.normalizeTagOrNull(preferredLocale)?.let {
+            payload["preferredLocale"] = it
+        }
         if (isNewAccount) {
             payload["createdAt"] = FieldValue.serverTimestamp()
             payload["totalDistanceMeters"] = 0.0

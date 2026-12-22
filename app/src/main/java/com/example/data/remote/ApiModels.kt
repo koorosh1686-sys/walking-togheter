@@ -23,14 +23,24 @@ data class ApiUserDto(
     @Json(name = "total_wins") val totalWins: Int = 0,
     val level: Int = 1,
     @Json(name = "total_calories") val totalCalories: Double = 0.0,
-    @Json(name = "races_completed") val racesCompleted: Int = 0
+    @Json(name = "races_completed") val racesCompleted: Int = 0,
+    @Json(name = "preferred_locale") val preferredLocale: String? = null
 )
 
 data class UpdateProfileRequest(
     @Json(name = "display_name") val displayName: String? = null,
     val bio: String? = null,
     @Json(name = "weight_kg") val weightKg: Float? = null,
-    @Json(name = "daily_goal_km") val dailyGoalKm: Float? = null
+    @Json(name = "daily_goal_km") val dailyGoalKm: Float? = null,
+    @Json(name = "preferred_locale") val preferredLocale: String? = null
+)
+
+data class UpdateLocaleRequest(
+    @Json(name = "preferred_locale") val preferredLocale: String
+)
+
+data class LocalePreferenceDto(
+    @Json(name = "preferred_locale") val preferredLocale: String = "en"
 )
 
 data class RegisterDeviceRequest(

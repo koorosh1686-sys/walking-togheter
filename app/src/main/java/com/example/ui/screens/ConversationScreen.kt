@@ -56,12 +56,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.remote.ChatMessageDto
 import com.example.data.remote.ConversationDto
 import com.example.data.remote.UserSearchDto
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocaleManager
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.LimeAccent
@@ -130,7 +135,7 @@ fun ConversationScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to chats",
+                            contentDescription = stringResource(R.string.conv_back_cd),
                             tint = TextPrimary
                         )
                     }
@@ -140,22 +145,29 @@ fun ConversationScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = conversation?.title?.ifBlank { if (isGroup) "Running Group" else "Chat" }
-                                ?: "Conversation",
+                            text = conversation?.title?.ifBlank {
+                                stringResource(if (isGroup) R.string.chat_default_group else R.string.chat_action_chat)
+                            } ?: stringResource(R.string.conv_default_title),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        val subtitle = uiState.typingUserLabel ?: if (isGroup) {
-                            "${conversation.memberCount} members"
+                        val typingLabel = uiState.typingUserName?.let { rawName ->
+                            val resolvedName = rawName.ifBlank { stringResource(R.string.chat_someone) }
+                            stringResource(R.string.chat_typing_label, resolvedName)
+                        } ?: uiState.typingUserLabel
+                        val subtitle = typingLabel ?: if (isGroup) {
+                            pluralStringResource(R.plurals.plural_members, conversation.memberCount, conversation.memberCount)
                         } else {
-                            if (uiState.isSocketConnected) "Real-time connected" else "Offline / syncing"
+                            stringResource(
+                                if (uiState.isSocketConnected) R.string.conv_realtime_connected else R.string.conv_offline_syncing
+                            )
                         }
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (uiState.typingUserLabel != null) LimeAccent else TextSecondary,
+                            color = if (typingLabel != null) LimeAccent else TextSecondary,
                             maxLines = 1
                         )
                     }
@@ -167,7 +179,7 @@ fun ConversationScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Call,
-                                contentDescription = "Start audio call",
+                                contentDescription = stringResource(R.string.conv_audio_call_cd),
                                 tint = LimeAccent
                             )
                         }
@@ -177,7 +189,7 @@ fun ConversationScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Videocam,
-                                contentDescription = "Start video call",
+                                contentDescription = stringResource(R.string.conv_video_call_cd),
                                 tint = LimeAccent
                             )
                         }
@@ -188,7 +200,7 @@ fun ConversationScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Info,
-                                    contentDescription = "Group info",
+                                    contentDescription = stringResource(R.string.conv_group_info_cd),
                                     tint = TextSecondary
                                 )
                             }
@@ -198,7 +210,8 @@ fun ConversationScreen(
             }
             HorizontalDivider(color = PanelBorder)
 
-            uiState.chatError?.let { err ->
+            val resolvedChatError = uiState.chatErrorResId?.let { stringResource(it) } ?: uiState.chatError
+            resolvedChatError?.let { err ->
                 Surface(
                     color = StatusInvalid.copy(alpha = 0.14f),
                     modifier = Modifier.fillMaxWidth()
@@ -228,7 +241,7 @@ fun ConversationScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             TextButton(onClick = onLoadOlder) {
-                                Text("Load earlier messages", color = LimeAccent)
+                                Text(stringResource(R.string.conv_load_older), color = LimeAccent)
                             }
                         }
                     }
@@ -268,7 +281,7 @@ fun ConversationScreen(
                             messageText = it
                             onTypingChanged(it.isNotBlank())
                         },
-                        placeholder = { Text("Message...", color = TextMuted) },
+                        placeholder = { Text(stringResource(R.string.conv_message_placeholder), color = TextMuted) },
                         maxLines = 4,
                         shape = RoundedCornerShape(24.dp),
                         modifier = Modifier
@@ -307,7 +320,7 @@ fun ConversationScreen(
                             } else {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Send message",
+                                    contentDescription = stringResource(R.string.conv_send_cd),
                                     tint = if (messageText.isNotBlank()) OnLimeDark else TextMuted,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -423,13 +436,14 @@ private fun GroupInfoDialog(
     var description by remember(conversation.description) { mutableStateOf(conversation.description.orEmpty()) }
     var searchQuery by remember { mutableStateOf("") }
 
+    val language = LocalAppLanguage.current
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = CharcoalPanel,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.Groups, contentDescription = null, tint = LimeAccent)
-                Text("Group Details", color = TextPrimary)
+                Text(stringResource(R.string.conv_group_details_title), color = TextPrimary)
             }
         },
         text = {
@@ -437,7 +451,7 @@ private fun GroupInfoDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Group Title") },
+                    label = { Text(stringResource(R.string.conv_group_title_label)) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = LimeAccent,
@@ -449,7 +463,7 @@ private fun GroupInfoDialog(
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Description") },
+                    label = { Text(stringResource(R.string.conv_group_desc_label)) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = LimeAccent,
@@ -464,11 +478,18 @@ private fun GroupInfoDialog(
                     colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Save Group Info", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.conv_save_group_info), fontWeight = FontWeight.Bold)
                 }
 
                 HorizontalDivider(color = PanelBorder)
-                Text("Members (${conversation.members.size})", style = MaterialTheme.typography.labelMedium, color = LimeAccent)
+                Text(
+                    text = stringResource(
+                        R.string.conv_members_header,
+                        LocaleManager.formatInteger(conversation.members.size, language)
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LimeAccent
+                )
 
                 conversation.members.take(6).forEach { member ->
                     Row(
@@ -482,7 +503,7 @@ private fun GroupInfoDialog(
                         }
                         if (member.userId != currentUserBackendId) {
                             IconButton(onClick = { onRemoveMember(member.userId) }) {
-                                Icon(Icons.Rounded.PersonRemove, contentDescription = "Remove member", tint = StatusInvalid)
+                                Icon(Icons.Rounded.PersonRemove, contentDescription = stringResource(R.string.conv_remove_member_cd), tint = StatusInvalid)
                             }
                         }
                     }
@@ -494,7 +515,7 @@ private fun GroupInfoDialog(
                         searchQuery = it
                         onSearchUsers(it)
                     },
-                    label = { Text("Add member...") },
+                    label = { Text(stringResource(R.string.conv_add_member_label)) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = LimeAccent) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -517,7 +538,7 @@ private fun GroupInfoDialog(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(candidate.displayName, color = TextPrimary)
-                            Icon(Icons.Rounded.PersonAdd, contentDescription = "Add", tint = LimeAccent, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.PersonAdd, contentDescription = stringResource(R.string.conv_add_member_cd), tint = LimeAccent, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -525,12 +546,12 @@ private fun GroupInfoDialog(
         },
         confirmButton = {
             TextButton(onClick = { onRemoveMember(currentUserBackendId) }) {
-                Text("Leave Group", color = StatusInvalid)
+                Text(stringResource(R.string.conv_leave_group), color = StatusInvalid)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = TextSecondary)
+                Text(stringResource(R.string.action_close), color = TextSecondary)
             }
         }
     )

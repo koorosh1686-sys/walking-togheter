@@ -36,12 +36,18 @@ class UserPreferencesDataStore(private val context: Context) {
         val DAILY_GOAL_KM = floatPreferencesKey("daily_goal_km")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
         val LAST_FCM_TOKEN = stringPreferencesKey("last_fcm_token")
+        val PREFERRED_LOCALE = stringPreferencesKey("preferred_locale")
+    }
+
+    val preferredLocaleFlow: Flow<String> = context.userPrefsDataStore.data.map { prefs ->
+        com.example.i18n.AppLanguage.fromTag(prefs[Keys.PREFERRED_LOCALE]).tag
     }
 
     val userProfileFlow: Flow<UserProfile> = context.userPrefsDataStore.data.map { prefs ->
         val mode = runCatching {
             AccountMode.valueOf(prefs[Keys.ACCOUNT_MODE] ?: AccountMode.GUEST.name)
         }.getOrDefault(AccountMode.GUEST)
+        val localeTag = com.example.i18n.AppLanguage.fromTag(prefs[Keys.PREFERRED_LOCALE]).tag
 
         UserProfile(
             id = prefs[Keys.UID]?.takeIf { it.isNotBlank() } ?: "",
@@ -54,7 +60,8 @@ class UserPreferencesDataStore(private val context: Context) {
             accountMode = mode,
             weightKg = prefs[Keys.WEIGHT_KG] ?: 70f,
             dailyGoalKm = prefs[Keys.DAILY_GOAL_KM] ?: 5f,
-            hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false
+            hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false,
+            preferredLocale = localeTag
         )
     }
 
@@ -76,7 +83,8 @@ class UserPreferencesDataStore(private val context: Context) {
         dailyGoalKm: Float,
         bio: String? = null,
         friendCode: String? = null,
-        backendUserId: String? = null
+        backendUserId: String? = null,
+        preferredLocale: String? = null
     ) {
         context.userPrefsDataStore.edit { prefs ->
             prefs.remove(Keys.LEGACY_PASSWORD_HASH)
@@ -90,7 +98,20 @@ class UserPreferencesDataStore(private val context: Context) {
             if (bio != null) prefs[Keys.BIO] = bio.trim()
             if (!friendCode.isNullOrBlank()) prefs[Keys.FRIEND_CODE] = friendCode
             if (!backendUserId.isNullOrBlank()) prefs[Keys.BACKEND_USER_ID] = backendUserId
+            if (!preferredLocale.isNullOrBlank()) {
+                val normalized = com.example.i18n.AppLanguage.normalizeTagOrNull(preferredLocale)
+                if (normalized != null) {
+                    prefs[Keys.PREFERRED_LOCALE] = normalized
+                }
+            }
             prefs[Keys.HAS_COMPLETED_ONBOARDING] = true
+        }
+    }
+
+    suspend fun setPreferredLocale(localeTag: String) {
+        val normalized = com.example.i18n.AppLanguage.fromTag(localeTag).tag
+        context.userPrefsDataStore.edit { prefs ->
+            prefs[Keys.PREFERRED_LOCALE] = normalized
         }
     }
 

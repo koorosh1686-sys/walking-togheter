@@ -62,12 +62,18 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.domain.logic.FitnessMetricsCalculator
 import com.example.domain.model.RaceMode
 import com.example.domain.model.RaceParticipationType
 import com.example.domain.model.TrackPoint
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocaleManager
+import com.example.i18n.fullLabelRes
+import com.example.i18n.labelRes
 import com.example.tracking.LiveTrackingState
 import com.example.tracking.TrackingLifecycleState
 import com.example.ui.components.AntiCheatStatusBadge
@@ -97,6 +103,8 @@ fun ActiveTrackingScreen(
     onNavigateBackBackground: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val language = LocalAppLanguage.current
+    val unitKm = stringResource(R.string.unit_km)
     var showAntiCheatDialog by remember { mutableStateOf(false) }
 
     BackHandler {
@@ -125,10 +133,17 @@ fun ActiveTrackingScreen(
 
     val progressCaption = when {
         config != null && config.mode != RaceMode.SOLO -> {
-            "Remaining: ${FitnessMetricsCalculator.formatDuration(trackingState.remainingSeconds)}"
+            stringResource(
+                R.string.tracking_remaining,
+                LocaleManager.formatTimer(trackingState.remainingSeconds, language)
+            )
         }
         else -> {
-            "${(ringProgress * 100).toInt()}% of ${dailyGoalKm.toInt()} km daily goal"
+            stringResource(
+                R.string.tracking_goal_progress,
+                (ringProgress * 100).toInt(),
+                LocaleManager.formatInteger(dailyGoalKm.toInt(), language)
+            )
         }
     }
 
@@ -165,18 +180,21 @@ fun ActiveTrackingScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Keep tracking in background",
+                                contentDescription = stringResource(R.string.tracking_back_cd),
                                 tint = TextPrimary
                             )
                         }
                         Column {
                             Text(
-                                text = "Walking Together",
+                                text = stringResource(R.string.app_name),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TextPrimary
                             )
                             Text(
-                                text = "${config?.mode?.displayName ?: "Race"} • Live Tracking",
+                                text = stringResource(
+                                    R.string.tracking_live_subtitle,
+                                    stringResource(config?.mode?.fullLabelRes() ?: R.string.nav_create)
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -200,7 +218,7 @@ fun ActiveTrackingScreen(
                                     .background(statusPillColor)
                             )
                             Text(
-                                text = if (isPaused) "PAUSED" else "LIVE",
+                                text = stringResource(if (isPaused) R.string.status_paused else R.string.status_live),
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = statusPillColor
                             )
@@ -228,9 +246,12 @@ fun ActiveTrackingScreen(
                         )
                         Text(
                             text = if (trackingState.hasGpsLock) {
-                                "GPS Locked • ±${trackingState.currentGpsAccuracyMeters?.toInt() ?: 0}m"
+                                stringResource(
+                                    R.string.tracking_gps_locked,
+                                    LocaleManager.formatInteger(trackingState.currentGpsAccuracyMeters?.toInt() ?: 0, language)
+                                )
                             } else {
-                                "Acquiring GPS signal..."
+                                stringResource(R.string.tracking_gps_acquiring)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
@@ -293,19 +314,19 @@ fun ActiveTrackingScreen(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = "DISTANCE",
+                                text = stringResource(R.string.tracking_distance),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextMuted
                             )
                             Row(verticalAlignment = Alignment.Bottom) {
                                 Text(
-                                    text = "%.2f".format(trackingState.distanceKm),
+                                    text = LocaleManager.formatDecimal(trackingState.distanceKm, 2, language),
                                     style = MetricHeroStyle,
                                     color = TextPrimary
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "km",
+                                    text = unitKm,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = TextSecondary,
                                     modifier = Modifier.padding(bottom = 6.dp)
@@ -320,12 +341,12 @@ fun ActiveTrackingScreen(
                             )
 
                             Text(
-                                text = "TIME",
+                                text = stringResource(R.string.tracking_time),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextMuted
                             )
                             Text(
-                                text = FitnessMetricsCalculator.formatDuration(trackingState.elapsedSeconds),
+                                text = LocaleManager.formatTimer(trackingState.elapsedSeconds, language),
                                 style = MetricCardStyle,
                                 color = TextPrimary
                             )
@@ -348,9 +369,9 @@ fun ActiveTrackingScreen(
                     ) {
                         LiveMetricColumn(
                             icon = Icons.Rounded.Speed,
-                            label = "PACE",
+                            label = stringResource(R.string.tracking_pace),
                             value = FitnessMetricsCalculator.formatPace(trackingState.currentPaceSecPerKm),
-                            unit = "/km",
+                            unit = stringResource(R.string.unit_pace_km),
                             modifier = Modifier.weight(1f)
                         )
                         VerticalDivider(
@@ -359,9 +380,9 @@ fun ActiveTrackingScreen(
                         )
                         LiveMetricColumn(
                             icon = Icons.AutoMirrored.Rounded.DirectionsWalk,
-                            label = "STEPS",
-                            value = "${trackingState.steps}",
-                            unit = if (trackingState.hasStepSensor) "steps" else "no sensor",
+                            label = stringResource(R.string.tracking_steps),
+                            value = LocaleManager.formatInteger(trackingState.steps, language),
+                            unit = stringResource(if (trackingState.hasStepSensor) R.string.unit_steps else R.string.unit_no_sensor),
                             modifier = Modifier.weight(1f)
                         )
                         VerticalDivider(
@@ -370,9 +391,9 @@ fun ActiveTrackingScreen(
                         )
                         LiveMetricColumn(
                             icon = Icons.Rounded.LocalFireDepartment,
-                            label = "CALORIES",
-                            value = "${trackingState.caloriesBurned.toInt()}",
-                            unit = "kcal",
+                            label = stringResource(R.string.tracking_calories),
+                            value = LocaleManager.formatInteger(trackingState.caloriesBurned.toInt(), language),
+                            unit = stringResource(R.string.unit_kcal),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -382,7 +403,7 @@ fun ActiveTrackingScreen(
             // Duel Progress Card (when challenging a friend)
             if (config?.participationType == RaceParticipationType.CHALLENGE_FRIEND) {
                 item {
-                    val friendName = config.opponentName.ifEmpty { "Friend" }
+                    val friendName = config.opponentName.ifEmpty { stringResource(R.string.label_friend) }
                     val diffKm = trackingState.distanceKm - trackingState.opponentDistanceKm
                     val maxDist = maxOf(trackingState.distanceKm, trackingState.opponentDistanceKm, 0.25)
 
@@ -393,12 +414,12 @@ fun ActiveTrackingScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "DUEL PROGRESS",
+                                text = stringResource(R.string.tracking_duel_progress),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = TextSecondary
                             )
                             Text(
-                                text = "You vs $friendName",
+                                text = stringResource(R.string.tracking_you_vs, friendName),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = LimeAccent
                             )
@@ -406,7 +427,7 @@ fun ActiveTrackingScreen(
                         Spacer(modifier = Modifier.height(10.dp))
 
                         DuelProgressRow(
-                            name = "You",
+                            name = stringResource(R.string.label_you),
                             distanceKm = trackingState.distanceKm,
                             fraction = (trackingState.distanceKm / maxDist).toFloat().coerceIn(0.05f, 1f),
                             barColor = LimeAccent
@@ -432,9 +453,16 @@ fun ActiveTrackingScreen(
                             )
                             Text(
                                 text = if (diffKm >= 0) {
-                                    "You're ahead by ${"%.2f".format(abs(diffKm))} km (Target pace)"
+                                    stringResource(
+                                        R.string.tracking_ahead_by,
+                                        LocaleManager.formatDecimal(abs(diffKm), 2, language)
+                                    )
                                 } else {
-                                    "$friendName leads by ${"%.2f".format(abs(diffKm))} km (Target pace)"
+                                    stringResource(
+                                        R.string.tracking_behind_by,
+                                        friendName,
+                                        LocaleManager.formatDecimal(abs(diffKm), 2, language)
+                                    )
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
@@ -471,7 +499,7 @@ fun ActiveTrackingScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (isPaused) "RESUME" else "PAUSE",
+                                text = stringResource(if (isPaused) R.string.tracking_resume else R.string.tracking_pause),
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -495,7 +523,7 @@ fun ActiveTrackingScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "FINISH RACE",
+                                text = stringResource(R.string.tracking_finish),
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -514,7 +542,7 @@ fun ActiveTrackingScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Background GPS continues if you lock your screen",
+                            text = stringResource(R.string.tracking_background_note),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -538,32 +566,40 @@ fun ActiveTrackingScreen(
             containerColor = CharcoalPanel,
             title = {
                 Text(
-                    text = "Live Anti-Cheat Monitor",
+                    text = stringResource(R.string.tracking_anticheat_title),
                     color = TextPrimary
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Suspicion Score: ${trackingState.suspicionScore} (${trackingState.antiCheatStatus.label})",
+                        text = stringResource(
+                            R.string.tracking_anticheat_score,
+                            trackingState.suspicionScore,
+                            stringResource(trackingState.antiCheatStatus.labelRes())
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         color = LimeAccent
                     )
                     Text(
-                        text = "Monitoring mock GPS, speed spikes (>28 & >35 km/h), GPS jumps, accuracy, step-distance ratio, accelerometer shake patterns, and signal loss.",
+                        text = stringResource(R.string.tracking_anticheat_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                     if (trackingState.triggeredEvents.isEmpty()) {
                         Text(
-                            text = "No suspicious anomalies detected so far.",
+                            text = stringResource(R.string.tracking_anticheat_clean),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextPrimary
                         )
                     } else {
                         trackingState.triggeredEvents.forEach { ev ->
                             Text(
-                                text = "• ${ev.ruleName} (+${ev.points} pts)",
+                                text = stringResource(
+                                    R.string.tracking_anticheat_event_item,
+                                    ev.ruleName,
+                                    LocaleManager.formatInteger(ev.points, language)
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = StatusWarning
                             )
@@ -573,7 +609,7 @@ fun ActiveTrackingScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showAntiCheatDialog = false }) {
-                    Text("Close", color = LimeAccent)
+                    Text(stringResource(R.string.action_close), color = LimeAccent)
                 }
             }
         )
@@ -656,7 +692,7 @@ private fun DuelProgressRow(
             )
         }
         Text(
-            text = "${"%.2f".format(distanceKm)} km",
+            text = "${LocaleManager.formatDecimal(distanceKm, 2, LocalAppLanguage.current)} ${stringResource(R.string.unit_km)}",
             style = MaterialTheme.typography.labelMedium,
             color = TextPrimary
         )
@@ -743,7 +779,7 @@ private fun RoutePreviewCanvasCard(
                     modifier = Modifier.size(18.dp)
                 )
                 Text(
-                    text = "Live GPS route map renders as you move",
+                    text = stringResource(R.string.tracking_route_placeholder),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )

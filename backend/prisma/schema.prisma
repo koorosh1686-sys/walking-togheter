@@ -99,6 +99,7 @@ model User {
   isGuest             Boolean  @default(false) @map("is_guest")
   weightKg            Float    @default(70) @map("weight_kg")
   dailyGoalKm         Float    @default(5) @map("daily_goal_km")
+  preferredLocale     String   @default("en") @map("preferred_locale") @db.VarChar(16)
 
   totalDistanceMeters Float    @default(0) @map("total_distance_meters")
   totalWins           Int      @default(0) @map("total_wins")

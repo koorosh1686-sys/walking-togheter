@@ -175,6 +175,7 @@ interface UserRepository {
     suspend fun signOut(): Result<Unit>
     suspend fun deleteAccount(): Result<Unit>
     suspend fun setOnboardingCompleted(completed: Boolean)
+    suspend fun setPreferredLocale(localeTag: String): Result<Unit>
     suspend fun registerFcmToken(token: String)
 }
 
@@ -209,6 +210,11 @@ class FirebaseUserRepository(
             val remoteProfile = firestoreProfileRepo.fetchProfile(user.uid).getOrNull()
             val backendMe = runCatching { networkClient.api?.getMe()?.data }.getOrNull()
 
+            val resolvedLocale = com.example.i18n.AppLanguage.normalizeTagOrNull(backendMe?.preferredLocale)
+                ?: com.example.i18n.AppLanguage.normalizeTagOrNull(remoteProfile?.preferredLocale)
+                ?: existingLocal.preferredLocale
+            com.example.i18n.LocaleManager.currentLanguage = com.example.i18n.AppLanguage.fromTag(resolvedLocale)
+
             preferencesDataStore.cacheAuthenticatedProfile(
                 uid = user.uid,
                 email = user.email,
@@ -225,7 +231,8 @@ class FirebaseUserRepository(
                     ?: existingLocal.dailyGoalKm,
                 bio = backendMe?.bio ?: remoteProfile?.bio,
                 friendCode = backendMe?.friendCode ?: remoteProfile?.friendCode,
-                backendUserId = backendMe?.id
+                backendUserId = backendMe?.id,
+                preferredLocale = resolvedLocale
             )
             syncCurrentFcmToken()
         }
@@ -247,6 +254,11 @@ class FirebaseUserRepository(
             val weight = backendMe?.weightKg ?: remoteProfile?.weightKg?.toFloat() ?: existingLocal.weightKg
             val goal = backendMe?.dailyGoalKm ?: remoteProfile?.dailyGoalKm?.toFloat() ?: existingLocal.dailyGoalKm
 
+            val resolvedLocale = com.example.i18n.AppLanguage.normalizeTagOrNull(backendMe?.preferredLocale)
+                ?: com.example.i18n.AppLanguage.normalizeTagOrNull(remoteProfile?.preferredLocale)
+                ?: existingLocal.preferredLocale
+            com.example.i18n.LocaleManager.currentLanguage = com.example.i18n.AppLanguage.fromTag(resolvedLocale)
+
             firestoreProfileRepo.upsertProfile(
                 uid = user.uid,
                 displayName = displayName,
@@ -255,6 +267,7 @@ class FirebaseUserRepository(
                 dailyGoalKm = goal,
                 bio = backendMe?.bio ?: remoteProfile?.bio,
                 friendCode = backendMe?.friendCode ?: remoteProfile?.friendCode,
+                preferredLocale = resolvedLocale,
                 isNewAccount = remoteProfile == null
             )
 
@@ -267,7 +280,8 @@ class FirebaseUserRepository(
                 dailyGoalKm = goal,
                 bio = backendMe?.bio ?: remoteProfile?.bio,
                 friendCode = backendMe?.friendCode ?: remoteProfile?.friendCode,
-                backendUserId = backendMe?.id
+                backendUserId = backendMe?.id,
+                preferredLocale = resolvedLocale
             )
             syncCurrentFcmToken()
             Result.success(preferencesDataStore.userProfileFlow.first())
@@ -298,12 +312,18 @@ class FirebaseUserRepository(
             }
             runCatching { user.sendEmailVerification().await() }
 
+            val localLocale = com.example.i18n.AppLanguage.fromTag(
+                preferencesDataStore.preferredLocaleFlow.first()
+            ).tag
+            com.example.i18n.LocaleManager.currentLanguage = com.example.i18n.AppLanguage.fromTag(localLocale)
+
             firestoreProfileRepo.upsertProfile(
                 uid = user.uid,
                 displayName = safeName,
                 email = user.email,
                 weightKg = weightKg,
                 dailyGoalKm = dailyGoalKm,
+                preferredLocale = localLocale,
                 isNewAccount = true
             )
 
@@ -312,7 +332,8 @@ class FirebaseUserRepository(
                     UpdateProfileRequest(
                         displayName = safeName,
                         weightKg = weightKg,
-                        dailyGoalKm = dailyGoalKm
+                        dailyGoalKm = dailyGoalKm,
+                        preferredLocale = localLocale
                     )
                 )?.data
             }.getOrNull()
@@ -325,7 +346,8 @@ class FirebaseUserRepository(
                 weightKg = weightKg,
                 dailyGoalKm = dailyGoalKm,
                 friendCode = backendMe?.friendCode,
-                backendUserId = backendMe?.id
+                backendUserId = backendMe?.id,
+                preferredLocale = localLocale
             )
             syncCurrentFcmToken()
             Result.success(preferencesDataStore.userProfileFlow.first())
@@ -466,6 +488,38 @@ class FirebaseUserRepository(
 
     override suspend fun setOnboardingCompleted(completed: Boolean) {
         preferencesDataStore.setOnboardingCompleted(completed)
+    }
+
+    override suspend fun setPreferredLocale(localeTag: String): Result<Unit> {
+        val language = com.example.i18n.AppLanguage.fromTag(localeTag)
+        com.example.i18n.LocaleManager.currentLanguage = language
+        preferencesDataStore.setPreferredLocale(language.tag)
+
+        val user = firebaseAuth?.currentUser ?: return Result.success(Unit)
+        return try {
+            val local = preferencesDataStore.userProfileFlow.first()
+            firestoreProfileRepo.upsertProfile(
+                uid = user.uid,
+                displayName = local.displayName,
+                email = user.email,
+                weightKg = local.weightKg,
+                dailyGoalKm = local.dailyGoalKm,
+                bio = local.bio,
+                friendCode = local.friendCode,
+                preferredLocale = language.tag
+            )
+            runCatching {
+                networkClient.api?.updateMyLocale(
+                    com.example.data.remote.UpdateLocaleRequest(preferredLocale = language.tag)
+                )
+            }
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w("FirebaseUserRepo", "Locale remote sync deferred: ${e.message}")
+            Result.success(Unit)
+        }
     }
 
     override suspend fun registerFcmToken(token: String) {

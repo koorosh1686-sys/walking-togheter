@@ -23,7 +23,7 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.WalkingTogetherApp
-import com.example.domain.logic.FitnessMetricsCalculator
+import com.example.i18n.LocaleManager
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -257,18 +257,21 @@ class TrackingForegroundService : Service(), SensorEventListener {
     }
 
     private fun createNotificationChannel() {
+        val localized = LocaleManager.createLocalizedContext(this, LocaleManager.currentLanguage)
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            getString(R.string.tracking_channel_name),
+            localized.getString(R.string.tracking_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = getString(R.string.tracking_channel_description)
+            description = localized.getString(R.string.tracking_channel_description)
         }
         manager.createNotificationChannel(channel)
     }
 
     private fun buildNotification(): Notification {
+        val language = LocaleManager.currentLanguage
+        val localized = LocaleManager.createLocalizedContext(this, language)
         val snapshot = sessionManager.state.value
         val openAppIntent = PendingIntent.getActivity(
             this,
@@ -279,14 +282,17 @@ class TrackingForegroundService : Service(), SensorEventListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val statusLabel = if (snapshot.lifecycle == TrackingLifecycleState.PAUSED) "Paused" else "Live"
-        val distText = "%.2f km".format(snapshot.distanceKm)
-        val timeText = FitnessMetricsCalculator.formatDuration(snapshot.elapsedSeconds)
+        val statusLabel = localized.getString(
+            if (snapshot.lifecycle == TrackingLifecycleState.PAUSED) R.string.status_paused_label else R.string.status_live_label
+        )
+        val distText = "${LocaleManager.formatDecimal(snapshot.distanceKm, 2, language)} ${localized.getString(R.string.unit_km)}"
+        val timeText = LocaleManager.formatTimer(snapshot.elapsedSeconds, language)
+        val stepsText = LocaleManager.formatInteger(snapshot.steps, language)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Walking Together • $statusLabel")
-            .setContentText("$distText • $timeText • ${snapshot.steps} steps")
+            .setContentTitle(localized.getString(R.string.notif_tracking_title, statusLabel))
+            .setContentText(localized.getString(R.string.notif_tracking_body, distText, timeText, stepsText))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openAppIntent)

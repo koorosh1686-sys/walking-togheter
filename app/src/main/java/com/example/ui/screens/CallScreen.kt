@@ -52,14 +52,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.example.R
 import com.example.calls.ActiveCallPhase
 import com.example.calls.CallManager
 import com.example.calls.CallParticipantUi
 import com.example.calls.LiveCallUiState
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocaleManager
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.DeepForestBackground
@@ -116,17 +120,21 @@ fun CallScreen(
         }
     }
 
+    val language = LocalAppLanguage.current
     val statusText = when (callState.phase) {
-        ActiveCallPhase.IDLE -> "Preparing call..."
-        ActiveCallPhase.CONNECTING -> "Connecting..."
+        ActiveCallPhase.IDLE -> stringResource(R.string.call_preparing)
+        ActiveCallPhase.CONNECTING -> stringResource(R.string.call_connecting)
         ActiveCallPhase.CONNECTED -> if (callState.isGroup) {
-            "Live Group • ${callState.participants.size} connected"
+            stringResource(
+                R.string.call_connected_group,
+                LocaleManager.formatInteger(callState.participants.size, language)
+            )
         } else {
-            "Connected"
+            stringResource(R.string.call_connected)
         }
-        ActiveCallPhase.RECONNECTING -> "Reconnecting..."
-        ActiveCallPhase.ENDED -> "Call ended"
-        ActiveCallPhase.ERROR -> callState.errorMessage ?: "Call connection failed"
+        ActiveCallPhase.RECONNECTING -> stringResource(R.string.call_reconnecting)
+        ActiveCallPhase.ENDED -> stringResource(R.string.call_ended)
+        ActiveCallPhase.ERROR -> callState.errorMessage ?: stringResource(R.string.call_error_failed)
     }
 
     Column(
@@ -140,7 +148,9 @@ fun CallScreen(
         // Header
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = callState.title.ifBlank { if (callState.isVideoCall) "Video Call" else "Audio Call" },
+                text = callState.title.ifBlank {
+                    stringResource(if (callState.isVideoCall) R.string.call_default_video else R.string.call_default_audio)
+                },
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                 color = TextPrimary
             )
@@ -188,7 +198,7 @@ fun CallScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Microphone permission is required to speak on calls.",
+                        text = stringResource(R.string.call_mic_rationale),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextPrimary
                     )
@@ -204,7 +214,7 @@ fun CallScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark)
                     ) {
-                        Text("Allow Permissions", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.call_allow_permissions), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -270,14 +280,18 @@ fun CallScreen(
             ) {
                 CallControlCircle(
                     icon = if (callState.isMicEnabled) Icons.Rounded.Mic else Icons.Rounded.MicOff,
-                    contentDescription = if (callState.isMicEnabled) "Mute mic" else "Unmute mic",
+                    contentDescription = stringResource(
+                        if (callState.isMicEnabled) R.string.call_mute_mic_cd else R.string.call_unmute_mic_cd
+                    ),
                     active = callState.isMicEnabled,
                     onClick = onToggleMic,
                     testTag = "call_mic_button"
                 )
                 CallControlCircle(
                     icon = if (callState.isCameraEnabled) Icons.Rounded.Videocam else Icons.Rounded.VideocamOff,
-                    contentDescription = if (callState.isCameraEnabled) "Turn camera off" else "Turn camera on",
+                    contentDescription = stringResource(
+                        if (callState.isCameraEnabled) R.string.call_camera_off_cd else R.string.call_camera_on_cd
+                    ),
                     active = callState.isCameraEnabled,
                     onClick = onToggleCamera,
                     testTag = "call_camera_button"
@@ -285,7 +299,7 @@ fun CallScreen(
                 if (callState.isCameraEnabled) {
                     CallControlCircle(
                         icon = Icons.Rounded.Cameraswitch,
-                        contentDescription = "Flip camera",
+                        contentDescription = stringResource(R.string.call_flip_camera_cd),
                         active = false,
                         onClick = onSwitchCamera,
                         testTag = "call_flip_camera_button"
@@ -293,7 +307,9 @@ fun CallScreen(
                 }
                 CallControlCircle(
                     icon = if (callState.isSpeakerOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                    contentDescription = if (callState.isSpeakerOn) "Speaker off" else "Speaker on",
+                    contentDescription = stringResource(
+                        if (callState.isSpeakerOn) R.string.call_speaker_off_cd else R.string.call_speaker_on_cd
+                    ),
                     active = callState.isSpeakerOn,
                     onClick = onToggleSpeaker,
                     testTag = "call_speaker_button"
@@ -309,7 +325,7 @@ fun CallScreen(
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.CallEnd,
-                            contentDescription = "End call",
+                            contentDescription = stringResource(R.string.call_end_cd),
                             tint = Color.White,
                             modifier = Modifier.size(26.dp)
                         )
@@ -398,14 +414,14 @@ private fun ParticipantTile(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = if (participant.isLocal) "You" else participant.name,
+                        text = if (participant.isLocal) stringResource(R.string.label_you) else participant.name,
                         style = MaterialTheme.typography.labelSmall,
                         color = TextPrimary
                     )
                     if (participant.isMuted) {
                         Icon(
                             imageVector = Icons.Rounded.MicOff,
-                            contentDescription = "Muted",
+                            contentDescription = stringResource(R.string.call_muted),
                             tint = StatusInvalid,
                             modifier = Modifier.size(12.dp)
                         )

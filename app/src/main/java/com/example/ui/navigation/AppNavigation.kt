@@ -73,6 +73,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.R
 import com.example.domain.model.RaceMode
+import com.example.i18n.ProvideAppLanguage
 import com.example.tracking.TrackingLifecycleState
 import com.example.ui.components.RaceResultDetailDialog
 import com.example.ui.components.TopographicBackground
@@ -149,15 +150,18 @@ fun WalkingTogetherRoot(
 
     val loadedUserProfile by mainViewModel.loadedUserProfile.collectAsStateWithLifecycle()
     val userProfile by mainViewModel.userProfile.collectAsStateWithLifecycle()
+    val currentLanguage by mainViewModel.currentLanguage.collectAsStateWithLifecycle()
     val userStats by mainViewModel.userStats.collectAsStateWithLifecycle()
     val raceHistory by mainViewModel.raceHistory.collectAsStateWithLifecycle()
     val trainingPlan by mainViewModel.trainingPlan.collectAsStateWithLifecycle()
     val liveRaces by mainViewModel.livePublicRaces.collectAsStateWithLifecycle()
     val liveRacesError by mainViewModel.liveRacesError.collectAsStateWithLifecycle()
+    val liveRacesErrorResId by mainViewModel.liveRacesErrorResId.collectAsStateWithLifecycle()
     val selectedCategory by mainViewModel.selectedLeaderboardCategory.collectAsStateWithLifecycle()
     val leaderboardEntries by mainViewModel.leaderboardEntries.collectAsStateWithLifecycle()
     val leaderboardLoading by mainViewModel.leaderboardLoading.collectAsStateWithLifecycle()
     val leaderboardError by mainViewModel.leaderboardError.collectAsStateWithLifecycle()
+    val leaderboardErrorResId by mainViewModel.leaderboardErrorResId.collectAsStateWithLifecycle()
     val authActionState by mainViewModel.authActionState.collectAsStateWithLifecycle()
     val selectedRaceResult by mainViewModel.selectedRaceResult.collectAsStateWithLifecycle()
     val trackingState by trackingViewModel.trackingState.collectAsStateWithLifecycle()
@@ -210,36 +214,17 @@ fun WalkingTogetherRoot(
 
     val totalUnread = socialState.conversations.sumOf { it.unreadCount }
 
-    val navItems = listOf(
-        TopLevelNavItem(AppRoutes.HOME, stringResource(R.string.nav_home), Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
-        TopLevelNavItem(AppRoutes.CREATE_RACE_WITH_ARG, stringResource(R.string.nav_create), Icons.Rounded.Flag, Icons.Outlined.Flag, "nav_create_race"),
-        TopLevelNavItem(AppRoutes.CHAT, stringResource(R.string.nav_chat), Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline, "nav_chat", totalUnread),
-        TopLevelNavItem(AppRoutes.LEADERBOARD, stringResource(R.string.nav_leaderboard), Icons.Rounded.EmojiEvents, Icons.Outlined.EmojiEvents, "nav_leaderboard"),
-        TopLevelNavItem(AppRoutes.PROFILE, stringResource(R.string.nav_profile), Icons.Rounded.Person, Icons.Outlined.Person, "nav_profile")
-    )
+    ProvideAppLanguage(language = currentLanguage) {
+        val navItems = listOf(
+            TopLevelNavItem(AppRoutes.HOME, stringResource(R.string.nav_home), Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
+            TopLevelNavItem(AppRoutes.CREATE_RACE_WITH_ARG, stringResource(R.string.nav_create), Icons.Rounded.Flag, Icons.Outlined.Flag, "nav_create_race"),
+            TopLevelNavItem(AppRoutes.CHAT, stringResource(R.string.nav_chat), Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline, "nav_chat", totalUnread),
+            TopLevelNavItem(AppRoutes.LEADERBOARD, stringResource(R.string.nav_leaderboard), Icons.Rounded.EmojiEvents, Icons.Outlined.EmojiEvents, "nav_leaderboard"),
+            TopLevelNavItem(AppRoutes.PROFILE, stringResource(R.string.nav_profile), Icons.Rounded.Person, Icons.Outlined.Person, "nav_profile")
+        )
 
-    val showChromeNavigation = currentRoute != null &&
-        currentRoute != AppRoutes.ACTIVE_TRACKING &&
-        currentRoute != AppRoutes.INTRO &&
-        currentRoute != AppRoutes.CALL &&
-        !currentRoute.startsWith(AppRoutes.CONVERSATION) &&
-        !currentRoute.startsWith(AppRoutes.SIGN_UP)
-
-    fun navigateTopLevel(targetRoute: String) {
-        val actualRoute = if (targetRoute == AppRoutes.CREATE_RACE_WITH_ARG) {
-            AppRoutes.createRaceRoute(RaceMode.SPRINT)
-        } else {
-            targetRoute
-        }
-        navController.navigate(actualRoute) {
-            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
-
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isExpandedWidth = maxWidth >= 600.dp
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isExpandedWidth = maxWidth >= 600.dp
 
         Box(modifier = Modifier.fillMaxSize()) {
             TopographicBackground()
@@ -252,6 +237,25 @@ fun WalkingTogetherRoot(
                 AppRoutes.HOME
             } else {
                 AppRoutes.INTRO
+            }
+            val showChromeNavigation = currentRoute != null &&
+                currentRoute != AppRoutes.ACTIVE_TRACKING &&
+                currentRoute != AppRoutes.INTRO &&
+                currentRoute != AppRoutes.CALL &&
+                !currentRoute.startsWith(AppRoutes.CONVERSATION) &&
+                !currentRoute.startsWith(AppRoutes.SIGN_UP)
+
+            fun navigateTopLevel(targetRoute: String) {
+                val actualRoute = if (targetRoute == AppRoutes.CREATE_RACE_WITH_ARG) {
+                    AppRoutes.createRaceRoute(RaceMode.SPRINT)
+                } else {
+                    targetRoute
+                }
+                navController.navigate(actualRoute) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
 
             Scaffold(
@@ -348,6 +352,8 @@ fun WalkingTogetherRoot(
                     ) {
                         composable(AppRoutes.INTRO) {
                             IntroScreen(
+                                currentLanguage = currentLanguage,
+                                onSelectLanguage = { mainViewModel.setLanguage(it) },
                                 onContinueToSignUp = { navController.navigate(AppRoutes.signUpRoute(signIn = false)) },
                                 onGoToSignIn = { navController.navigate(AppRoutes.signUpRoute(signIn = true)) }
                             )
@@ -360,6 +366,8 @@ fun WalkingTogetherRoot(
                             val signInArg = backStackEntry.arguments?.getBoolean("signIn") ?: false
                             SignUpScreen(
                                 initialSignInMode = signInArg,
+                                currentLanguage = currentLanguage,
+                                onSelectLanguage = { mainViewModel.setLanguage(it) },
                                 authState = authActionState,
                                 onClearAuthFeedback = { mainViewModel.clearAuthFeedback() },
                                 onBackToIntro = {
@@ -557,8 +565,8 @@ fun WalkingTogetherRoot(
                                 livePublicRaces = liveRaces,
                                 trackingState = trackingState,
                                 isLoading = leaderboardLoading,
-                                leaderboardError = leaderboardError,
-                                liveRacesError = liveRacesError,
+                                leaderboardError = leaderboardError ?: leaderboardErrorResId?.let { stringResource(it) },
+                                liveRacesError = liveRacesError ?: liveRacesErrorResId?.let { stringResource(it) },
                                 onRefresh = {
                                     mainViewModel.refreshLiveRaces()
                                     mainViewModel.refreshLeaderboard()
@@ -577,6 +585,8 @@ fun WalkingTogetherRoot(
                                 raceHistory = raceHistory,
                                 trackingState = trackingState,
                                 authState = authActionState,
+                                currentLanguage = currentLanguage,
+                                onSelectLanguage = { mainViewModel.setLanguage(it) },
                                 isBackendConfigured = mainViewModel.isBackendConfigured,
                                 onOpenRaceResult = { mainViewModel.openRaceResult(it) },
                                 onUpdateProfile = { name, weight, goal, bio ->
@@ -632,7 +642,13 @@ fun WalkingTogetherRoot(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Incoming ${incoming.type.lowercase().replaceFirstChar { it.uppercase() }} Call",
+                                text = stringResource(
+                                    if (incoming.type.equals("VIDEO", ignoreCase = true)) {
+                                        R.string.call_incoming_video
+                                    } else {
+                                        R.string.call_incoming_audio
+                                    }
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = LimeAccent
                             )
@@ -642,7 +658,7 @@ fun WalkingTogetherRoot(
                                 color = TextPrimary
                             )
                             Text(
-                                text = "from ${incoming.initiatorName}",
+                                text = stringResource(R.string.call_incoming_from, incoming.initiatorName),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -655,7 +671,11 @@ fun WalkingTogetherRoot(
                                 modifier = Modifier.size(48.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.CallEnd, contentDescription = "Decline call", tint = Color.White)
+                                    Icon(
+                                        Icons.Rounded.CallEnd,
+                                        contentDescription = stringResource(R.string.call_decline_cd),
+                                        tint = Color.White
+                                    )
                                 }
                             }
                             Surface(
@@ -669,7 +689,11 @@ fun WalkingTogetherRoot(
                                 modifier = Modifier.size(48.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Rounded.Call, contentDescription = "Accept call", tint = OnLimeDark)
+                                    Icon(
+                                        Icons.Rounded.Call,
+                                        contentDescription = stringResource(R.string.call_accept_cd),
+                                        tint = OnLimeDark
+                                    )
                                 }
                             }
                         }
@@ -679,11 +703,12 @@ fun WalkingTogetherRoot(
         }
     }
 
-    selectedRaceResult?.let { result ->
-        RaceResultDetailDialog(
-            result = result,
-            onDismiss = { mainViewModel.dismissRaceResult() }
-        )
+        selectedRaceResult?.let { result ->
+            RaceResultDetailDialog(
+                result = result,
+                onDismiss = { mainViewModel.dismissRaceResult() }
+            )
+        }
     }
 }
 

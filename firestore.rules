@@ -26,6 +26,7 @@ service cloud.firestore {
         'level',
         'totalCalories',
         'racesCompleted',
+        'preferredLocale',
         'createdAt',
         'updatedAt'
       ];
@@ -40,6 +41,7 @@ service cloud.firestore {
         && (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 512))
         && (!('bio' in data) || data.bio == null || (data.bio is string && data.bio.size() <= 300))
         && (!('friendCode' in data) || data.friendCode == null || (data.friendCode is string && data.friendCode.size() <= 20))
+        && (!('preferredLocale' in data) || data.preferredLocale in ['en','fa','zh-Hans','zh-Hant','hi','de','fr','it','es','ar','pt','ja','ko','ru','tr'])
         && data.weightKg is number
         && data.weightKg >= 20 && data.weightKg <= 300
         && data.dailyGoalKm is number

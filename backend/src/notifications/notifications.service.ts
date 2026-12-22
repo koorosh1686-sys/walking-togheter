@@ -1,6 +1,12 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { NotificationType, Prisma } from '@prisma/client';
 import { FirebaseAdminService } from '../firebase/firebase-admin.service';
+import {
+  normalizeLocale,
+  NotificationTemplateKey,
+  renderNotification,
+  SupportedLocale,
+} from '../i18n/locales';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 import { RegisterDeviceTokenDto } from './dto/notifications.dto';
@@ -103,52 +109,119 @@ export class NotificationsService {
     channelId: string;
     data: Record<string, string>;
     highPriority?: boolean;
+    localization?: {
+      key: NotificationTemplateKey;
+      params?: Record<string, string>;
+    };
   }) {
     const uniqueUserIds = Array.from(new Set(params.userIds.filter(Boolean)));
     if (uniqueUserIds.length === 0) return;
 
+    const userLocales = new Map<string, SupportedLocale>();
+    if (params.localization) {
+      const recipients = await this.prisma.user.findMany({
+        where: { id: { in: uniqueUserIds } },
+        select: { id: true, preferredLocale: true },
+      });
+      for (const recipient of recipients) {
+        userLocales.set(recipient.id, normalizeLocale(recipient.preferredLocale));
+      }
+    }
+
+    const resolveContent = (userId: string) => {
+      if (!params.localization) {
+        return { title: params.title, body: params.body, locale: 'en' as SupportedLocale };
+      }
+      const locale = userLocales.get(userId) ?? 'en';
+      const rendered = renderNotification(
+        locale,
+        params.localization.key,
+        params.localization.params ?? {},
+      );
+      return { ...rendered, locale };
+    };
+
+    const renderedByUser = new Map<
+      string,
+      { title: string; body: string; locale: SupportedLocale }
+    >();
+    for (const userId of uniqueUserIds) {
+      renderedByUser.set(userId, resolveContent(userId));
+    }
+
     await this.prisma.notification.createMany({
-      data: uniqueUserIds.map((userId) => ({
-        userId,
-        type: params.type,
-        title: params.title.slice(0, 160),
-        body: params.body.slice(0, 500),
-        data: params.data as Prisma.InputJsonValue,
-      })),
+      data: uniqueUserIds.map((userId) => {
+        const content = renderedByUser.get(userId)!;
+        return {
+          userId,
+          type: params.type,
+          title: content.title.slice(0, 160),
+          body: content.body.slice(0, 500),
+          data: params.data as Prisma.InputJsonValue,
+        };
+      }),
     });
 
     for (const userId of uniqueUserIds) {
+      const content = renderedByUser.get(userId)!;
       this.realtime.emitToUser(userId, 'notification:new', {
         type: params.type,
-        title: params.title,
-        body: params.body,
+        title: content.title,
+        body: content.body,
         data: params.data,
       });
     }
 
     const tokenRows = await this.prisma.deviceToken.findMany({
       where: { userId: { in: uniqueUserIds } },
-      select: { token: true },
+      select: { userId: true, token: true },
     });
-    const tokens = tokenRows.map((t) => t.token);
-    if (tokens.length === 0) return;
+    if (tokenRows.length === 0) return;
 
-    const result = await this.firebaseAdmin.sendMulticastPush({
-      tokens,
-      title: params.title,
-      body: params.body,
-      channelId: params.channelId,
-      data: {
-        ...params.data,
-        notificationType: params.type,
-      },
-      highPriority: params.highPriority,
-    });
+    // Group tokens by recipient locale so each device gets its localized push copy.
+    const groups = new Map<
+      string,
+      { title: string; body: string; tokens: string[] }
+    >();
+    for (const row of tokenRows) {
+      const content = renderedByUser.get(row.userId) ?? {
+        title: params.title,
+        body: params.body,
+        locale: 'en' as SupportedLocale,
+      };
+      const groupKey = content.locale;
+      const existing = groups.get(groupKey);
+      if (existing) {
+        existing.tokens.push(row.token);
+      } else {
+        groups.set(groupKey, {
+          title: content.title,
+          body: content.body,
+          tokens: [row.token],
+        });
+      }
+    }
 
-    if (result.invalidTokens.length > 0) {
+    const invalidTokens: string[] = [];
+    for (const [, group] of groups) {
+      const result = await this.firebaseAdmin.sendMulticastPush({
+        tokens: group.tokens,
+        title: group.title,
+        body: group.body,
+        channelId: params.channelId,
+        data: {
+          ...params.data,
+          notificationType: params.type,
+        },
+        highPriority: params.highPriority,
+      });
+      invalidTokens.push(...result.invalidTokens);
+    }
+
+    if (invalidTokens.length > 0) {
       await this.prisma.deviceToken
         .deleteMany({
-          where: { token: { in: result.invalidTokens } },
+          where: { token: { in: invalidTokens } },
         })
         .catch((err) => this.logger.warn(`Token cleanup failed: ${err.message}`));
     }

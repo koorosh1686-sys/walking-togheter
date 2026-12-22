@@ -16,6 +16,12 @@ interface WalkingTogetherApi {
     @PATCH("users/me")
     suspend fun updateMe(@Body request: UpdateProfileRequest): ApiEnvelope<ApiUserDto>
 
+    @GET("users/me/locale")
+    suspend fun getMyLocale(): ApiEnvelope<LocalePreferenceDto>
+
+    @PATCH("users/me/locale")
+    suspend fun updateMyLocale(@Body request: UpdateLocaleRequest): ApiEnvelope<LocalePreferenceDto>
+
     @DELETE("users/me")
     suspend fun deleteMe(): ApiEnvelope<Map<String, Any>>
 

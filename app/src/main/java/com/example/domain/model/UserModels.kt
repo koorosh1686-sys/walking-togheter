@@ -16,7 +16,8 @@ data class UserProfile(
     val accountMode: AccountMode = AccountMode.GUEST,
     val weightKg: Float = 70f,
     val dailyGoalKm: Float = 5f,
-    val hasCompletedOnboarding: Boolean = false
+    val hasCompletedOnboarding: Boolean = false,
+    val preferredLocale: String = "en"
 )
 
 data class UserAggregateStats(
@@ -68,5 +69,8 @@ data class TrainingPlanDay(
 data class AuthActionState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
-    val infoMessage: String? = null
+    val infoMessage: String? = null,
+    val errorResId: Int? = null,
+    val infoResId: Int? = null,
+    val messageArg: String? = null
 )

@@ -4,7 +4,7 @@ import {
   AuthenticatedUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
-import { UpdateProfileDto } from './dto/users.dto';
+import { UpdateLocaleDto, UpdateProfileDto } from './dto/users.dto';
 import { UsersService } from './users.service';
 
 @ApiTags('Users')
@@ -21,13 +21,30 @@ export class UsersController {
   }
 
   @Patch('me')
-  @ApiOperation({ summary: 'Update display name, avatar URL, bio, weight, or daily goal' })
+  @ApiOperation({ summary: 'Update display name, avatar URL, bio, weight, daily goal, or locale' })
   async updateMe(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: UpdateProfileDto,
   ) {
     const data = await this.usersService.updateMe(user.id, dto);
     return { success: true, data, message: 'Profile updated successfully' };
+  }
+
+  @Get('me/locale')
+  @ApiOperation({ summary: 'Get the authenticated user preferred locale' })
+  async getMyLocale(@CurrentUser() user: AuthenticatedUser) {
+    const data = await this.usersService.getLocale(user.id);
+    return { success: true, data };
+  }
+
+  @Patch('me/locale')
+  @ApiOperation({ summary: 'Update the authenticated user preferred locale' })
+  async updateMyLocale(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateLocaleDto,
+  ) {
+    const data = await this.usersService.updateLocale(user.id, dto.preferred_locale);
+    return { success: true, data };
   }
 
   @Delete('me')

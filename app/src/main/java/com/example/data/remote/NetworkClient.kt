@@ -48,14 +48,12 @@ class FirebaseAuthTokenInterceptor(
             null
         }
 
-        val request = if (!token.isNullOrBlank()) {
-            chain.request().newBuilder()
-                .addHeader("Authorization", "Bearer $token")
-                .build()
-        } else {
-            chain.request()
+        val builder = chain.request().newBuilder()
+            .header("Accept-Language", com.example.i18n.LocaleManager.currentLanguage.tag)
+        if (!token.isNullOrBlank()) {
+            builder.addHeader("Authorization", "Bearer $token")
         }
-        return chain.proceed(request)
+        return chain.proceed(builder.build())
     }
 }
 

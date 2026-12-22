@@ -15,31 +15,35 @@ object NotificationHelper {
     const val CHANNEL_RACES = "walking_together_races"
 
     fun ensureChannels(context: Context) {
+        val localized = com.example.i18n.LocaleManager.createLocalizedContext(
+            context,
+            com.example.i18n.LocaleManager.currentLanguage
+        )
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         val messagesChannel = NotificationChannel(
             CHANNEL_MESSAGES,
-            context.getString(R.string.messages_channel_name),
+            localized.getString(R.string.messages_channel_name),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = context.getString(R.string.messages_channel_description)
+            description = localized.getString(R.string.messages_channel_description)
         }
 
         val callsChannel = NotificationChannel(
             CHANNEL_CALLS,
-            context.getString(R.string.calls_channel_name),
+            localized.getString(R.string.calls_channel_name),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = context.getString(R.string.calls_channel_description)
+            description = localized.getString(R.string.calls_channel_description)
             enableVibration(true)
         }
 
         val racesChannel = NotificationChannel(
             CHANNEL_RACES,
-            context.getString(R.string.races_channel_name),
+            localized.getString(R.string.races_channel_name),
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
-            description = context.getString(R.string.races_channel_description)
+            description = localized.getString(R.string.races_channel_description)
         }
 
         manager.createNotificationChannels(listOf(messagesChannel, callsChannel, racesChannel))

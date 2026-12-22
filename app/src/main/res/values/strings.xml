@@ -1,5 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Brand & App -->
     <string name="app_name">Walking Together</string>
+    <string name="brand_walking">WALKING</string>
+    <string name="brand_together">TOGETHER</string>
+    <string name="brand_icon_cd">Walking Together brand icon</string>
+    <string name="brand_tagline">Every step counts. Together.</string>
+
+    <!-- Language Picker -->
+    <string name="language_label">Language</string>
+    <string name="language_picker_title">Choose Language</string>
+    <string name="language_picker_subtitle">Changes apply immediately across the app without restarting.</string>
+    <string name="language_current_badge">Active</string>
+    <string name="language_rtl_badge">RTL</string>
+    <string name="language_button_cd">Change language</string>
+
+    <!-- Notification Channels -->
     <string name="tracking_channel_name">Active Race Tracking</string>
     <string name="tracking_channel_description">Keeps GPS, step counting, and anti-cheat verification active while your race is in progress.</string>
     <string name="messages_channel_name">Messages &amp; Groups</string>
@@ -8,13 +24,441 @@
     <string name="calls_channel_description">High-priority alerts for incoming audio and video calls.</string>
     <string name="races_channel_name">Races &amp; Invites</string>
     <string name="races_channel_description">Updates for race invitations, starts, and results.</string>
+    <string name="notif_tracking_title">Walking Together • %1$s</string>
+    <string name="notif_tracking_body">%1$s • %2$s • %3$s steps</string>
+    <string name="notif_default_body">New update</string>
+
+    <!-- Common Actions & Units -->
+    <string name="action_close">Close</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_done">Done</string>
+    <string name="action_continue">Continue</string>
+    <string name="action_skip">Skip</string>
+    <string name="action_get_started">Get Started</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_or">OR</string>
+    <string name="unit_km">km</string>
+    <string name="unit_min">min</string>
+    <string name="unit_kcal">kcal</string>
+    <string name="unit_pace_km">/km</string>
+    <string name="unit_steps">steps</string>
+    <string name="unit_no_sensor">no sensor</string>
+    <string name="status_live">LIVE</string>
+    <string name="status_paused">PAUSED</string>
+    <string name="status_live_label">Live</string>
+    <string name="status_paused_label">Paused</string>
+    <string name="label_you">You</string>
+    <string name="label_friend">Friend</string>
+    <string name="label_vs">VS</string>
+    <string name="label_vs_lower">vs</string>
+    <string name="label_selected">Selected</string>
+    <string name="label_completed">Completed</string>
+    <string name="label_won">Won</string>
+    <string name="label_mark_complete">Mark complete</string>
+    <string name="permission_location_rationale">Precise location and activity recognition keep your distance, steps, and anti-cheat trust score accurate even with the screen off.</string>
+
+    <!-- Navigation -->
     <string name="nav_home">Home</string>
     <string name="nav_create">Race</string>
     <string name="nav_chat">Chat</string>
     <string name="nav_leaderboard">Ranks</string>
     <string name="nav_profile">Profile</string>
+    <string name="top_bar_view_live_races_cd">View live races</string>
+
+    <!-- Intro Screen -->
+    <string name="intro_page1_eyebrow">TIMED SPRINTS &amp; 24H ENDURANCE</string>
+    <string name="intro_page1_title_top">RUN YOUR</string>
+    <string name="intro_page1_title_accent">OWN RACE</string>
+    <string name="intro_page1_desc">Challenge friends or push solo across 5–60 minute Sprints, 24-hour Endurance battles, and offline Solo Runs.</string>
+    <string name="intro_page1_chip1">5–60 Min Sprints</string>
+    <string name="intro_page1_chip2">24h Endurance</string>
+    <string name="intro_page1_chip3">Friend Invites</string>
+    <string name="intro_page2_eyebrow">PRECISION TELEMETRY &amp; FAIR PLAY</string>
+    <string name="intro_page2_title_top">EVERY STEP</string>
+    <string name="intro_page2_title_accent">VERIFIED</string>
+    <string name="intro_page2_desc">Real-time GPS distance, hardware step counting, and 7-layer anti-cheat verification keep every leaderboard rank honest.</string>
+    <string name="intro_page2_chip1">Live GPS Route</string>
+    <string name="intro_page2_chip2">Step &amp; Calorie Tracking</string>
+    <string name="intro_page2_chip3">Anti-Cheat Shield</string>
+    <string name="intro_page3_eyebrow">LEVEL UP EVERY 10 KILOMETERS</string>
+    <string name="intro_page3_title_top">CLIMB THE</string>
+    <string name="intro_page3_title_accent">LEADERBOARD</string>
+    <string name="intro_page3_desc">Earn a new level every 10 km, follow the 7-day beginner training plan, and track your wins over time.</string>
+    <string name="intro_page3_chip1">1 Level / 10 km</string>
+    <string name="intro_page3_chip2">Live Community Races</string>
+    <string name="intro_page3_chip3">7-Day Plan</string>
+    <string name="intro_have_account">Already have an account? </string>
+    <string name="intro_sign_in">Sign In</string>
+
+    <!-- Sign Up / Sign In Screen -->
+    <string name="auth_back_to_intro_cd">Back to intro</string>
+    <string name="auth_welcome_back">WELCOME BACK</string>
+    <string name="auth_create_account_title">CREATE ACCOUNT</string>
+    <string name="auth_signin_subtitle">Sign in with your account to sync races, leaderboards, chat, and calls.</string>
+    <string name="auth_signup_subtitle">Create your runner account to compete, track levels, chat, and call friends.</string>
+    <string name="auth_tab_signup">Sign Up</string>
+    <string name="auth_tab_signin">Sign In</string>
+    <string name="auth_field_full_name">Full Name</string>
+    <string name="auth_field_email">Email Address</string>
+    <string name="auth_field_password">Password (6+ characters)</string>
+    <string name="auth_hide_password_cd">Hide password</string>
+    <string name="auth_show_password_cd">Show password</string>
+    <string name="auth_forgot_password">Forgot Password?</string>
+    <string name="auth_field_weight_kg">Weight (kg)</string>
+    <string name="auth_field_daily_goal_km">Daily Goal (km)</string>
+    <string name="auth_btn_signin">Sign In</string>
+    <string name="auth_btn_create_account">Create Account</string>
+    <string name="auth_btn_guest">Continue as Guest (Offline Solo)</string>
+    <string name="auth_guest_default_name">Guest Runner</string>
+    <string name="auth_err_name_short">Please enter your name (at least 2 characters).</string>
+    <string name="auth_err_email_invalid">Please enter a valid email address.</string>
+    <string name="auth_err_password_short">Password must be at least 6 characters.</string>
+    <string name="auth_reset_title">Reset Password</string>
+    <string name="auth_reset_desc">Enter your email address and we\'ll send you a password reset link.</string>
+    <string name="auth_reset_send">Send Link</string>
+    <string name="auth_msg_profile_updated">Profile updated.</string>
+    <string name="auth_msg_signed_in">Signed in successfully.</string>
+    <string name="auth_msg_account_created">Account created. Verification email sent.</string>
+    <string name="auth_msg_reset_sent">Password reset email sent to %1$s.</string>
+    <string name="auth_msg_verification_sent">Verification link sent. Check your inbox.</string>
+    <string name="auth_msg_email_verified">Your email is verified.</string>
+    <string name="auth_msg_email_not_verified">Email is not verified yet.</string>
+    <string name="auth_msg_signed_out">Signed out.</string>
+    <string name="auth_msg_account_deleted">Account deleted.</string>
+    <string name="auth_err_network">No internet connection. Please check your network and try again.</string>
+    <string name="auth_err_invalid_creds">Incorrect email or password.</string>
+    <string name="auth_err_email_in_use">An account already exists with that email.</string>
+    <string name="auth_err_weak_password">Please choose a stronger password (6+ characters).</string>
+    <string name="auth_err_recent_login">Please sign in again before deleting your account.</string>
+    <string name="auth_err_too_many_requests">Too many attempts. Please wait a moment and try again.</string>
+    <string name="auth_err_generic">Authentication error.</string>
+    <string name="err_something_wrong">Something went wrong. Please try again.</string>
+    <string name="err_load_live_races">Unable to load live races.</string>
+    <string name="err_load_leaderboard">Unable to load leaderboard.</string>
+
+    <!-- Home Screen -->
     <string name="hero_title_top">RUN YOUR</string>
     <string name="hero_title_accent">OWN RACE</string>
     <string name="hero_subtitle">Every step counts. Every race makes you stronger.</string>
-    <string name="permission_location_rationale">Precise location and activity recognition keep your distance, steps, and anti-cheat trust score accurate even with the screen off.</string>
+    <string name="home_race_paused_banner">RACE PAUSED • TAP TO RESUME</string>
+    <string name="home_race_live_banner">LIVE RACE IN PROGRESS</string>
+    <string name="home_race_banner_metrics">%1$s km • %2$s • %3$s steps</string>
+    <string name="home_return_active_race_cd">Return to active race</string>
+    <string name="home_sprint_title">SPRINT RACE</string>
+    <string name="home_sprint_badge">5–60 MIN</string>
+    <string name="home_sprint_subtitle">Fast. Intense. First to the finish.</string>
+    <string name="home_sprint_meta_left">5–60 min</string>
+    <string name="home_sprint_meta_right">Compete</string>
+    <string name="home_endurance_title">ENDURANCE 24H</string>
+    <string name="home_endurance_badge">24H</string>
+    <string name="home_endurance_subtitle">Push your limits. One step at a time.</string>
+    <string name="home_endurance_meta_left">24 hours</string>
+    <string name="home_endurance_meta_right">Community</string>
+    <string name="home_solo_title">SOLO / FRIENDLY RUN</string>
+    <string name="home_solo_badge">OFFLINE</string>
+    <string name="home_solo_subtitle">Run solo or with a friend — counts toward your level.</string>
+    <string name="home_solo_meta_left">Open duration</string>
+    <string name="home_solo_meta_right">Solo or Duo</string>
+    <string name="home_select_mode_cd">Select %1$s</string>
+    <string name="home_quick_stats_title">YOUR QUICK STATS</string>
+    <string name="home_view_progress">View Progress</string>
+    <string name="home_stat_level">LEVEL</string>
+    <string name="home_stat_km_to_next">%1$s km to next</string>
+    <string name="home_stat_total_distance">TOTAL DISTANCE</string>
+    <string name="home_stat_10km_per_level">10 km per level</string>
+    <string name="home_stat_wins">WINS</string>
+    <string name="home_stat_races_count">%1$s races</string>
+    <string name="home_live_races_title">LIVE RACES</string>
+    <string name="home_leaderboards_link">Leaderboards</string>
+    <string name="home_training_plan_eyebrow">BEGINNER DAILY TRAINING PLAN</string>
+    <string name="home_training_plan_summary">7-Day Foundation • %1$d of %2$d completed</string>
+    <string name="home_training_expand_cd">Expand plan</string>
+    <string name="home_training_collapse_cd">Collapse plan</string>
+    <string name="home_training_day_title">Day %1$d: %2$s</string>
+    <string name="home_training_day_meta">%1$d min • %2$s — %3$s</string>
+
+    <!-- Training Plan Days -->
+    <string name="plan_day1_title">Brisk Foundation Walk</string>
+    <string name="plan_day1_focus">Easy Aerobic</string>
+    <string name="plan_day1_tip">Keep a steady cadence and focus on upright posture.</string>
+    <string name="plan_day2_title">Walk &amp; Light Jog Intervals</string>
+    <string name="plan_day2_focus">Pace Control</string>
+    <string name="plan_day2_tip">Alternate 3 min brisk walk with 1 min easy jog.</string>
+    <string name="plan_day3_title">Active Recovery Stroll</string>
+    <string name="plan_day3_focus">Recovery</string>
+    <string name="plan_day3_tip">Relaxed stride to build daily consistency.</string>
+    <string name="plan_day4_title">5K Tempo Builder</string>
+    <string name="plan_day4_focus">Endurance</string>
+    <string name="plan_day4_tip">Maintain an even pace through the middle 15 minutes.</string>
+    <string name="plan_day5_title">Sprint Cadence Drills</string>
+    <string name="plan_day5_focus">Speed</string>
+    <string name="plan_day5_tip">Focus on quick, light footfalls with natural arm swing.</string>
+    <string name="plan_day6_title">Steady Distance Walk/Run</string>
+    <string name="plan_day6_focus">Stamina</string>
+    <string name="plan_day6_tip">Stay hydrated and hold a comfortable conversational effort.</string>
+    <string name="plan_day7_title">Race Day Tune-Up</string>
+    <string name="plan_day7_focus">Readiness</string>
+    <string name="plan_day7_tip">Short 15-minute sprint test to set your personal benchmark.</string>
+
+    <!-- Race Modes & Anti-Cheat -->
+    <string name="mode_sprint">Sprint</string>
+    <string name="mode_endurance">Endurance</string>
+    <string name="mode_solo">Solo Run</string>
+    <string name="mode_sprint_full">Sprint Race</string>
+    <string name="mode_endurance_full">Endurance 24H</string>
+    <string name="mode_solo_full">Solo / Friendly Run</string>
+    <string name="anticheat_valid">Valid</string>
+    <string name="anticheat_slightly_suspicious">Slightly Suspicious</string>
+    <string name="anticheat_manual_review">Needs Review</string>
+    <string name="anticheat_invalidated">Invalidated</string>
+    <string name="anticheat_valid_summary">GPS, steps, and motion sensors match realistic human activity.</string>
+    <string name="anticheat_slightly_summary">Minor anomalies detected. Race counts while monitored.</string>
+    <string name="anticheat_review_summary">Unusual telemetry patterns flagged for manual verification.</string>
+    <string name="anticheat_invalid_summary">Disqualified from official rankings due to high suspicion score.</string>
+
+    <!-- Create Race Screen -->
+    <string name="create_race_title">START A RACE</string>
+    <string name="create_race_subtitle">Choose your race and challenge yourself or a friend.</string>
+    <string name="create_race_duration_label">RACE DURATION</string>
+    <string name="create_race_24h_title">24 HOURS</string>
+    <string name="create_race_24h_desc">Cover maximum distance in 24 hours. Runs safely in background.</string>
+    <string name="create_race_24h_selected_cd">24h selected</string>
+    <string name="create_race_solo_open_title">OPEN DURATION • OFFLINE CAPABLE</string>
+    <string name="create_race_solo_open_desc">Run at your own pace without a countdown clock. All distance still counts toward your stats and level.</string>
+    <string name="create_race_type_label">RACE TYPE</string>
+    <string name="create_race_type_solo_title">Solo</string>
+    <string name="create_race_type_solo_sub">Race against yourself</string>
+    <string name="create_race_type_friend_title">Challenge Friend</string>
+    <string name="create_race_type_friend_sub">Invite a friend to race</string>
+    <string name="create_race_invite_section">INVITE A FRIEND</string>
+    <string name="create_race_friend_name_label">Friend\'s Name</string>
+    <string name="create_race_invite_code_label">INVITE CODE</string>
+    <string name="create_race_invite_unavailable">Unavailable</string>
+    <string name="create_race_invite_generating">Generating…</string>
+    <string name="create_race_invite_server_err">Server invite code unavailable.</string>
+    <string name="create_race_send_invite">Send Invite</string>
+    <string name="create_race_friendly_toggle">Friendly Run (Non-competitive)</string>
+    <string name="create_race_location_warning">Location permission is required to measure GPS distance and run anti-cheat verification. Please allow location access to start.</string>
+    <string name="create_race_cta_start_run">Start Run</string>
+    <string name="create_race_cta_create_race">Create Race</string>
+    <string name="create_race_share_text">Hey %1$s! Join my %2$s challenge on Walking Together. Invite Code: %3$s</string>
+    <string name="create_race_share_subject">Walking Together Race Invite</string>
+    <string name="create_race_share_chooser">Invite a Friend</string>
+
+    <!-- Active Tracking Screen -->
+    <string name="tracking_back_cd">Keep tracking in background</string>
+    <string name="tracking_live_subtitle">%1$s • Live Tracking</string>
+    <string name="tracking_gps_locked">GPS Locked • ±%1$s m</string>
+    <string name="tracking_gps_acquiring">Acquiring GPS signal…</string>
+    <string name="tracking_distance">DISTANCE</string>
+    <string name="tracking_time">TIME</string>
+    <string name="tracking_remaining">Remaining: %1$s</string>
+    <string name="tracking_goal_progress">%1$d%% of %2$s km daily goal</string>
+    <string name="tracking_pace">PACE</string>
+    <string name="tracking_steps">STEPS</string>
+    <string name="tracking_calories">CALORIES</string>
+    <string name="tracking_duel_progress">DUEL PROGRESS</string>
+    <string name="tracking_you_vs">You vs %1$s</string>
+    <string name="tracking_ahead_by">You\'re ahead by %1$s km (Target pace)</string>
+    <string name="tracking_behind_by">%1$s leads by %2$s km (Target pace)</string>
+    <string name="tracking_pause">PAUSE</string>
+    <string name="tracking_resume">RESUME</string>
+    <string name="tracking_finish">FINISH RACE</string>
+    <string name="tracking_background_note">Background GPS continues if you lock your screen</string>
+    <string name="tracking_route_placeholder">Live GPS route map renders as you move</string>
+    <string name="tracking_anticheat_title">Live Anti-Cheat Monitor</string>
+    <string name="tracking_anticheat_score">Suspicion Score: %1$d (%2$s)</string>
+    <string name="tracking_anticheat_desc">Monitoring mock GPS, speed spikes (&gt;28 &amp; &gt;35 km/h), GPS jumps, accuracy, step-distance ratio, accelerometer shake patterns, and signal loss.</string>
+    <string name="tracking_anticheat_clean">No suspicious anomalies detected so far.</string>
+
+    <!-- Leaderboard Screen -->
+    <string name="leaderboard_title">LEADERBOARD</string>
+    <string name="leaderboard_refresh_cd">Refresh leaderboards</string>
+    <string name="leaderboard_tab_distance">TOP DISTANCE</string>
+    <string name="leaderboard_tab_wins">MOST WINS</string>
+    <string name="leaderboard_tab_level">HIGHEST LEVEL</string>
+    <string name="leaderboard_no_live_races">No live public races right now. Start one to compete!</string>
+    <string name="leaderboard_unavailable_title">Global Rankings Unavailable</string>
+    <string name="leaderboard_empty">No ranked runners yet. Complete and sync a race to appear on the global leaderboard.</string>
+    <string name="leaderboard_footer_title">Keep walking. Keep climbing.</string>
+    <string name="leaderboard_footer_desc">Every 10 km unlocks a new level and boosts your rank.</string>
+    <string name="leaderboard_entry_meta">%1$s Wins • Lvl %2$s</string>
+    <string name="leaderboard_wins_metric">%1$s wins</string>
+    <string name="leaderboard_level_metric">Lvl %1$s</string>
+    <string name="leaderboard_total_label">Total</string>
+    <string name="leaderboard_rank_tier_cd">Rank %1$d tier</string>
+
+    <!-- Profile & Stats Screen -->
+    <string name="profile_verified_email_cd">Verified email</string>
+    <string name="profile_guest_label">Guest Runner (%1$s kg)</string>
+    <string name="profile_level_badge">Level %1$s</string>
+    <string name="profile_friend_code">Code: %1$s</string>
+    <string name="profile_verify_email_banner">Verify your email address</string>
+    <string name="profile_resend_email">Resend Email</string>
+    <string name="profile_i_verified">I Verified</string>
+    <string name="profile_stat_distance">Total Distance</string>
+    <string name="profile_stat_verified_runs">%1$s verified runs</string>
+    <string name="profile_stat_wins">Total Wins</string>
+    <string name="profile_stat_wins_caption">Friend &amp; sprint duels</string>
+    <string name="profile_stat_calories">Calories Burned</string>
+    <string name="profile_stat_calories_caption">Est. at %1$s kg</string>
+    <string name="profile_stat_completed">Races Completed</string>
+    <string name="profile_stat_cloud_ready">Cloud sync ready</string>
+    <string name="profile_stat_local_only">Local storage</string>
+    <string name="profile_level_progress">Level Progress</string>
+    <string name="profile_level_rule">Every 10 km = Next Level</string>
+    <string name="profile_recent_activity">Recent Activity</string>
+    <string name="profile_saved_count">%1$s saved</string>
+    <string name="profile_empty_history">No races or solo runs recorded yet.</string>
+    <string name="profile_empty_history_sub">Start a Sprint, 24h Endurance, or Solo Run to track distance and earn levels.</string>
+    <string name="profile_btn_account">Account</string>
+    <string name="profile_btn_edit">Edit Profile</string>
+    <string name="profile_edit_title">Edit Runner Profile</string>
+    <string name="profile_edit_display_name">Display Name</string>
+    <string name="profile_edit_bio">Bio (optional)</string>
+    <string name="profile_edit_weight">Body Weight (kg, default 70)</string>
+    <string name="profile_edit_daily_goal">Daily Goal (km)</string>
+    <string name="profile_settings_title">Account &amp; Security</string>
+    <string name="profile_settings_signed_in">Signed in as %1$s.</string>
+    <string name="profile_settings_guest">Currently using Guest Mode (offline solo runs).</string>
+    <string name="profile_settings_backend_on">Backend API: Configured</string>
+    <string name="profile_settings_backend_off">Backend API: Not configured yet</string>
+    <string name="profile_settings_signin_cta">Sign In / Create Account</string>
+    <string name="profile_settings_reset_password">Send Password Reset Email</string>
+    <string name="profile_settings_signout">Sign Out</string>
+    <string name="profile_settings_delete">Delete Account</string>
+    <string name="profile_settings_replay_intro">Replay Intro Screen</string>
+    <string name="profile_delete_title">Delete Account?</string>
+    <string name="profile_delete_desc">This permanently deletes your account, cloud profile, and server-synced data. This action cannot be undone.</string>
+    <string name="profile_delete_confirm">Delete Forever</string>
+
+    <!-- Match Result Dialog -->
+    <string name="result_eyebrow">MATCH RESULT</string>
+    <string name="result_close_cd">Close match result</string>
+    <string name="result_disqualified">Disqualified by Anti-Cheat</string>
+    <string name="result_victory_vs">Victory vs %1$s</string>
+    <string name="result_runner_up_vs">Runner-Up vs %1$s</string>
+    <string name="result_scores_compare">You: %1$s km • %2$s: %3$s km</string>
+    <string name="result_avg_pace">AVG PACE</string>
+    <string name="result_anticheat_audit">ANTI-CHEAT AUDIT</string>
+    <string name="result_all_passed">All 7 telemetry layers passed with 0 suspicious events.</string>
+
+    <!-- Chat List Screen -->
+    <string name="chat_title">MESSAGES</string>
+    <string name="chat_subtitle_no_backend">Connect backend server to enable live chat &amp; calls</string>
+    <string name="chat_subtitle_signed_out">Sign in to chat and call running partners</string>
+    <string name="chat_subtitle_connected">Connected • Real-time sync active</string>
+    <string name="chat_subtitle_syncing">Syncing with server…</string>
+    <string name="chat_new_group_cd">Create group</string>
+    <string name="chat_refresh_cd">Refresh chats</string>
+    <string name="chat_server_disconnected_title">Server Not Connected</string>
+    <string name="chat_server_disconnected_desc">Real-time direct chat, group messaging, and audio/video calls require API_BASE_URL and WS_BASE_URL pointing to your deployed Walking Together backend.</string>
+    <string name="chat_signin_required_title">Account Required for Chat</string>
+    <string name="chat_signin_required_desc">Guest mode keeps your solo workouts offline. Sign in with your email account to message friends, create running groups, and place voice or video calls.</string>
+    <string name="chat_signin_cta">Sign In or Create Account</string>
+    <string name="chat_tab_all">ALL</string>
+    <string name="chat_tab_direct">DIRECT</string>
+    <string name="chat_tab_groups">GROUPS</string>
+    <string name="chat_empty_title">No conversations yet</string>
+    <string name="chat_empty_desc">Search runners by name or friend code to start a direct chat or build a group.</string>
+    <string name="chat_btn_new_chat">New Chat</string>
+    <string name="chat_btn_new_group">New Group</string>
+    <string name="chat_fab_new_cd">Start new conversation</string>
+    <string name="chat_default_group">Running Group</string>
+    <string name="chat_default_direct">Direct Chat</string>
+    <string name="chat_no_messages_yet">No messages yet — say hello!</string>
+    <string name="chat_dialog_direct_title">Start Direct Chat</string>
+    <string name="chat_search_hint">Name or friend code</string>
+    <string name="chat_no_users_found">No matching runners found.</string>
+    <string name="chat_action_chat">Chat</string>
+    <string name="chat_dialog_group_title">Create Running Group</string>
+    <string name="chat_group_name_label">Group Name</string>
+    <string name="chat_group_desc_label">Description (optional)</string>
+    <string name="chat_search_members_label">Search members to add</string>
+    <string name="chat_create_group_btn">Create Group</string>
+    <string name="chat_err_backend_missing">Backend server URL is not configured yet.</string>
+    <string name="chat_err_signin_needed">Sign in with your email account to use chat and calls.</string>
+    <string name="chat_err_load_conversations">Failed to load conversations.</string>
+    <string name="chat_err_start_direct">Could not start chat.</string>
+    <string name="chat_err_create_group">Could not create group.</string>
+    <string name="chat_err_update_group">Failed to update group.</string>
+    <string name="chat_err_add_members">Failed to add members.</string>
+    <string name="chat_err_remove_member">Failed to update members.</string>
+    <string name="chat_err_load_messages">Failed to load messages.</string>
+    <string name="chat_err_send_message">Message failed to send.</string>
+    <string name="chat_msg_group_updated">Group updated.</string>
+    <string name="chat_msg_members_added">Members added.</string>
+    <string name="chat_typing_label">%1$s is typing…</string>
+    <string name="chat_someone">Someone</string>
+
+    <!-- Conversation Screen -->
+    <string name="conv_back_cd">Back to chats</string>
+    <string name="conv_default_title">Conversation</string>
+    <string name="conv_realtime_connected">Real-time connected</string>
+    <string name="conv_offline_syncing">Offline / syncing</string>
+    <string name="conv_audio_call_cd">Start audio call</string>
+    <string name="conv_video_call_cd">Start video call</string>
+    <string name="conv_group_info_cd">Group info</string>
+    <string name="conv_load_older">Load earlier messages</string>
+    <string name="conv_message_placeholder">Message…</string>
+    <string name="conv_send_cd">Send message</string>
+    <string name="conv_group_details_title">Group Details</string>
+    <string name="conv_group_title_label">Group Title</string>
+    <string name="conv_group_desc_label">Description</string>
+    <string name="conv_save_group_info">Save Group Info</string>
+    <string name="conv_members_header">Members (%1$s)</string>
+    <string name="conv_remove_member_cd">Remove member</string>
+    <string name="conv_add_member_label">Add member…</string>
+    <string name="conv_add_member_cd">Add</string>
+    <string name="conv_leave_group">Leave Group</string>
+
+    <!-- Calls & Incoming Overlay -->
+    <string name="call_incoming_audio">Incoming Audio Call</string>
+    <string name="call_incoming_video">Incoming Video Call</string>
+    <string name="call_incoming_from">from %1$s</string>
+    <string name="call_decline_cd">Decline call</string>
+    <string name="call_accept_cd">Accept call</string>
+    <string name="call_preparing">Preparing call…</string>
+    <string name="call_connecting">Connecting…</string>
+    <string name="call_connected">Connected</string>
+    <string name="call_connected_group">Live Group • %1$s connected</string>
+    <string name="call_reconnecting">Reconnecting…</string>
+    <string name="call_ended">Call ended</string>
+    <string name="call_error_failed">Call connection failed</string>
+    <string name="call_default_video">Video Call</string>
+    <string name="call_default_audio">Audio Call</string>
+    <string name="call_mic_rationale">Microphone permission is required to speak on calls.</string>
+    <string name="call_allow_permissions">Allow Permissions</string>
+    <string name="call_mute_mic_cd">Mute mic</string>
+    <string name="call_unmute_mic_cd">Unmute mic</string>
+    <string name="call_camera_off_cd">Turn camera off</string>
+    <string name="call_camera_on_cd">Turn camera on</string>
+    <string name="call_flip_camera_cd">Flip camera</string>
+    <string name="call_speaker_off_cd">Speaker off</string>
+    <string name="call_speaker_on_cd">Speaker on</string>
+    <string name="call_end_cd">End call</string>
+    <string name="call_muted">Muted</string>
+    <string name="call_err_backend_missing">Calls require a configured backend server.</string>
+    <string name="call_err_no_token">Call server did not return a token.</string>
+    <string name="call_err_start">Unable to start call.</string>
+    <string name="call_err_join">Call join failed.</string>
+    <string name="call_err_accept">Could not accept call.</string>
+
+    <!-- Plurals -->
+    <string name="anticheat_points_badge">+%1$s pts</string>
+    <string name="tracking_anticheat_event_item">• %1$s (+%2$s)</string>
+
+    <plurals name="plural_members">
+        <item quantity="one">%d member</item>
+        <item quantity="other">%d members</item>
+    </plurals>
+    <plurals name="plural_selected_members">
+        <item quantity="one">%d member selected</item>
+        <item quantity="other">%d members selected</item>
+    </plurals>
+    <plurals name="plural_unread_messages">
+        <item quantity="one">%d unread message</item>
+        <item quantity="other">%d unread messages</item>
+    </plurals>
 </resources>

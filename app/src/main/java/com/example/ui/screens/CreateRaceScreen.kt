@@ -64,12 +64,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.R
 import com.example.domain.model.RaceConfiguration
 import com.example.domain.model.RaceMode
 import com.example.domain.model.RaceParticipationType
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocaleManager
+import com.example.i18n.fullLabelRes
 import com.example.ui.components.FitnessPanelCard
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
@@ -92,12 +97,13 @@ fun CreateRaceScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val language = LocalAppLanguage.current
     val scope = rememberCoroutineScope()
 
     var selectedMode by rememberSaveable(initialMode) { mutableStateOf(initialMode) }
     var selectedSprintMinutes by rememberSaveable { mutableIntStateOf(5) }
     var participationType by rememberSaveable { mutableStateOf(RaceParticipationType.SOLO) }
-    var opponentName by rememberSaveable { mutableStateOf("Alex") }
+    var opponentName by rememberSaveable { mutableStateOf("") }
     var friendlyMode by rememberSaveable { mutableStateOf(false) }
     var inviteCode by rememberSaveable { mutableStateOf("") }
     var inviteError by rememberSaveable { mutableStateOf<String?>(null) }
@@ -118,7 +124,7 @@ fun CreateRaceScreen(
                     inviteError = null
                 }
                 .onFailure { err ->
-                    inviteError = err.message ?: "Server invite code unavailable."
+                    inviteError = err.message ?: context.getString(R.string.create_race_invite_server_err)
                 }
         }
     }
@@ -135,7 +141,7 @@ fun CreateRaceScreen(
                 durationMinutes = duration,
                 participationType = participationType,
                 opponentName = if (participationType == RaceParticipationType.CHALLENGE_FRIEND) {
-                    opponentName.trim().ifEmpty { "Friend" }
+                    opponentName.trim().ifEmpty { context.getString(R.string.label_friend) }
                 } else {
                     ""
                 },
@@ -212,12 +218,12 @@ fun CreateRaceScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "START A RACE",
+                        text = stringResource(R.string.create_race_title),
                         style = MaterialTheme.typography.displayMedium,
                         color = TextPrimary
                     )
                     Text(
-                        text = "Choose your race and challenge yourself or a friend.",
+                        text = stringResource(R.string.create_race_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
@@ -239,7 +245,7 @@ fun CreateRaceScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         ModeSegmentButton(
-                            label = "Sprint",
+                            label = stringResource(R.string.mode_sprint),
                             icon = Icons.Rounded.Bolt,
                             selected = selectedMode == RaceMode.SPRINT,
                             onClick = { selectedMode = RaceMode.SPRINT },
@@ -248,7 +254,7 @@ fun CreateRaceScreen(
                                 .testTag("mode_tab_sprint")
                         )
                         ModeSegmentButton(
-                            label = "Endurance",
+                            label = stringResource(R.string.mode_endurance),
                             icon = Icons.Rounded.Landscape,
                             selected = selectedMode == RaceMode.ENDURANCE,
                             onClick = { selectedMode = RaceMode.ENDURANCE },
@@ -257,7 +263,7 @@ fun CreateRaceScreen(
                                 .testTag("mode_tab_endurance")
                         )
                         ModeSegmentButton(
-                            label = "Solo Run",
+                            label = stringResource(R.string.mode_solo),
                             icon = Icons.AutoMirrored.Rounded.DirectionsRun,
                             selected = selectedMode == RaceMode.SOLO,
                             onClick = { selectedMode = RaceMode.SOLO },
@@ -283,7 +289,7 @@ fun CreateRaceScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "RACE DURATION",
+                            text = stringResource(R.string.create_race_duration_label),
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -324,19 +330,19 @@ fun CreateRaceScreen(
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
-                                            text = "24 HOURS",
+                                            text = stringResource(R.string.create_race_24h_title),
                                             style = MetricCardStyle,
                                             color = LimeAccent
                                         )
                                         Text(
-                                            text = "Cover maximum distance in 24 hours. Runs safely in background.",
+                                            text = stringResource(R.string.create_race_24h_desc),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondary
                                         )
                                     }
                                     Icon(
                                         imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = "24h selected",
+                                        contentDescription = stringResource(R.string.create_race_24h_selected_cd),
                                         tint = LimeAccent
                                     )
                                 }
@@ -349,13 +355,13 @@ fun CreateRaceScreen(
                                 backgroundColor = LimeAccentMuted.copy(alpha = 0.35f)
                             ) {
                                 Text(
-                                    text = "OPEN DURATION • OFFLINE CAPABLE",
+                                    text = stringResource(R.string.create_race_solo_open_title),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = LimeAccent
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Run at your own pace without a countdown clock. All distance still counts toward your stats and level.",
+                                    text = stringResource(R.string.create_race_solo_open_desc),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = TextSecondary
                                 )
@@ -379,7 +385,7 @@ fun CreateRaceScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "RACE TYPE",
+                            text = stringResource(R.string.create_race_type_label),
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -390,8 +396,8 @@ fun CreateRaceScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         RaceTypeCard(
-                            title = "Solo",
-                            subtitle = "Race against yourself",
+                            title = stringResource(R.string.create_race_type_solo_title),
+                            subtitle = stringResource(R.string.create_race_type_solo_sub),
                             icon = Icons.AutoMirrored.Rounded.DirectionsRun,
                             selected = participationType == RaceParticipationType.SOLO,
                             onClick = { participationType = RaceParticipationType.SOLO },
@@ -400,8 +406,8 @@ fun CreateRaceScreen(
                                 .testTag("race_type_solo")
                         )
                         RaceTypeCard(
-                            title = "Challenge Friend",
-                            subtitle = "Invite a friend to race",
+                            title = stringResource(R.string.create_race_type_friend_title),
+                            subtitle = stringResource(R.string.create_race_type_friend_sub),
                             icon = Icons.Rounded.Groups,
                             selected = participationType == RaceParticipationType.CHALLENGE_FRIEND,
                             onClick = { participationType = RaceParticipationType.CHALLENGE_FRIEND },
@@ -418,7 +424,7 @@ fun CreateRaceScreen(
                 item {
                     FitnessPanelCard(borderColor = LimeAccent.copy(alpha = 0.45f)) {
                         Text(
-                            text = "INVITE A FRIEND",
+                            text = stringResource(R.string.create_race_invite_section),
                             style = MaterialTheme.typography.labelMedium,
                             color = LimeAccent
                         )
@@ -427,7 +433,8 @@ fun CreateRaceScreen(
                         OutlinedTextField(
                             value = opponentName,
                             onValueChange = { opponentName = it },
-                            label = { Text("Friend's Name") },
+                            label = { Text(stringResource(R.string.create_race_friend_name_label)) },
+                            placeholder = { Text(stringResource(R.string.label_friend)) },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -452,15 +459,15 @@ fun CreateRaceScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "INVITE CODE",
+                                    text = stringResource(R.string.create_race_invite_code_label),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextMuted
                                 )
                                 Text(
                                     text = when {
                                         inviteCode.isNotEmpty() -> inviteCode
-                                        inviteError != null -> "Unavailable"
-                                        else -> "Generating..."
+                                        inviteError != null -> stringResource(R.string.create_race_invite_unavailable)
+                                        else -> stringResource(R.string.create_race_invite_generating)
                                     },
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = if (inviteError != null && inviteCode.isEmpty()) StatusWarning else LimeAccent
@@ -485,7 +492,7 @@ fun CreateRaceScreen(
                                                 RaceMode.SOLO -> 0
                                             }
                                             onGenerateInviteCode(selectedMode, dur).getOrElse { err ->
-                                                inviteError = err.message ?: "Server invite code unavailable."
+                                                inviteError = err.message ?: context.getString(R.string.create_race_invite_server_err)
                                                 ""
                                             }.also { if (it.isNotEmpty()) { inviteCode = it; inviteError = null } }
                                         }
@@ -505,7 +512,7 @@ fun CreateRaceScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Send Invite", color = LimeAccent)
+                                Text(stringResource(R.string.create_race_send_invite), color = LimeAccent)
                             }
                         }
 
@@ -517,7 +524,7 @@ fun CreateRaceScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Friendly Run (Non-competitive)",
+                                    text = stringResource(R.string.create_race_friendly_toggle),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -555,7 +562,7 @@ fun CreateRaceScreen(
                                 tint = StatusWarning
                             )
                             Text(
-                                text = "Location permission is required to measure GPS distance and run anti-cheat verification. Please allow location access to start.",
+                                text = stringResource(R.string.create_race_location_warning),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextPrimary
                             )
@@ -585,7 +592,9 @@ fun CreateRaceScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (selectedMode == RaceMode.SOLO) "Start Run" else "Create Race",
+                        text = stringResource(
+                            if (selectedMode == RaceMode.SOLO) R.string.create_race_cta_start_run else R.string.create_race_cta_create_race
+                        ),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
                 }
@@ -638,6 +647,7 @@ private fun DurationGridCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val language = LocalAppLanguage.current
     Surface(
         onClick = onClick,
         modifier = modifier.height(88.dp),
@@ -656,7 +666,7 @@ private fun DurationGridCard(
             if (selected) {
                 Icon(
                     imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Selected",
+                    contentDescription = stringResource(R.string.label_selected),
                     tint = LimeAccent,
                     modifier = Modifier
                         .size(20.dp)
@@ -668,12 +678,12 @@ private fun DurationGridCard(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "$minutes",
+                    text = LocaleManager.formatInteger(minutes, language),
                     style = MetricCardStyle.copy(fontSize = MaterialTheme.typography.displaySmall.fontSize),
                     color = if (selected) LimeAccent else TextPrimary
                 )
                 Text(
-                    text = "min",
+                    text = stringResource(R.string.unit_min),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (selected) LimeAccent else TextSecondary
                 )
@@ -759,12 +769,14 @@ private fun shareRaceInvite(
     mode: RaceMode,
     inviteCode: String
 ) {
-    val targetName = friendName.trim().ifEmpty { "friend" }
-    val shareText = "Hey $targetName! Join my ${mode.displayName} challenge on Walking Together. Invite Code: $inviteCode"
+    val localized = LocaleManager.createLocalizedContext(context)
+    val targetName = friendName.trim().ifEmpty { localized.getString(R.string.label_friend) }
+    val modeLabel = localized.getString(mode.fullLabelRes())
+    val shareText = localized.getString(R.string.create_race_share_text, targetName, modeLabel, inviteCode)
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "Walking Together Race Invite")
+        putExtra(Intent.EXTRA_SUBJECT, localized.getString(R.string.create_race_share_subject))
         putExtra(Intent.EXTRA_TEXT, shareText)
     }
-    context.startActivity(Intent.createChooser(intent, "Invite a Friend"))
+    context.startActivity(Intent.createChooser(intent, localized.getString(R.string.create_race_share_chooser)))
 }

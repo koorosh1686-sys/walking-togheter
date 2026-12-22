@@ -51,14 +51,20 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.R
 import com.example.domain.logic.FitnessMetricsCalculator
 import com.example.domain.model.AntiCheatStatus
 import com.example.domain.model.RaceResult
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocaleManager
+import com.example.i18n.labelRes
+import com.example.i18n.summaryRes
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.DeepForestBackground
@@ -134,7 +140,7 @@ fun WalkingTogetherTopBar(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.DirectionsRun,
-                    contentDescription = "Walking Together brand icon",
+                    contentDescription = stringResource(R.string.brand_icon_cd),
                     tint = LimeAccent,
                     modifier = Modifier.size(20.dp)
                 )
@@ -142,12 +148,12 @@ fun WalkingTogetherTopBar(
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "WALKING ",
+                        text = "${stringResource(R.string.brand_walking)} ",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = TextPrimary
                     )
                     Text(
-                        text = "TOGETHER",
+                        text = stringResource(R.string.brand_together),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = LimeAccent
                     )
@@ -179,7 +185,7 @@ fun WalkingTogetherTopBar(
                                 .background(LimeAccent)
                         )
                         Text(
-                            text = "LIVE",
+                            text = stringResource(R.string.status_live),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = LimeAccent
                         )
@@ -193,7 +199,7 @@ fun WalkingTogetherTopBar(
                     Box {
                         Icon(
                             imageVector = Icons.Rounded.NotificationsNone,
-                            contentDescription = "View live races",
+                            contentDescription = stringResource(R.string.top_bar_view_live_races_cd),
                             tint = TextSecondary,
                             modifier = Modifier.size(24.dp)
                         )
@@ -299,14 +305,16 @@ fun AntiCheatStatusBadge(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
+            val lang = LocalAppLanguage.current
+            val statusLabel = stringResource(status.labelRes())
             Icon(
                 imageVector = icon,
-                contentDescription = status.label,
+                contentDescription = statusLabel,
                 tint = fg,
                 modifier = Modifier.size(14.dp)
             )
             Text(
-                text = "${status.label} ($score)",
+                text = "$statusLabel (${LocaleManager.formatInteger(score, lang)})",
                 style = MaterialTheme.typography.labelSmall,
                 color = fg,
                 maxLines = 1,
@@ -342,6 +350,12 @@ fun RaceResultDetailDialog(
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                val lang = LocalAppLanguage.current
+                val kmUnit = stringResource(R.string.unit_km)
+                val kcalUnit = stringResource(R.string.unit_kcal)
+                val paceUnit = stringResource(R.string.unit_pace_km)
+                val friendFallback = stringResource(R.string.label_friend)
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -349,7 +363,7 @@ fun RaceResultDetailDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "MATCH RESULT",
+                            text = stringResource(R.string.result_eyebrow),
                             style = MaterialTheme.typography.labelSmall,
                             color = LimeAccent
                         )
@@ -365,7 +379,7 @@ fun RaceResultDetailDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close match result",
+                            contentDescription = stringResource(R.string.result_close_cd),
                             tint = TextSecondary
                         )
                     }
@@ -401,16 +415,27 @@ fun RaceResultDetailDialog(
                                     Text(
                                         text = when {
                                             result.antiCheatStatus == AntiCheatStatus.INVALIDATED ->
-                                                "Disqualified by Anti-Cheat"
-                                            won -> "Victory vs ${result.opponentName ?: "Friend"}"
-                                            else -> "Runner-Up vs ${result.opponentName ?: "Friend"}"
+                                                stringResource(R.string.result_disqualified)
+                                            won -> stringResource(
+                                                R.string.result_victory_vs,
+                                                result.opponentName ?: friendFallback
+                                            )
+                                            else -> stringResource(
+                                                R.string.result_runner_up_vs,
+                                                result.opponentName ?: friendFallback
+                                            )
                                         },
                                         style = MaterialTheme.typography.titleSmall,
                                         color = if (won) LimeAccent else TextPrimary
                                     )
                                     result.opponentDistanceKm?.let { oppKm ->
                                         Text(
-                                            text = "You: ${"%.2f".format(result.distanceKm)} km • ${result.opponentName ?: "Friend"}: ${"%.2f".format(oppKm)} km",
+                                            text = stringResource(
+                                                R.string.result_scores_compare,
+                                                LocaleManager.formatDecimal(result.distanceKm, 2, lang),
+                                                result.opponentName ?: friendFallback,
+                                                LocaleManager.formatDecimal(oppKm, 2, lang)
+                                            ),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondary
                                         )
@@ -427,12 +452,12 @@ fun RaceResultDetailDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ResultMetricBox(
-                        label = "DISTANCE",
-                        value = "${"%.2f".format(result.distanceKm)} km",
+                        label = stringResource(R.string.tracking_distance),
+                        value = "${LocaleManager.formatDecimal(result.distanceKm, 2, lang)} $kmUnit",
                         modifier = Modifier.weight(1f)
                     )
                     ResultMetricBox(
-                        label = "TIME",
+                        label = stringResource(R.string.tracking_time),
                         value = FitnessMetricsCalculator.formatDuration(result.elapsedSeconds),
                         modifier = Modifier.weight(1f)
                     )
@@ -442,18 +467,18 @@ fun RaceResultDetailDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ResultMetricBox(
-                        label = "AVG PACE",
-                        value = "${FitnessMetricsCalculator.formatPace(result.avgPaceSecPerKm)} /km",
+                        label = stringResource(R.string.result_avg_pace),
+                        value = "${FitnessMetricsCalculator.formatPace(result.avgPaceSecPerKm)} $paceUnit",
                         modifier = Modifier.weight(1f)
                     )
                     ResultMetricBox(
-                        label = "STEPS",
-                        value = "${result.steps}",
+                        label = stringResource(R.string.tracking_steps),
+                        value = LocaleManager.formatInteger(result.steps, lang),
                         modifier = Modifier.weight(1f)
                     )
                     ResultMetricBox(
-                        label = "CALORIES",
-                        value = "${result.caloriesBurned.toInt()} kcal",
+                        label = stringResource(R.string.tracking_calories),
+                        value = "${LocaleManager.formatInteger(result.caloriesBurned.toInt(), lang)} $kcalUnit",
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -468,7 +493,7 @@ fun RaceResultDetailDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "ANTI-CHEAT AUDIT",
+                            text = stringResource(R.string.result_anticheat_audit),
                             style = MaterialTheme.typography.labelMedium,
                             color = TextSecondary
                         )
@@ -478,7 +503,7 @@ fun RaceResultDetailDialog(
                         )
                     }
                     Text(
-                        text = result.antiCheatStatus.summary,
+                        text = stringResource(result.antiCheatStatus.summaryRes()),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -489,7 +514,7 @@ fun RaceResultDetailDialog(
                             color = CharcoalElevated
                         ) {
                             Text(
-                                text = "All 7 telemetry layers passed with 0 suspicious events.",
+                                text = stringResource(R.string.result_all_passed),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = StatusValid,
                                 modifier = Modifier
@@ -528,7 +553,10 @@ fun RaceResultDetailDialog(
                                     }
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "+${ev.points} pts",
+                                        text = stringResource(
+                                            R.string.anticheat_points_badge,
+                                            LocaleManager.formatInteger(ev.points, lang)
+                                        ),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = StatusWarning
                                     )
@@ -551,7 +579,7 @@ fun RaceResultDetailDialog(
                     )
                 ) {
                     Text(
-                        text = "Done",
+                        text = stringResource(R.string.action_done),
                         style = MaterialTheme.typography.labelLarge
                     )
                 }

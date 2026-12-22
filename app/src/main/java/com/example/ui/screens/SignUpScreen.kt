@@ -46,7 +46,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,13 +56,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.domain.model.AuthActionState
+import com.example.i18n.AppLanguage
 import com.example.ui.components.FitnessPanelCard
+import com.example.ui.components.LanguagePickerChip
+import com.example.ui.components.LanguagePickerDialog
 import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.LimeAccent
 import com.example.ui.theme.LimeAccentMuted
@@ -75,6 +82,8 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun SignUpScreen(
     initialSignInMode: Boolean = false,
+    currentLanguage: AppLanguage = AppLanguage.ENGLISH,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     authState: AuthActionState = AuthActionState(),
     onClearAuthFeedback: () -> Unit = {},
     onBackToIntro: () -> Unit,
@@ -99,8 +108,9 @@ fun SignUpScreen(
     var weightText by rememberSaveable { mutableStateOf("70") }
     var dailyGoalText by rememberSaveable { mutableStateOf("5") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    var localErrorMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var localErrorResId by rememberSaveable { mutableIntStateOf(0) }
     var showForgotPasswordDialog by rememberSaveable { mutableStateOf(false) }
+    var showLanguagePicker by remember { mutableStateOf(false) }
 
     val textFieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = LimeAccent,
@@ -118,19 +128,19 @@ fun SignUpScreen(
         val isEmailValid = Patterns.EMAIL_ADDRESS.matcher(trimmedEmail).matches()
 
         if (!isSignInMode && trimmedName.length < 2) {
-            localErrorMessage = "Please enter your name (at least 2 characters)."
+            localErrorResId = R.string.auth_err_name_short
             return
         }
         if (!isEmailValid) {
-            localErrorMessage = "Please enter a valid email address."
+            localErrorResId = R.string.auth_err_email_invalid
             return
         }
         if (password.length < 6) {
-            localErrorMessage = "Password must be at least 6 characters."
+            localErrorResId = R.string.auth_err_password_short
             return
         }
 
-        localErrorMessage = null
+        localErrorResId = 0
         onClearAuthFeedback()
         if (isSignInMode) {
             onSignInAccount(trimmedEmail, password)
@@ -141,7 +151,24 @@ fun SignUpScreen(
         }
     }
 
-    val displayedError = localErrorMessage ?: authState.errorMessage
+    val displayedError = when {
+        localErrorResId != 0 -> stringResource(localErrorResId)
+        authState.errorResId != null -> if (authState.messageArg != null) {
+            stringResource(authState.errorResId, authState.messageArg)
+        } else {
+            stringResource(authState.errorResId)
+        }
+        else -> authState.errorMessage
+    }
+    val displayedInfo = when {
+        authState.infoResId != null -> if (authState.messageArg != null) {
+            stringResource(authState.infoResId, authState.messageArg)
+        } else {
+            stringResource(authState.infoResId)
+        }
+        else -> authState.infoMessage
+    }
+    val guestDefaultName = stringResource(R.string.auth_guest_default_name)
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -166,7 +193,7 @@ fun SignUpScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back to intro",
+                            contentDescription = stringResource(R.string.auth_back_to_intro_cd),
                             tint = TextPrimary
                         )
                     }
@@ -191,28 +218,31 @@ fun SignUpScreen(
                             )
                         }
                         Text(
-                            text = "WALKING TOGETHER",
+                            text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = TextPrimary
                         )
                     }
-                    Spacer(modifier = Modifier.size(48.dp))
+                    LanguagePickerChip(
+                        currentLanguage = currentLanguage,
+                        onClick = { showLanguagePicker = true }
+                    )
                 }
             }
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = if (isSignInMode) "WELCOME BACK" else "CREATE ACCOUNT",
+                        text = stringResource(
+                            if (isSignInMode) R.string.auth_welcome_back else R.string.auth_create_account_title
+                        ),
                         style = MaterialTheme.typography.displayMedium,
                         color = TextPrimary
                     )
                     Text(
-                        text = if (isSignInMode) {
-                            "Sign in with your account to sync races, leaderboards, chat, and calls."
-                        } else {
-                            "Create your runner account to compete, track levels, chat, and call friends."
-                        },
+                        text = stringResource(
+                            if (isSignInMode) R.string.auth_signin_subtitle else R.string.auth_signup_subtitle
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
@@ -233,11 +263,11 @@ fun SignUpScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         AuthSegmentTab(
-                            label = "Sign Up",
+                            label = stringResource(R.string.auth_tab_signup),
                             selected = !isSignInMode,
                             onClick = {
                                 isSignInMode = false
-                                localErrorMessage = null
+                                localErrorResId = 0
                                 onClearAuthFeedback()
                             },
                             modifier = Modifier
@@ -245,11 +275,11 @@ fun SignUpScreen(
                                 .testTag("auth_tab_signup")
                         )
                         AuthSegmentTab(
-                            label = "Sign In",
+                            label = stringResource(R.string.auth_tab_signin),
                             selected = isSignInMode,
                             onClick = {
                                 isSignInMode = true
-                                localErrorMessage = null
+                                localErrorResId = 0
                                 onClearAuthFeedback()
                             },
                             modifier = Modifier
@@ -267,7 +297,7 @@ fun SignUpScreen(
                             OutlinedTextField(
                                 value = fullName,
                                 onValueChange = { fullName = it },
-                                label = { Text("Full Name") },
+                                label = { Text(stringResource(R.string.auth_field_full_name)) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Rounded.Person,
@@ -287,7 +317,7 @@ fun SignUpScreen(
                         OutlinedTextField(
                             value = email,
                             onValueChange = { email = it },
-                            label = { Text("Email Address") },
+                            label = { Text(stringResource(R.string.auth_field_email)) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.Email,
@@ -307,7 +337,7 @@ fun SignUpScreen(
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it },
-                            label = { Text("Password (6+ characters)") },
+                            label = { Text(stringResource(R.string.auth_field_password)) },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.Lock,
@@ -326,11 +356,13 @@ fun SignUpScreen(
                                         } else {
                                             Icons.Rounded.Visibility
                                         },
-                                        contentDescription = if (passwordVisible) {
-                                            "Hide password"
-                                        } else {
-                                            "Show password"
-                                        },
+                                        contentDescription = stringResource(
+                                            if (passwordVisible) {
+                                                R.string.auth_hide_password_cd
+                                            } else {
+                                                R.string.auth_show_password_cd
+                                            }
+                                        ),
                                         tint = TextSecondary
                                     )
                                 }
@@ -356,7 +388,7 @@ fun SignUpScreen(
                                     enabled = !authState.isLoading,
                                     modifier = Modifier.testTag("signup_forgot_password_button")
                                 ) {
-                                    Text("Forgot Password?", color = LimeAccent)
+                                    Text(stringResource(R.string.auth_forgot_password), color = LimeAccent)
                                 }
                             }
                         }
@@ -369,7 +401,7 @@ fun SignUpScreen(
                                 OutlinedTextField(
                                     value = weightText,
                                     onValueChange = { weightText = it.filter { ch -> ch.isDigit() } },
-                                    label = { Text("Weight (kg)") },
+                                    label = { Text(stringResource(R.string.auth_field_weight_kg)) },
                                     singleLine = true,
                                     enabled = !authState.isLoading,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -381,7 +413,7 @@ fun SignUpScreen(
                                 OutlinedTextField(
                                     value = dailyGoalText,
                                     onValueChange = { dailyGoalText = it.filter { ch -> ch.isDigit() } },
-                                    label = { Text("Daily Goal (km)") },
+                                    label = { Text(stringResource(R.string.auth_field_daily_goal_km)) },
                                     singleLine = true,
                                     enabled = !authState.isLoading,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -410,14 +442,14 @@ fun SignUpScreen(
                             }
                         }
 
-                        if (authState.infoMessage != null && displayedError == null) {
+                        if (displayedInfo != null && displayedError == null) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = StatusValid.copy(alpha = 0.14f),
                                 border = BorderStroke(1.dp, StatusValid.copy(alpha = 0.5f))
                             ) {
                                 Text(
-                                    text = authState.infoMessage,
+                                    text = displayedInfo,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = StatusValid,
                                     modifier = Modifier
@@ -450,7 +482,9 @@ fun SignUpScreen(
                                 )
                             } else {
                                 Text(
-                                    text = if (isSignInMode) "Sign In" else "Create Account",
+                                    text = stringResource(
+                                        if (isSignInMode) R.string.auth_btn_signin else R.string.auth_btn_create_account
+                                    ),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
@@ -468,7 +502,7 @@ fun SignUpScreen(
                     ) {
                         HorizontalDivider(modifier = Modifier.weight(1f), color = PanelBorder)
                         Text(
-                            text = "OR",
+                            text = stringResource(R.string.action_or),
                             style = MaterialTheme.typography.labelSmall,
                             color = TextMuted
                         )
@@ -478,7 +512,7 @@ fun SignUpScreen(
                     OutlinedButton(
                         onClick = {
                             val weight = weightText.toFloatOrNull()?.coerceIn(30f, 250f) ?: 70f
-                            val guestName = fullName.trim().ifBlank { "Guest Runner" }
+                            val guestName = fullName.trim().ifBlank { guestDefaultName }
                             onContinueAsGuest(guestName, weight)
                         },
                         enabled = !authState.isLoading,
@@ -501,7 +535,7 @@ fun SignUpScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Continue as Guest (Offline Solo)",
+                            text = stringResource(R.string.auth_btn_guest),
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
@@ -515,18 +549,18 @@ fun SignUpScreen(
         AlertDialog(
             onDismissRequest = { showForgotPasswordDialog = false },
             containerColor = CharcoalPanel,
-            title = { Text("Reset Password", color = TextPrimary) },
+            title = { Text(stringResource(R.string.auth_reset_title), color = TextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Enter your email address and we'll send you a password reset link.",
+                        text = stringResource(R.string.auth_reset_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                     OutlinedTextField(
                         value = resetEmail,
                         onValueChange = { resetEmail = it },
-                        label = { Text("Email Address") },
+                        label = { Text(stringResource(R.string.auth_field_email)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         colors = textFieldColors
@@ -544,14 +578,22 @@ fun SignUpScreen(
                     enabled = Patterns.EMAIL_ADDRESS.matcher(resetEmail.trim()).matches(),
                     colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark)
                 ) {
-                    Text("Send Link", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.auth_reset_send), fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showForgotPasswordDialog = false }) {
-                    Text("Cancel", color = TextSecondary)
+                    Text(stringResource(R.string.action_cancel), color = TextSecondary)
                 }
             }
+        )
+    }
+
+    if (showLanguagePicker) {
+        LanguagePickerDialog(
+            currentLanguage = currentLanguage,
+            onSelectLanguage = onSelectLanguage,
+            onDismiss = { showLanguagePicker = false }
         )
     }
 }

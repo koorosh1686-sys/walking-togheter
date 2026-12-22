@@ -1,0 +1,464 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand & App -->
+    <string name="app_name">Walking Together</string>
+    <string name="brand_walking">WALKING</string>
+    <string name="brand_together">TOGETHER</string>
+    <string name="brand_icon_cd">Walking Together marka simgesi</string>
+    <string name="brand_tagline">Her adım önemli. Birlikte.</string>
+
+    <!-- Language Picker -->
+    <string name="language_label">Dil</string>
+    <string name="language_picker_title">Dil Seçin</string>
+    <string name="language_picker_subtitle">Değişiklikler uygulamayı yeniden başlatmadan anında uygulanır.</string>
+    <string name="language_current_badge">Aktif</string>
+    <string name="language_rtl_badge">Sağ→Sol</string>
+    <string name="language_button_cd">Dili değiştir</string>
+
+    <!-- Notification Channels -->
+    <string name="tracking_channel_name">Aktif Yarış Takibi</string>
+    <string name="tracking_channel_description">Yarışınız sürerken GPS, adım sayma ve hile önleme doğrulamasını aktif tutar.</string>
+    <string name="messages_channel_name">Mesajlar ve Gruplar</string>
+    <string name="messages_channel_description">Doğrudan mesajlar ve grup sohbetleri için bildirimler.</string>
+    <string name="calls_channel_name">Gelen Aramalar</string>
+    <string name="calls_channel_description">Gelen sesli ve görüntülü aramalar için yüksek öncelikli uyarılar.</string>
+    <string name="races_channel_name">Yarışlar ve Davetler</string>
+    <string name="races_channel_description">Yarış davetleri, başlangıçlar ve sonuç güncellemeleri.</string>
+    <string name="notif_tracking_title">Walking Together • %1$s</string>
+    <string name="notif_tracking_body">%1$s • %2$s • %3$s adım</string>
+    <string name="notif_default_body">Yeni güncelleme</string>
+
+    <!-- Common Actions & Units -->
+    <string name="action_close">Kapat</string>
+    <string name="action_cancel">İptal</string>
+    <string name="action_save">Kaydet</string>
+    <string name="action_done">Bitti</string>
+    <string name="action_continue">Devam Et</string>
+    <string name="action_skip">Atla</string>
+    <string name="action_get_started">Başla</string>
+    <string name="action_refresh">Yenile</string>
+    <string name="action_or">VEYA</string>
+    <string name="unit_km">km</string>
+    <string name="unit_min">dk</string>
+    <string name="unit_kcal">kcal</string>
+    <string name="unit_pace_km">/km</string>
+    <string name="unit_steps">adım</string>
+    <string name="unit_no_sensor">sensör yok</string>
+    <string name="status_live">CANLI</string>
+    <string name="status_paused">DURAKLATILDI</string>
+    <string name="status_live_label">Canlı</string>
+    <string name="status_paused_label">Duraklatıldı</string>
+    <string name="label_you">Sen</string>
+    <string name="label_friend">Arkadaş</string>
+    <string name="label_vs">VS</string>
+    <string name="label_vs_lower">vs</string>
+    <string name="label_selected">Seçildi</string>
+    <string name="label_completed">Tamamlandı</string>
+    <string name="label_won">Kazanıldı</string>
+    <string name="label_mark_complete">Tamamlandı olarak işaretle</string>
+    <string name="permission_location_rationale">Hassas konum ve aktivite tanıma izinleri, ekran kapalıyken bile mesafenizi, adımlarınızı ve hile önleme güven puanınızı doğru tutar.</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Ana Sayfa</string>
+    <string name="nav_create">Yarış</string>
+    <string name="nav_chat">Sohbet</string>
+    <string name="nav_leaderboard">Sıralama</string>
+    <string name="nav_profile">Profil</string>
+    <string name="top_bar_view_live_races_cd">Canlı yarışları görüntüle</string>
+
+    <!-- Intro Screen -->
+    <string name="intro_page1_eyebrow">SÜRELİ SPRİNTLER &amp; 24 SAAT DAYANIKLILIK</string>
+    <string name="intro_page1_title_top">KENDİ</string>
+    <string name="intro_page1_title_accent">YARIŞINI KOŞ</string>
+    <string name="intro_page1_desc">5–60 dakikalık Sprintler, 24 saatlik Dayanıklılık mücadeleleri ve çevrimdışı Tekli Koşularda arkadaşlarına meydan oku veya tek başına ilerle.</string>
+    <string name="intro_page1_chip1">5–60 Dk Sprint</string>
+    <string name="intro_page1_chip2">24s Dayanıklılık</string>
+    <string name="intro_page1_chip3">Arkadaş Davetleri</string>
+    <string name="intro_page2_eyebrow">HASSAS TELEMETRİ &amp; ADİL OYUN</string>
+    <string name="intro_page2_title_top">HER ADIM</string>
+    <string name="intro_page2_title_accent">DOĞRULANIR</string>
+    <string name="intro_page2_desc">Gerçek zamanlı GPS mesafesi, donanım adım sayar ve 7 katmanlı hile önleme doğrulaması her sıralamayı adil tutar.</string>
+    <string name="intro_page2_chip1">Canlı GPS Rotası</string>
+    <string name="intro_page2_chip2">Adım ve Kalori Takibi</string>
+    <string name="intro_page2_chip3">Hile Önleme Kalkanı</string>
+    <string name="intro_page3_eyebrow">HER 10 KİLOMETREDE SEVİYE ATLA</string>
+    <string name="intro_page3_title_top">SIRALAMADA</string>
+    <string name="intro_page3_title_accent">YÜKSEL</string>
+    <string name="intro_page3_desc">Her 10 km\'de yeni bir seviye kazan, 7 günlük başlangıç antrenman planını takip et ve galibiyetlerini kaydet.</string>
+    <string name="intro_page3_chip1">1 Seviye / 10 km</string>
+    <string name="intro_page3_chip2">Canlı Topluluk Yarışları</string>
+    <string name="intro_page3_chip3">7 Günlük Plan</string>
+    <string name="intro_have_account">Zaten hesabın var mı? </string>
+    <string name="intro_sign_in">Giriş Yap</string>
+
+    <!-- Sign Up / Sign In Screen -->
+    <string name="auth_back_to_intro_cd">Tanıtıma dön</string>
+    <string name="auth_welcome_back">TEKRAR HOŞ GELDİN</string>
+    <string name="auth_create_account_title">HESAP OLUŞTUR</string>
+    <string name="auth_signin_subtitle">Yarışları, sıralamaları, sohbetleri ve aramaları senkronize etmek için giriş yapın.</string>
+    <string name="auth_signup_subtitle">Rekabet etmek, seviye atlamak, sohbet etmek ve aramak için koşucu hesabınızı oluşturun.</string>
+    <string name="auth_tab_signup">Kayıt Ol</string>
+    <string name="auth_tab_signin">Giriş Yap</string>
+    <string name="auth_field_full_name">Ad Soyad</string>
+    <string name="auth_field_email">E-posta Adresi</string>
+    <string name="auth_field_password">Şifre (6+ karakter)</string>
+    <string name="auth_hide_password_cd">Şifreyi gizle</string>
+    <string name="auth_show_password_cd">Şifreyi göster</string>
+    <string name="auth_forgot_password">Şifreni mi unuttun?</string>
+    <string name="auth_field_weight_kg">Kilo (kg)</string>
+    <string name="auth_field_daily_goal_km">Günlük Hedef (km)</string>
+    <string name="auth_btn_signin">Giriş Yap</string>
+    <string name="auth_btn_create_account">Hesap Oluştur</string>
+    <string name="auth_btn_guest">Misafir Olarak Devam Et (Çevrimdışı Tekli)</string>
+    <string name="auth_guest_default_name">Misafir Koşucu</string>
+    <string name="auth_err_name_short">Lütfen adınızı girin (en az 2 karakter).</string>
+    <string name="auth_err_email_invalid">Lütfen geçerli bir e-posta adresi girin.</string>
+    <string name="auth_err_password_short">Şifre en az 6 karakter olmalıdır.</string>
+    <string name="auth_reset_title">Şifre Sıfırla</string>
+    <string name="auth_reset_desc">E-posta adresinizi girin, size şifre sıfırlama bağlantısı gönderelim.</string>
+    <string name="auth_reset_send">Bağlantı Gönder</string>
+    <string name="auth_msg_profile_updated">Profil güncellendi.</string>
+    <string name="auth_msg_signed_in">Başarıyla giriş yapıldı.</string>
+    <string name="auth_msg_account_created">Hesap oluşturuldu. Doğrulama e-postası gönderildi.</string>
+    <string name="auth_msg_reset_sent">%1$s adresine şifre sıfırlama e-postası gönderildi.</string>
+    <string name="auth_msg_verification_sent">Doğrulama bağlantısı gönderildi. Gelen kutunuzu kontrol edin.</string>
+    <string name="auth_msg_email_verified">E-posta adresiniz doğrulandı.</string>
+    <string name="auth_msg_email_not_verified">E-posta henüz doğrulanmadı.</string>
+    <string name="auth_msg_signed_out">Çıkış yapıldı.</string>
+    <string name="auth_msg_account_deleted">Hesap silindi.</string>
+    <string name="auth_err_network">İnternet bağlantısı yok. Lütfen ağınızı kontrol edip tekrar deneyin.</string>
+    <string name="auth_err_invalid_creds">E-posta veya şifre hatalı.</string>
+    <string name="auth_err_email_in_use">Bu e-posta ile kayıtlı bir hesap zaten var.</string>
+    <string name="auth_err_weak_password">Lütfen daha güçlü bir şifre seçin (6+ karakter).</string>
+    <string name="auth_err_recent_login">Hesabınızı silmeden önce lütfen yeniden giriş yapın.</string>
+    <string name="auth_err_too_many_requests">Çok fazla deneme yapıldı. Lütfen biraz bekleyip tekrar deneyin.</string>
+    <string name="auth_err_generic">Kimlik doğrulama hatası.</string>
+    <string name="err_something_wrong">Bir şeyler ters gitti. Lütfen tekrar deneyin.</string>
+    <string name="err_load_live_races">Canlı yarışlar yüklenemedi.</string>
+    <string name="err_load_leaderboard">Sıralama yüklenemedi.</string>
+
+    <!-- Home Screen -->
+    <string name="hero_title_top">KENDİ</string>
+    <string name="hero_title_accent">YARIŞINI KOŞ</string>
+    <string name="hero_subtitle">Her adım önemli. Her yarış seni daha güçlü kılar.</string>
+    <string name="home_race_paused_banner">YARIŞ DURAKLATILDI • DEVAM ETMEK İÇİN DOKUN</string>
+    <string name="home_race_live_banner">CANLI YARIŞ DEVAM EDİYOR</string>
+    <string name="home_race_banner_metrics">%1$s km • %2$s • %3$s adım</string>
+    <string name="home_return_active_race_cd">Aktif yarışa dön</string>
+    <string name="home_sprint_title">SPRİNT YARIŞI</string>
+    <string name="home_sprint_badge">5–60 DK</string>
+    <string name="home_sprint_subtitle">Hızlı. Yoğun. Bitişe ilk ulaşan kazanır.</string>
+    <string name="home_sprint_meta_left">5–60 dk</string>
+    <string name="home_sprint_meta_right">Rekabet</string>
+    <string name="home_endurance_title">DAYANIKLILIK 24S</string>
+    <string name="home_endurance_badge">24S</string>
+    <string name="home_endurance_subtitle">Sınırlarını zorla. Adım adım ilerle.</string>
+    <string name="home_endurance_meta_left">24 saat</string>
+    <string name="home_endurance_meta_right">Topluluk</string>
+    <string name="home_solo_title">TEKLİ / DOSTLUK KOŞUSU</string>
+    <string name="home_solo_badge">ÇEVRİMDIŞI</string>
+    <string name="home_solo_subtitle">Tek başına veya arkadaşınla koş — seviyene sayılır.</string>
+    <string name="home_solo_meta_left">Süresiz</string>
+    <string name="home_solo_meta_right">Tekli veya İkili</string>
+    <string name="home_select_mode_cd">%1$s seç</string>
+    <string name="home_quick_stats_title">HIZLI İSTATİSTİKLERİN</string>
+    <string name="home_view_progress">İlerlemeyi Gör</string>
+    <string name="home_stat_level">SEVİYE</string>
+    <string name="home_stat_km_to_next">Sonrakine %1$s km</string>
+    <string name="home_stat_total_distance">TOPLAM MESAFE</string>
+    <string name="home_stat_10km_per_level">Seviye başına 10 km</string>
+    <string name="home_stat_wins">GALİBİYET</string>
+    <string name="home_stat_races_count">%1$s yarış</string>
+    <string name="home_live_races_title">CANLI YARIŞLAR</string>
+    <string name="home_leaderboards_link">Sıralamalar</string>
+    <string name="home_training_plan_eyebrow">BAŞLANGIÇ GÜNLÜK ANTRENMAN PLANI</string>
+    <string name="home_training_plan_summary">7 Günlük Temel • %1$d / %2$d tamamlandı</string>
+    <string name="home_training_expand_cd">Planı genişlet</string>
+    <string name="home_training_collapse_cd">Planı daralt</string>
+    <string name="home_training_day_title">Gün %1$d: %2$s</string>
+    <string name="home_training_day_meta">%1$d dk • %2$s — %3$s</string>
+
+    <!-- Training Plan Days -->
+    <string name="plan_day1_title">Tempolu Temel Yürüyüş</string>
+    <string name="plan_day1_focus">Hafif Aerobik</string>
+    <string name="plan_day1_tip">Düzenli bir tempo tutturun ve dik duruşa odaklanın.</string>
+    <string name="plan_day2_title">Yürüyüş &amp; Hafif Koşu Aralıkları</string>
+    <string name="plan_day2_focus">Tempo Kontrolü</string>
+    <string name="plan_day2_tip">3 dk tempolu yürüyüş ve 1 dk hafif koşuyu dönüşümlü yapın.</string>
+    <string name="plan_day3_title">Aktif Toparlanma Yürüyüşü</string>
+    <string name="plan_day3_focus">Toparlanma</string>
+    <string name="plan_day3_tip">Günlük süreklilik için rahat adımlarla yürüyün.</string>
+    <string name="plan_day4_title">5K Tempo Geliştirici</string>
+    <string name="plan_day4_focus">Dayanıklılık</string>
+    <string name="plan_day4_tip">Ortadaki 15 dakika boyunca sabit tempoyu koruyun.</string>
+    <string name="plan_day5_title">Sprint Kadans Çalışmaları</string>
+    <string name="plan_day5_focus">Hız</string>
+    <string name="plan_day5_tip">Doğal kol salınımıyla hızlı ve hafif adımlara odaklanın.</string>
+    <string name="plan_day6_title">Sabit Mesafe Yürüyüş/Koşu</string>
+    <string name="plan_day6_focus">Kondisyon</string>
+    <string name="plan_day6_tip">Su içmeyi unutmayın ve rahat konuşabileceğiniz eforda kalın.</string>
+    <string name="plan_day7_title">Yarış Günü Isınması</string>
+    <string name="plan_day7_focus">Hazırlık</string>
+    <string name="plan_day7_tip">Kişisel referansınızı belirlemek için kısa 15 dk sprint testi.</string>
+
+    <!-- Race Modes & Anti-Cheat -->
+    <string name="mode_sprint">Sprint</string>
+    <string name="mode_endurance">Dayanıklılık</string>
+    <string name="mode_solo">Tekli Koşu</string>
+    <string name="mode_sprint_full">Sprint Yarışı</string>
+    <string name="mode_endurance_full">Dayanıklılık 24S</string>
+    <string name="mode_solo_full">Tekli / Dostluk Koşusu</string>
+    <string name="anticheat_valid">Geçerli</string>
+    <string name="anticheat_slightly_suspicious">Hafif Şüpheli</string>
+    <string name="anticheat_manual_review">İnceleme Gerekli</string>
+    <string name="anticheat_invalidated">Geçersiz</string>
+    <string name="anticheat_valid_summary">GPS, adımlar ve hareket sensörleri gerçekçi insan aktivitesiyle eşleşiyor.</string>
+    <string name="anticheat_slightly_summary">Küçük anormallikler tespit edildi. Yarış izlenerek sayılıyor.</string>
+    <string name="anticheat_review_summary">Olağan dışı telemetri kalıpları manuel doğrulama için işaretlendi.</string>
+    <string name="anticheat_invalid_summary">Yüksek şüphe puanı nedeniyle resmi sıralamadan diskalifiye edildi.</string>
+
+    <!-- Create Race Screen -->
+    <string name="create_race_title">YARIŞ BAŞLAT</string>
+    <string name="create_race_subtitle">Yarışını seç ve kendine ya da bir arkadaşına meydan oku.</string>
+    <string name="create_race_duration_label">YARIŞ SÜRESİ</string>
+    <string name="create_race_24h_title">24 SAAT</string>
+    <string name="create_race_24h_desc">24 saatte en fazla mesafeyi kat edin. Arka planda güvenle çalışır.</string>
+    <string name="create_race_24h_selected_cd">24 saat seçildi</string>
+    <string name="create_race_solo_open_title">SÜRESİZ • ÇEVRİMDIŞI DESTEKLİ</string>
+    <string name="create_race_solo_open_desc">Geri sayım olmadan kendi temponda koş. Tüm mesafe istatistiklerine ve seviyene sayılır.</string>
+    <string name="create_race_type_label">YARIŞ TÜRÜ</string>
+    <string name="create_race_type_solo_title">Tekli</string>
+    <string name="create_race_type_solo_sub">Kendine karşı yarış</string>
+    <string name="create_race_type_friend_title">Arkadaşına Meydan Oku</string>
+    <string name="create_race_type_friend_sub">Bir arkadaşını yarışa davet et</string>
+    <string name="create_race_invite_section">ARKADAŞ DAVET ET</string>
+    <string name="create_race_friend_name_label">Arkadaşının Adı</string>
+    <string name="create_race_invite_code_label">DAVET KODU</string>
+    <string name="create_race_invite_unavailable">Kullanılamıyor</string>
+    <string name="create_race_invite_generating">Oluşturuluyor…</string>
+    <string name="create_race_invite_server_err">Sunucu davet kodu kullanılamıyor.</string>
+    <string name="create_race_send_invite">Davet Gönder</string>
+    <string name="create_race_friendly_toggle">Dostluk Koşusu (Rekabetsiz)</string>
+    <string name="create_race_location_warning">GPS mesafesini ölçmek ve hile önleme doğrulamasını çalıştırmak için konum izni gereklidir. Başlamak için lütfen izin verin.</string>
+    <string name="create_race_cta_start_run">Koşuyu Başlat</string>
+    <string name="create_race_cta_create_race">Yarış Oluştur</string>
+    <string name="create_race_share_text">Selam %1$s! Walking Together\'da %2$s mücadeleme katıl. Davet Kodu: %3$s</string>
+    <string name="create_race_share_subject">Walking Together Yarış Daveti</string>
+    <string name="create_race_share_chooser">Arkadaş Davet Et</string>
+
+    <!-- Active Tracking Screen -->
+    <string name="tracking_back_cd">Arka planda takibe devam et</string>
+    <string name="tracking_live_subtitle">%1$s • Canlı Takip</string>
+    <string name="tracking_gps_locked">GPS Kilitlendi • ±%1$s m</string>
+    <string name="tracking_gps_acquiring">GPS sinyali alınıyor…</string>
+    <string name="tracking_distance">MESAFE</string>
+    <string name="tracking_time">SÜRE</string>
+    <string name="tracking_remaining">Kalan: %1$s</string>
+    <string name="tracking_goal_progress">Günlük %2$s km hedefin %%%1$d kadarı</string>
+    <string name="tracking_pace">TEMPO</string>
+    <string name="tracking_steps">ADIM</string>
+    <string name="tracking_calories">KALORİ</string>
+    <string name="tracking_duel_progress">DÜELLO İLERLEMESİ</string>
+    <string name="tracking_you_vs">%1$s karşısında sen</string>
+    <string name="tracking_ahead_by">%1$s km öndesin (Hedef tempo)</string>
+    <string name="tracking_behind_by">%1$s, %2$s km önde (Hedef tempo)</string>
+    <string name="tracking_pause">DURAKLAT</string>
+    <string name="tracking_resume">DEVAM ET</string>
+    <string name="tracking_finish">YARIŞI BİTİR</string>
+    <string name="tracking_background_note">Ekranı kilitlerseniz arka plan GPS devam eder</string>
+    <string name="tracking_route_placeholder">Hareket ettikçe canlı GPS rotası çizilir</string>
+    <string name="tracking_anticheat_title">Canlı Hile Önleme Monitörü</string>
+    <string name="tracking_anticheat_score">Şüphe Puanı: %1$d (%2$s)</string>
+    <string name="tracking_anticheat_desc">Sahte GPS, hız sıçramaları (&gt;28 ve &gt;35 km/s), GPS atlamaları, doğruluk, adım-mesafe oranı, ivmeölçer sarsıntısı ve sinyal kaybı izleniyor.</string>
+    <string name="tracking_anticheat_clean">Şimdiye kadar şüpheli bir anormallik tespit edilmedi.</string>
+
+    <!-- Leaderboard Screen -->
+    <string name="leaderboard_title">SIRALAMA</string>
+    <string name="leaderboard_refresh_cd">Sıralamayı yenile</string>
+    <string name="leaderboard_tab_distance">EN YÜKSEK MESAFE</string>
+    <string name="leaderboard_tab_wins">EN ÇOK GALİBİYET</string>
+    <string name="leaderboard_tab_level">EN YÜKSEK SEVİYE</string>
+    <string name="leaderboard_no_live_races">Şu anda herkese açık canlı yarış yok. Rekabet için bir tane başlatın!</string>
+    <string name="leaderboard_unavailable_title">Küresel Sıralama Kullanılamıyor</string>
+    <string name="leaderboard_empty">Henüz sıralamada koşucu yok. Görünmek için bir yarış tamamlayıp senkronize edin.</string>
+    <string name="leaderboard_footer_title">Yürümeye devam et. Yükselmeye devam et.</string>
+    <string name="leaderboard_footer_desc">Her 10 km yeni bir seviye açar ve sıralamanı yükseltir.</string>
+    <string name="leaderboard_entry_meta">%1$s Galibiyet • Sv %2$s</string>
+    <string name="leaderboard_wins_metric">%1$s galibiyet</string>
+    <string name="leaderboard_level_metric">Sv %1$s</string>
+    <string name="leaderboard_total_label">Toplam</string>
+    <string name="leaderboard_rank_tier_cd">%1$d. sıra</string>
+
+    <!-- Profile & Stats Screen -->
+    <string name="profile_verified_email_cd">Doğrulanmış e-posta</string>
+    <string name="profile_guest_label">Misafir Koşucu (%1$s kg)</string>
+    <string name="profile_level_badge">Seviye %1$s</string>
+    <string name="profile_friend_code">Kod: %1$s</string>
+    <string name="profile_verify_email_banner">E-posta adresinizi doğrulayın</string>
+    <string name="profile_resend_email">Tekrar Gönder</string>
+    <string name="profile_i_verified">Doğruladım</string>
+    <string name="profile_stat_distance">Toplam Mesafe</string>
+    <string name="profile_stat_verified_runs">%1$s doğrulanmış koşu</string>
+    <string name="profile_stat_wins">Toplam Galibiyet</string>
+    <string name="profile_stat_wins_caption">Arkadaş ve sprint düelloları</string>
+    <string name="profile_stat_calories">Yakılan Kalori</string>
+    <string name="profile_stat_calories_caption">%1$s kg tahmini</string>
+    <string name="profile_stat_completed">Tamamlanan Yarış</string>
+    <string name="profile_stat_cloud_ready">Bulut senkronizasyonu hazır</string>
+    <string name="profile_stat_local_only">Yerel depolama</string>
+    <string name="profile_level_progress">Seviye İlerlemesi</string>
+    <string name="profile_level_rule">Her 10 km = Sonraki Seviye</string>
+    <string name="profile_recent_activity">Son Aktiviteler</string>
+    <string name="profile_saved_count">%1$s kayıtlı</string>
+    <string name="profile_empty_history">Henüz kaydedilmiş yarış veya tekli koşu yok.</string>
+    <string name="profile_empty_history_sub">Mesafeyi takip edip seviye kazanmak için bir Sprint, 24s Dayanıklılık veya Tekli Koşu başlatın.</string>
+    <string name="profile_btn_account">Hesap</string>
+    <string name="profile_btn_edit">Profili Düzenle</string>
+    <string name="profile_edit_title">Koşucu Profilini Düzenle</string>
+    <string name="profile_edit_display_name">Görünen Ad</string>
+    <string name="profile_edit_bio">Biyografi (isteğe bağlı)</string>
+    <string name="profile_edit_weight">Vücut Ağırlığı (kg, varsayılan 70)</string>
+    <string name="profile_edit_daily_goal">Günlük Hedef (km)</string>
+    <string name="profile_settings_title">Hesap ve Güvenlik</string>
+    <string name="profile_settings_signed_in">%1$s olarak giriş yapıldı.</string>
+    <string name="profile_settings_guest">Şu anda Misafir Modu (çevrimdışı tekli koşular) kullanılıyor.</string>
+    <string name="profile_settings_backend_on">Sunucu API: Yapılandırıldı</string>
+    <string name="profile_settings_backend_off">Sunucu API: Henüz yapılandırılmadı</string>
+    <string name="profile_settings_signin_cta">Giriş Yap / Hesap Oluştur</string>
+    <string name="profile_settings_reset_password">Şifre Sıfırlama E-postası Gönder</string>
+    <string name="profile_settings_signout">Çıkış Yap</string>
+    <string name="profile_settings_delete">Hesabı Sil</string>
+    <string name="profile_settings_replay_intro">Tanıtım Ekranını Tekrar Oynat</string>
+    <string name="profile_delete_title">Hesap Silinsin mi?</string>
+    <string name="profile_delete_desc">Bu işlem hesabınızı, bulut profilinizi ve sunucuyla senkronize edilmiş verilerinizi kalıcı olarak siler. Geri alınamaz.</string>
+    <string name="profile_delete_confirm">Kalıcı Olarak Sil</string>
+
+    <!-- Match Result Dialog -->
+    <string name="result_eyebrow">MAÇ SONUCU</string>
+    <string name="result_close_cd">Maç sonucunu kapat</string>
+    <string name="result_disqualified">Hile Önleme Tarafından Diskalifiye</string>
+    <string name="result_victory_vs">%1$s karşısında galibiyet</string>
+    <string name="result_runner_up_vs">%1$s karşısında ikincilik</string>
+    <string name="result_scores_compare">Sen: %1$s km • %2$s: %3$s km</string>
+    <string name="result_avg_pace">ORT. TEMPO</string>
+    <string name="result_anticheat_audit">HİLE ÖNLEME DENETİMİ</string>
+    <string name="result_all_passed">7 telemetri katmanının tamamı 0 şüpheli olayla geçti.</string>
+
+    <!-- Chat List Screen -->
+    <string name="chat_title">MESAJLAR</string>
+    <string name="chat_subtitle_no_backend">Canlı sohbet ve aramalar için sunucuyu bağlayın</string>
+    <string name="chat_subtitle_signed_out">Koşu ortaklarınızla sohbet etmek ve aramak için giriş yapın</string>
+    <string name="chat_subtitle_connected">Bağlandı • Gerçek zamanlı senkronizasyon aktif</string>
+    <string name="chat_subtitle_syncing">Sunucuyla senkronize ediliyor…</string>
+    <string name="chat_new_group_cd">Grup oluştur</string>
+    <string name="chat_refresh_cd">Sohbetleri yenile</string>
+    <string name="chat_server_disconnected_title">Sunucu Bağlı Değil</string>
+    <string name="chat_server_disconnected_desc">Gerçek zamanlı sohbet, grup mesajlaşması ve sesli/görüntülü aramalar için yayınlanmış Walking Together sunucusuna işaret eden API_BASE_URL ve WS_BASE_URL gerekir.</string>
+    <string name="chat_signin_required_title">Sohbet İçin Hesap Gerekli</string>
+    <string name="chat_signin_required_desc">Misafir modu tekli antrenmanlarınızı çevrimdışı tutar. Mesajlaşmak, grup kurmak ve arama yapmak için e-posta hesabınızla giriş yapın.</string>
+    <string name="chat_signin_cta">Giriş Yap veya Hesap Oluştur</string>
+    <string name="chat_tab_all">TÜMÜ</string>
+    <string name="chat_tab_direct">DOĞRUDAN</string>
+    <string name="chat_tab_groups">GRUPLAR</string>
+    <string name="chat_empty_title">Henüz sohbet yok</string>
+    <string name="chat_empty_desc">Doğrudan sohbet başlatmak veya grup kurmak için koşucuları isim veya arkadaş koduyla arayın.</string>
+    <string name="chat_btn_new_chat">Yeni Sohbet</string>
+    <string name="chat_btn_new_group">Yeni Grup</string>
+    <string name="chat_fab_new_cd">Yeni sohbet başlat</string>
+    <string name="chat_default_group">Koşu Grubu</string>
+    <string name="chat_default_direct">Doğrudan Sohbet</string>
+    <string name="chat_no_messages_yet">Henüz mesaj yok — merhaba deyin!</string>
+    <string name="chat_dialog_direct_title">Doğrudan Sohbet Başlat</string>
+    <string name="chat_search_hint">İsim veya arkadaş kodu</string>
+    <string name="chat_no_users_found">Eşleşen koşucu bulunamadı.</string>
+    <string name="chat_action_chat">Sohbet</string>
+    <string name="chat_dialog_group_title">Koşu Grubu Oluştur</string>
+    <string name="chat_group_name_label">Grup Adı</string>
+    <string name="chat_group_desc_label">Açıklama (isteğe bağlı)</string>
+    <string name="chat_search_members_label">Eklenecek üyeleri ara</string>
+    <string name="chat_create_group_btn">Grup Oluştur</string>
+    <string name="chat_err_backend_missing">Sunucu URL\'si henüz yapılandırılmadı.</string>
+    <string name="chat_err_signin_needed">Sohbet ve aramaları kullanmak için e-posta hesabınızla giriş yapın.</string>
+    <string name="chat_err_load_conversations">Sohbetler yüklenemedi.</string>
+    <string name="chat_err_start_direct">Sohbet başlatılamadı.</string>
+    <string name="chat_err_create_group">Grup oluşturulamadı.</string>
+    <string name="chat_err_update_group">Grup güncellenemedi.</string>
+    <string name="chat_err_add_members">Üyeler eklenemedi.</string>
+    <string name="chat_err_remove_member">Üyeler güncellenemedi.</string>
+    <string name="chat_err_load_messages">Mesajlar yüklenemedi.</string>
+    <string name="chat_err_send_message">Mesaj gönderilemedi.</string>
+    <string name="chat_msg_group_updated">Grup güncellendi.</string>
+    <string name="chat_msg_members_added">Üyeler eklendi.</string>
+    <string name="chat_typing_label">%1$s yazıyor…</string>
+    <string name="chat_someone">Birisi</string>
+
+    <!-- Conversation Screen -->
+    <string name="conv_back_cd">Sohbetlere dön</string>
+    <string name="conv_default_title">Sohbet</string>
+    <string name="conv_realtime_connected">Gerçek zamanlı bağlı</string>
+    <string name="conv_offline_syncing">Çevrimdışı / senkronize ediliyor</string>
+    <string name="conv_audio_call_cd">Sesli arama başlat</string>
+    <string name="conv_video_call_cd">Görüntülü arama başlat</string>
+    <string name="conv_group_info_cd">Grup bilgisi</string>
+    <string name="conv_load_older">Eski mesajları yükle</string>
+    <string name="conv_message_placeholder">Mesaj…</string>
+    <string name="conv_send_cd">Mesaj gönder</string>
+    <string name="conv_group_details_title">Grup Detayları</string>
+    <string name="conv_group_title_label">Grup Başlığı</string>
+    <string name="conv_group_desc_label">Açıklama</string>
+    <string name="conv_save_group_info">Grup Bilgisini Kaydet</string>
+    <string name="conv_members_header">Üyeler (%1$s)</string>
+    <string name="conv_remove_member_cd">Üyeyi çıkar</string>
+    <string name="conv_add_member_label">Üye ekle…</string>
+    <string name="conv_add_member_cd">Ekle</string>
+    <string name="conv_leave_group">Gruptan Ayrıl</string>
+
+    <!-- Calls & Incoming Overlay -->
+    <string name="call_incoming_audio">Gelen Sesli Arama</string>
+    <string name="call_incoming_video">Gelen Görüntülü Arama</string>
+    <string name="call_incoming_from">%1$s tarafından</string>
+    <string name="call_decline_cd">Aramayı reddet</string>
+    <string name="call_accept_cd">Aramayı kabul et</string>
+    <string name="call_preparing">Arama hazırlanıyor…</string>
+    <string name="call_connecting">Bağlanıyor…</string>
+    <string name="call_connected">Bağlandı</string>
+    <string name="call_connected_group">Canlı Grup • %1$s bağlı</string>
+    <string name="call_reconnecting">Yeniden bağlanıyor…</string>
+    <string name="call_ended">Arama bitti</string>
+    <string name="call_error_failed">Arama bağlantısı başarısız</string>
+    <string name="call_default_video">Görüntülü Arama</string>
+    <string name="call_default_audio">Sesli Arama</string>
+    <string name="call_mic_rationale">Aramalarda konuşmak için mikrofon izni gereklidir.</string>
+    <string name="call_allow_permissions">İzin Ver</string>
+    <string name="call_mute_mic_cd">Mikrofonu kapat</string>
+    <string name="call_unmute_mic_cd">Mikrofonu aç</string>
+    <string name="call_camera_off_cd">Kamerayı kapat</string>
+    <string name="call_camera_on_cd">Kamerayı aç</string>
+    <string name="call_flip_camera_cd">Kamerayı çevir</string>
+    <string name="call_speaker_off_cd">Hoparlörü kapat</string>
+    <string name="call_speaker_on_cd">Hoparlörü aç</string>
+    <string name="call_end_cd">Aramayı bitir</string>
+    <string name="call_muted">Sessizde</string>
+    <string name="call_err_backend_missing">Aramalar yapılandırılmış bir sunucu gerektirir.</string>
+    <string name="call_err_no_token">Arama sunucusu bir belirteç döndürmedi.</string>
+    <string name="call_err_start">Arama başlatılamadı.</string>
+    <string name="call_err_join">Aramaya katılınamadı.</string>
+    <string name="call_err_accept">Arama kabul edilemedi.</string>
+
+    <!-- Plurals -->
+    <string name="anticheat_points_badge">+%1$s puan</string>
+    <string name="tracking_anticheat_event_item">• %1$s (+%2$s)</string>
+
+    <plurals name="plural_members">
+        <item quantity="one">%d üye</item>
+        <item quantity="other">%d üye</item>
+    </plurals>
+    <plurals name="plural_selected_members">
+        <item quantity="one">%d üye seçildi</item>
+        <item quantity="other">%d üye seçildi</item>
+    </plurals>
+    <plurals name="plural_unread_messages">
+        <item quantity="one">%d okunmamış mesaj</item>
+        <item quantity="other">%d okunmamış mesaj</item>
+    </plurals>
+</resources>

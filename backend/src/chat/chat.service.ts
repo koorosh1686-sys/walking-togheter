@@ -219,6 +219,10 @@ export class ChatService {
       body: 'You were added to a new Walking Together group.',
       channelId: 'walking_together_messages',
       data: { conversationId: conv.id, screen: 'chat' },
+      localization: {
+        key: 'group_added',
+        params: { groupTitle: dto.title.trim() },
+      },
     });
 
     return this.formatConversation(conv, currentUserId, 0);
@@ -445,6 +449,14 @@ export class ChatService {
           screen: 'chat',
         },
         highPriority: true,
+        localization: {
+          key: isGroup ? 'group_message' : 'private_message',
+          params: {
+            groupTitle: membership.conversation.title || '',
+            senderName: message.sender.displayName,
+            preview: message.body.slice(0, isGroup ? 120 : 140),
+          },
+        },
       });
     }
 

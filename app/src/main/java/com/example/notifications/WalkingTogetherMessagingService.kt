@@ -31,8 +31,9 @@ class WalkingTogetherMessagingService : FirebaseMessagingService() {
             else -> NotificationHelper.CHANNEL_MESSAGES
         }
 
-        val title = message.notification?.title ?: data["title"] ?: getString(com.example.R.string.app_name)
-        val body = message.notification?.body ?: data["body"] ?: "New update"
+        val localized = com.example.i18n.LocaleManager.createLocalizedContext(this, com.example.i18n.LocaleManager.currentLanguage)
+        val title = message.notification?.title ?: data["title"] ?: localized.getString(com.example.R.string.app_name)
+        val body = message.notification?.body ?: data["body"] ?: localized.getString(com.example.R.string.notif_default_body)
 
         NotificationHelper.showNotification(
             context = this,

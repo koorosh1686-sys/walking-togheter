@@ -1,8 +1,10 @@
 package com.example.ui.viewmodel
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.calls.CallManager
 import com.example.calls.LiveCallUiState
 import com.example.data.remote.AddGroupMembersRequest
@@ -36,6 +38,7 @@ data class SocialUiState(
     val isLoadingConversations: Boolean = false,
     val conversations: List<ConversationDto> = emptyList(),
     val conversationsError: String? = null,
+    @StringRes val conversationsErrorResId: Int? = null,
     val searchResults: List<UserSearchDto> = emptyList(),
     val isSearchingUsers: Boolean = false,
     val activeConversationId: String? = null,
@@ -45,9 +48,12 @@ data class SocialUiState(
     val isLoadingMessages: Boolean = false,
     val isSendingMessage: Boolean = false,
     val chatError: String? = null,
+    @StringRes val chatErrorResId: Int? = null,
     val typingUserLabel: String? = null,
+    val typingUserName: String? = null,
     val incomingCall: IncomingCallEvent? = null,
-    val actionFeedback: String? = null
+    val actionFeedback: String? = null,
+    @StringRes val actionFeedbackResId: Int? = null
 )
 
 class SocialViewModel(
@@ -150,7 +156,8 @@ class SocialViewModel(
                 it.copy(
                     isBackendConfigured = false,
                     isLoadingConversations = false,
-                    conversationsError = "Backend server URL is not configured yet."
+                    conversationsError = null,
+                    conversationsErrorResId = R.string.chat_err_backend_missing
                 )
             }
             return
@@ -161,14 +168,21 @@ class SocialViewModel(
                     isSignedIn = false,
                     isLoadingConversations = false,
                     conversations = emptyList(),
-                    conversationsError = "Sign in with your email account to use chat and calls."
+                    conversationsError = null,
+                    conversationsErrorResId = R.string.chat_err_signin_needed
                 )
             }
             return
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingConversations = true, conversationsError = null) }
+            _uiState.update {
+                it.copy(
+                    isLoadingConversations = true,
+                    conversationsError = null,
+                    conversationsErrorResId = null
+                )
+            }
             runCatching { api.listConversations() }
                 .onSuccess { envelope ->
                     val items = envelope.data.orEmpty()
@@ -178,7 +192,8 @@ class SocialViewModel(
                             isLoadingConversations = false,
                             conversations = items,
                             activeConversation = items.find { c -> c.id == activeId } ?: it.activeConversation,
-                            conversationsError = null
+                            conversationsError = null,
+                            conversationsErrorResId = null
                         )
                     }
                 }
@@ -186,7 +201,8 @@ class SocialViewModel(
                     _uiState.update {
                         it.copy(
                             isLoadingConversations = false,
-                            conversationsError = err.localizedMessage ?: "Failed to load conversations."
+                            conversationsError = err.localizedMessage,
+                            conversationsErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_load_conversations else null
                         )
                     }
                 }
@@ -231,7 +247,12 @@ class SocialViewModel(
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(chatError = err.localizedMessage ?: "Could not start chat.") }
+                    _uiState.update {
+                        it.copy(
+                            chatError = err.localizedMessage,
+                            chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_start_direct else null
+                        )
+                    }
                 }
         }
     }
@@ -255,7 +276,12 @@ class SocialViewModel(
                     onOpened(conv.id)
                 }
             }.onFailure { err ->
-                _uiState.update { it.copy(chatError = err.localizedMessage ?: "Could not create group.") }
+                _uiState.update {
+                    it.copy(
+                        chatError = err.localizedMessage,
+                        chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_create_group else null
+                    )
+                }
             }
         }
     }
@@ -277,12 +303,18 @@ class SocialViewModel(
                         state.copy(
                             activeConversation = updated,
                             conversations = state.conversations.map { if (it.id == updated.id) updated else it },
-                            actionFeedback = "Group updated."
+                            actionFeedback = null,
+                            actionFeedbackResId = R.string.chat_msg_group_updated
                         )
                     }
                 }
             }.onFailure { err ->
-                _uiState.update { it.copy(chatError = err.localizedMessage ?: "Failed to update group.") }
+                _uiState.update {
+                    it.copy(
+                        chatError = err.localizedMessage,
+                        chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_update_group else null
+                    )
+                }
             }
         }
     }
@@ -299,12 +331,18 @@ class SocialViewModel(
                         state.copy(
                             activeConversation = updated,
                             conversations = state.conversations.map { if (it.id == updated.id) updated else it },
-                            actionFeedback = "Members added."
+                            actionFeedback = null,
+                            actionFeedbackResId = R.string.chat_msg_members_added
                         )
                     }
                 }
             }.onFailure { err ->
-                _uiState.update { it.copy(chatError = err.localizedMessage ?: "Failed to add members.") }
+                _uiState.update {
+                    it.copy(
+                        chatError = err.localizedMessage,
+                        chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_add_members else null
+                    )
+                }
             }
         }
     }
@@ -318,7 +356,12 @@ class SocialViewModel(
                     onLeftGroup()
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(chatError = err.localizedMessage ?: "Failed to update members.") }
+                    _uiState.update {
+                        it.copy(
+                            chatError = err.localizedMessage,
+                            chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_remove_member else null
+                        )
+                    }
                 }
         }
     }
@@ -332,7 +375,9 @@ class SocialViewModel(
                 messages = emptyList(),
                 hasMoreMessages = false,
                 typingUserLabel = null,
-                chatError = null
+                typingUserName = null,
+                chatError = null,
+                chatErrorResId = null
             )
         }
         socketClient.joinConversation(conversationId)
@@ -350,7 +395,7 @@ class SocialViewModel(
         val api = networkClient.api ?: return
         val before = if (reset) null else _uiState.value.messages.firstOrNull()?.id
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingMessages = true, chatError = null) }
+            _uiState.update { it.copy(isLoadingMessages = true, chatError = null, chatErrorResId = null) }
             runCatching { api.getMessages(conversationId, limit = 40, before = before) }
                 .onSuccess { env ->
                     val page = env.data
@@ -372,7 +417,8 @@ class SocialViewModel(
                     _uiState.update {
                         it.copy(
                             isLoadingMessages = false,
-                            chatError = err.localizedMessage ?: "Failed to load messages."
+                            chatError = err.localizedMessage,
+                            chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_load_messages else null
                         )
                     }
                 }
@@ -386,7 +432,7 @@ class SocialViewModel(
         val api = networkClient.api ?: return
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isSendingMessage = true, chatError = null) }
+            _uiState.update { it.copy(isSendingMessage = true, chatError = null, chatErrorResId = null) }
             val clientMsgId = UUID.randomUUID().toString()
             runCatching {
                 api.sendMessage(
@@ -409,7 +455,8 @@ class SocialViewModel(
                 _uiState.update {
                     it.copy(
                         isSendingMessage = false,
-                        chatError = err.localizedMessage ?: "Message failed to send."
+                        chatError = err.localizedMessage,
+                        chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_send_message else null
                     )
                 }
             }
@@ -450,7 +497,7 @@ class SocialViewModel(
     ) {
         val api = networkClient.api
         if (api == null) {
-            _uiState.update { it.copy(chatError = "Calls require a configured backend server.") }
+            _uiState.update { it.copy(chatError = null, chatErrorResId = R.string.call_err_backend_missing) }
             return
         }
         viewModelScope.launch {
@@ -474,11 +521,19 @@ class SocialViewModel(
                         isGroup = isGroup
                     )
                 } else {
-                    _uiState.update { it.copy(chatError = env.message ?: "Call server did not return a token.") }
+                    _uiState.update {
+                        it.copy(
+                            chatError = env.message,
+                            chatErrorResId = if (env.message.isNullOrBlank()) R.string.call_err_no_token else null
+                        )
+                    }
                 }
             }.onFailure { err ->
                 _uiState.update {
-                    it.copy(chatError = err.localizedMessage ?: "Unable to start call.")
+                    it.copy(
+                        chatError = err.localizedMessage,
+                        chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.call_err_start else null
+                    )
                 }
             }
         }
@@ -502,11 +557,16 @@ class SocialViewModel(
                             isGroup = event.isGroup
                         )
                     } else {
-                        _uiState.update { it.copy(chatError = "Call join failed.") }
+                        _uiState.update { it.copy(chatError = null, chatErrorResId = R.string.call_err_join) }
                     }
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(chatError = err.localizedMessage ?: "Could not accept call.") }
+                    _uiState.update {
+                        it.copy(
+                            chatError = err.localizedMessage,
+                            chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.call_err_accept else null
+                        )
+                    }
                 }
         }
     }
@@ -548,7 +608,14 @@ class SocialViewModel(
     }
 
     fun clearFeedback() {
-        _uiState.update { it.copy(chatError = null, actionFeedback = null) }
+        _uiState.update {
+            it.copy(
+                chatError = null,
+                chatErrorResId = null,
+                actionFeedback = null,
+                actionFeedbackResId = null
+            )
+        }
     }
 
     fun closeActiveConversation() {
@@ -556,7 +623,8 @@ class SocialViewModel(
             it.copy(
                 activeConversationId = null,
                 activeConversation = null,
-                typingUserLabel = null
+                typingUserLabel = null,
+                typingUserName = null
             )
         }
     }
@@ -602,14 +670,13 @@ class SocialViewModel(
                 if (_uiState.value.activeConversationId == event.conversationId) {
                     typingClearJob?.cancel()
                     if (event.isTyping) {
-                        val label = "${event.displayName.ifBlank { "Someone" }} is typing..."
-                        _uiState.update { it.copy(typingUserLabel = label) }
+                        _uiState.update { it.copy(typingUserName = event.displayName, typingUserLabel = null) }
                         typingClearJob = viewModelScope.launch {
                             delay(3500)
-                            _uiState.update { it.copy(typingUserLabel = null) }
+                            _uiState.update { it.copy(typingUserName = null, typingUserLabel = null) }
                         }
                     } else {
-                        _uiState.update { it.copy(typingUserLabel = null) }
+                        _uiState.update { it.copy(typingUserName = null, typingUserLabel = null) }
                     }
                 }
             }

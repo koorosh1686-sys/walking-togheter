@@ -62,11 +62,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.remote.ConversationDto
 import com.example.data.remote.UserSearchDto
+import com.example.i18n.LocalAppLanguage
+import com.example.i18n.LocaleManager
 import com.example.ui.components.FitnessPanelCard
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
@@ -133,7 +138,7 @@ fun ChatListScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "MESSAGES",
+                            text = stringResource(R.string.chat_title),
                             style = MaterialTheme.typography.displaySmall,
                             color = TextPrimary
                         )
@@ -147,12 +152,14 @@ fun ChatListScreen(
                         }
                     }
                     Text(
-                        text = when {
-                            !uiState.isBackendConfigured -> "Connect backend server to enable live chat & calls"
-                            !uiState.isSignedIn -> "Sign in to chat and call running partners"
-                            uiState.isSocketConnected -> "Connected • Real-time sync active"
-                            else -> "Syncing with server..."
-                        },
+                        text = stringResource(
+                            when {
+                                !uiState.isBackendConfigured -> R.string.chat_subtitle_no_backend
+                                !uiState.isSignedIn -> R.string.chat_subtitle_signed_out
+                                uiState.isSocketConnected -> R.string.chat_subtitle_connected
+                                else -> R.string.chat_subtitle_syncing
+                            }
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -166,7 +173,7 @@ fun ChatListScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.GroupAdd,
-                                contentDescription = "Create group",
+                                contentDescription = stringResource(R.string.chat_new_group_cd),
                                 tint = LimeAccent
                             )
                         }
@@ -177,7 +184,7 @@ fun ChatListScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh chats",
+                            contentDescription = stringResource(R.string.chat_refresh_cd),
                             tint = TextSecondary
                         )
                     }
@@ -204,12 +211,12 @@ fun ChatListScreen(
                                 modifier = Modifier.size(38.dp)
                             )
                             Text(
-                                text = "Server Not Connected",
+                                text = stringResource(R.string.chat_server_disconnected_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TextPrimary
                             )
                             Text(
-                                text = "Real-time direct chat, group messaging, and LiveKit audio/video calls require API_BASE_URL and WS_BASE_URL pointing to your deployed Walking Together backend.",
+                                text = stringResource(R.string.chat_server_disconnected_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -234,12 +241,12 @@ fun ChatListScreen(
                                 modifier = Modifier.size(38.dp)
                             )
                             Text(
-                                text = "Account Required for Chat",
+                                text = stringResource(R.string.chat_signin_required_title),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TextPrimary
                             )
                             Text(
-                                text = "Guest mode keeps your solo workouts offline. Sign in with your email account to message friends, create running groups, and place voice or video calls.",
+                                text = stringResource(R.string.chat_signin_required_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -255,14 +262,19 @@ fun ChatListScreen(
                                     contentColor = OnLimeDark
                                 )
                             ) {
-                                Text("Sign In or Create Account", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.chat_signin_cta), fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
 
                 else -> {
-                    val tabs = listOf("ALL", "DIRECT", "GROUPS")
+                    val tabTags = listOf("all", "direct", "groups")
+                    val tabs = listOf(
+                        stringResource(R.string.chat_tab_all),
+                        stringResource(R.string.chat_tab_direct),
+                        stringResource(R.string.chat_tab_groups)
+                    )
                     TabRow(
                         selectedTabIndex = selectedTab,
                         containerColor = Color.Transparent,
@@ -279,7 +291,7 @@ fun ChatListScreen(
                             Tab(
                                 selected = selectedTab == idx,
                                 onClick = { selectedTab = idx },
-                                modifier = Modifier.testTag("chat_tab_${label.lowercase()}"),
+                                modifier = Modifier.testTag("chat_tab_${tabTags[idx]}"),
                                 text = {
                                     Text(
                                         text = label,
@@ -293,7 +305,9 @@ fun ChatListScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    uiState.conversationsError?.let { err ->
+                    val resolvedConvError = uiState.conversationsErrorResId?.let { stringResource(it) }
+                        ?: uiState.conversationsError
+                    resolvedConvError?.let { err ->
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = StatusInvalid.copy(alpha = 0.14f),
@@ -336,12 +350,12 @@ fun ChatListScreen(
                                     modifier = Modifier.size(36.dp)
                                 )
                                 Text(
-                                    text = "No conversations yet",
+                                    text = stringResource(R.string.chat_empty_title),
                                     style = MaterialTheme.typography.titleMedium,
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "Search runners by name or friend code to start a direct chat or build a group.",
+                                    text = stringResource(R.string.chat_empty_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -352,7 +366,7 @@ fun ChatListScreen(
                                         border = BorderStroke(1.dp, LimeAccent),
                                         modifier = Modifier.height(48.dp)
                                     ) {
-                                        Text("New Chat", color = LimeAccent)
+                                        Text(stringResource(R.string.chat_btn_new_chat), color = LimeAccent)
                                     }
                                     Button(
                                         onClick = { showNewGroupDialog = true },
@@ -363,7 +377,7 @@ fun ChatListScreen(
                                         ),
                                         modifier = Modifier.height(48.dp)
                                     ) {
-                                        Text("New Group", fontWeight = FontWeight.Bold)
+                                        Text(stringResource(R.string.chat_btn_new_group), fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -398,7 +412,7 @@ fun ChatListScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
-                    contentDescription = "Start new conversation"
+                    contentDescription = stringResource(R.string.chat_fab_new_cd)
                 )
             }
         }
@@ -444,6 +458,7 @@ private fun ConversationListItem(
     conversation: ConversationDto,
     onClick: () -> Unit
 ) {
+    val language = LocalAppLanguage.current
     val isGroup = conversation.type.equals("GROUP", ignoreCase = true)
     val initials = conversation.title
         .split(" ")
@@ -482,7 +497,7 @@ private fun ConversationListItem(
                 if (isGroup) {
                     Icon(
                         imageVector = Icons.Rounded.Groups,
-                        contentDescription = "Group chat",
+                        contentDescription = stringResource(R.string.chat_default_group),
                         tint = LimeAccent,
                         modifier = Modifier.size(24.dp)
                     )
@@ -504,7 +519,9 @@ private fun ConversationListItem(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = conversation.title.ifBlank { if (isGroup) "Running Group" else "Direct Chat" },
+                        text = conversation.title.ifBlank {
+                            stringResource(if (isGroup) R.string.chat_default_group else R.string.chat_default_direct)
+                        },
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = TextPrimary,
                         maxLines = 1,
@@ -513,16 +530,17 @@ private fun ConversationListItem(
                     )
                     if (isGroup) {
                         Text(
-                            text = "${conversation.memberCount}",
+                            text = LocaleManager.formatInteger(conversation.memberCount, language),
                             style = MaterialTheme.typography.labelSmall,
                             color = TextMuted
                         )
                     }
                 }
                 Text(
+                    // Do NOT translate user-authored message content
                     text = conversation.lastMessage?.let { msg ->
                         if (isGroup && msg.senderName.isNotBlank()) "${msg.senderName}: ${msg.body}" else msg.body
-                    } ?: "No messages yet — say hello!",
+                    } ?: stringResource(R.string.chat_no_messages_yet),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (conversation.unreadCount > 0) TextPrimary else TextSecondary,
                     maxLines = 1,
@@ -539,7 +557,7 @@ private fun ConversationListItem(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (conversation.unreadCount > 99) "99+" else "${conversation.unreadCount}",
+                        text = if (conversation.unreadCount > 99) "99+" else LocaleManager.formatInteger(conversation.unreadCount, language),
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = OnLimeDark
                     )
@@ -557,12 +575,13 @@ private fun NewDirectChatDialog(
     onSelectUser: (UserSearchDto) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val language = LocalAppLanguage.current
     var query by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = CharcoalPanel,
-        title = { Text("Start Direct Chat", color = TextPrimary) },
+        title = { Text(stringResource(R.string.chat_dialog_direct_title), color = TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -571,7 +590,7 @@ private fun NewDirectChatDialog(
                         query = it
                         onSearch(it)
                     },
-                    label = { Text("Name or friend code") },
+                    label = { Text(stringResource(R.string.chat_search_hint)) },
                     leadingIcon = {
                         Icon(Icons.Rounded.Search, contentDescription = null, tint = LimeAccent)
                     },
@@ -601,7 +620,7 @@ private fun NewDirectChatDialog(
                     }
                 } else if (query.trim().length >= 2 && searchResults.isEmpty()) {
                     Text(
-                        text = "No matching runners found.",
+                        text = stringResource(R.string.chat_no_users_found),
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted
                     )
@@ -623,12 +642,15 @@ private fun NewDirectChatDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(user.displayName, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        text = "Level ${user.level}" + (user.friendCode?.let { " • $it" } ?: ""),
+                                        text = stringResource(
+                                            R.string.profile_level_badge,
+                                            LocaleManager.formatInteger(user.level, language)
+                                        ) + (user.friendCode?.let { " • $it" } ?: ""),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondary
                                     )
                                 }
-                                Text("Chat", color = LimeAccent, style = MaterialTheme.typography.labelLarge)
+                                Text(stringResource(R.string.chat_action_chat), color = LimeAccent, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -637,7 +659,7 @@ private fun NewDirectChatDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Close", color = TextSecondary)
+                Text(stringResource(R.string.action_close), color = TextSecondary)
             }
         }
     )
@@ -659,13 +681,13 @@ private fun NewGroupDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = CharcoalPanel,
-        title = { Text("Create Running Group", color = TextPrimary) },
+        title = { Text(stringResource(R.string.chat_dialog_group_title), color = TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Group Name") },
+                    label = { Text(stringResource(R.string.chat_group_name_label)) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -680,7 +702,7 @@ private fun NewGroupDialog(
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Description (optional)") },
+                    label = { Text(stringResource(R.string.chat_group_desc_label)) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = LimeAccent,
@@ -695,7 +717,7 @@ private fun NewGroupDialog(
                         query = it
                         onSearch(it)
                     },
-                    label = { Text("Search members to add") },
+                    label = { Text(stringResource(R.string.chat_search_members_label)) },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = LimeAccent) },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -707,7 +729,7 @@ private fun NewGroupDialog(
                 )
                 if (selectedIds.isNotEmpty()) {
                     Text(
-                        text = "${selectedIds.size} member(s) selected",
+                        text = pluralStringResource(R.plurals.plural_selected_members, selectedIds.size, selectedIds.size),
                         style = MaterialTheme.typography.labelSmall,
                         color = LimeAccent
                     )
@@ -735,7 +757,7 @@ private fun NewGroupDialog(
                             ) {
                                 Text(user.displayName, color = TextPrimary)
                                 if (picked) {
-                                    Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = LimeAccent, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = stringResource(R.string.label_selected), tint = LimeAccent, modifier = Modifier.size(18.dp))
                                 } else {
                                     Spacer(modifier = Modifier.width(18.dp))
                                 }
@@ -751,12 +773,12 @@ private fun NewGroupDialog(
                 enabled = title.trim().length >= 2 && selectedIds.isNotEmpty(),
                 colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark)
             ) {
-                Text("Create Group", fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.chat_create_group_btn), fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = TextSecondary)
+                Text(stringResource(R.string.action_cancel), color = TextSecondary)
             }
         }
     )
