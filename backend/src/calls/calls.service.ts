@@ -246,6 +246,14 @@ export class CallsService {
     if (!participant) {
       throw new ForbiddenException('You are not invited to this call.');
     }
+    const terminalStatuses: CallStatus[] = [
+      CallStatus.ENDED,
+      CallStatus.REJECTED,
+      CallStatus.MISSED,
+    ];
+    if (terminalStatuses.includes(participant.call.status)) {
+      return { call_id: callId, rejected: participant.call.status === CallStatus.REJECTED };
+    }
 
     await this.prisma.callParticipant.update({
       where: { id: participant.id },
@@ -286,6 +294,14 @@ export class CallsService {
     });
     if (!participant) {
       throw new ForbiddenException('You are not a participant of this call.');
+    }
+    const terminalStatuses: CallStatus[] = [
+      CallStatus.ENDED,
+      CallStatus.REJECTED,
+      CallStatus.MISSED,
+    ];
+    if (terminalStatuses.includes(participant.call.status)) {
+      return { call_id: callId, ended: true, session_ended: true };
     }
 
     const now = new Date();

@@ -12,6 +12,7 @@ import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -86,13 +87,15 @@ class CallManager(private val appContext: Context) {
             isSpeakerOn = isVideoCall
         )
 
+        var createdRoom: Room? = null
         return try {
-            val createdRoom = LiveKit.create(appContext)
-            room = createdRoom
+            val r = LiveKit.create(appContext)
+            createdRoom = r
+            room = r
             configureAudioOutput(isVideoCall)
 
             eventJob = scope.launch {
-                createdRoom.events.collect { event ->
+                r.events.collect { event ->
                     when (event) {
                         is RoomEvent.Connected -> {
                             _state.update { it.copy(phase = ActiveCallPhase.CONNECTED, errorMessage = null) }
@@ -106,6 +109,7 @@ class CallManager(private val appContext: Context) {
                             refreshParticipants()
                         }
                         is RoomEvent.Disconnected -> {
+                            resetAudioOutput()
                             _state.update { it.copy(phase = ActiveCallPhase.ENDED) }
                         }
                         is RoomEvent.ParticipantConnected,
@@ -123,16 +127,20 @@ class CallManager(private val appContext: Context) {
                 }
             }
 
-            createdRoom.connect(livekitUrl, token)
-            createdRoom.localParticipant.setMicrophoneEnabled(true)
+            r.connect(livekitUrl, token)
+            runCatching { r.localParticipant.setMicrophoneEnabled(true) }
             if (isVideoCall) {
-                createdRoom.localParticipant.setCameraEnabled(true)
+                runCatching { r.localParticipant.setCameraEnabled(true) }
             }
             refreshParticipants()
             _state.update { it.copy(phase = ActiveCallPhase.CONNECTED) }
             Result.success(Unit)
+        } catch (ce: CancellationException) {
+            cleanupRoomInstance(createdRoom)
+            throw ce
         } catch (e: Exception) {
             Log.e(TAG, "LiveKit join failed: ${e.message}")
+            cleanupRoomInstance(createdRoom)
             _state.update {
                 it.copy(
                     phase = ActiveCallPhase.ERROR,
@@ -146,16 +154,39 @@ class CallManager(private val appContext: Context) {
     suspend fun toggleMicrophone() {
         val r = room ?: return
         val next = !_state.value.isMicEnabled
-        runCatching { r.localParticipant.setMicrophoneEnabled(next) }
-        _state.update { it.copy(isMicEnabled = next) }
-        refreshParticipants()
+        try {
+            r.localParticipant.setMicrophoneEnabled(next)
+            _state.update { it.copy(isMicEnabled = next) }
+            refreshParticipants()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "toggleMicrophone failed: ${e.message}")
+        }
     }
 
     suspend fun toggleCamera() {
         val r = room ?: return
         val next = !_state.value.isCameraEnabled
-        runCatching { r.localParticipant.setCameraEnabled(next) }
-        _state.update { it.copy(isCameraEnabled = next) }
+        try {
+            r.localParticipant.setCameraEnabled(next)
+            _state.update { it.copy(isCameraEnabled = next) }
+            refreshParticipants()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "toggleCamera failed: ${e.message}")
+        }
+    }
+
+    suspend fun enableGrantedMedia(micGranted: Boolean, cameraGranted: Boolean) {
+        val r = room ?: return
+        if (micGranted && _state.value.isMicEnabled) {
+            runCatching { r.localParticipant.setMicrophoneEnabled(true) }
+        }
+        if (cameraGranted && _state.value.isVideoCall && _state.value.isCameraEnabled) {
+            runCatching { r.localParticipant.setCameraEnabled(true) }
+        }
         refreshParticipants()
     }
 
@@ -168,7 +199,11 @@ class CallManager(private val appContext: Context) {
         } else {
             CameraPosition.FRONT
         }
-        localTrack.switchCamera(position = nextPos)
+        runCatching {
+            localTrack.switchCamera(position = nextPos)
+        }.onFailure { err ->
+            Log.w(TAG, "switchCamera failed: ${err.message}")
+        }
     }
 
     fun toggleSpeaker() {
@@ -178,20 +213,38 @@ class CallManager(private val appContext: Context) {
     }
 
     fun leaveRoom() {
+        cleanupRoomInstance(room)
+        _state.value = LiveCallUiState(phase = ActiveCallPhase.IDLE)
+    }
+
+    private fun cleanupRoomInstance(target: Room?) {
         eventJob?.cancel()
         eventJob = null
-        room?.disconnect()
-        room?.release()
-        room = null
-        _state.value = LiveCallUiState(phase = ActiveCallPhase.IDLE)
+        target?.let { r ->
+            runCatching { r.disconnect() }
+            runCatching { r.release() }
+        }
+        if (room === target) {
+            room = null
+        }
+        resetAudioOutput()
     }
 
     private fun configureAudioOutput(speakerOn: Boolean) {
         runCatching {
-            val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             @Suppress("DEPRECATION")
             audioManager.isSpeakerphoneOn = speakerOn
+        }
+    }
+
+    private fun resetAudioOutput() {
+        runCatching {
+            val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = false
+            audioManager.mode = AudioManager.MODE_NORMAL
         }
     }
 

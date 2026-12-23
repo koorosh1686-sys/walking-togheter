@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -66,6 +67,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
@@ -74,6 +76,7 @@ import com.example.domain.model.RaceMode
 import com.example.domain.model.RaceParticipationType
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocaleManager
+import com.example.i18n.findActivity
 import com.example.i18n.fullLabelRes
 import com.example.ui.components.FitnessPanelCard
 import com.example.ui.theme.CharcoalElevated
@@ -106,19 +109,27 @@ fun CreateRaceScreen(
     var opponentName by rememberSaveable { mutableStateOf("") }
     var friendlyMode by rememberSaveable { mutableStateOf(false) }
     var inviteCode by rememberSaveable { mutableStateOf("") }
+    var inviteConfigKey by rememberSaveable { mutableStateOf("") }
     var inviteError by rememberSaveable { mutableStateOf<String?>(null) }
     var permissionDeniedWarning by rememberSaveable { mutableStateOf(false) }
 
     val sprintDurations = remember { listOf(5, 10, 15, 30, 45, 60) }
 
-    LaunchedEffect(participationType, selectedMode, selectedSprintMinutes) {
+    val currentDuration = when (selectedMode) {
+        RaceMode.SPRINT -> selectedSprintMinutes
+        RaceMode.ENDURANCE -> 24 * 60
+        RaceMode.SOLO -> 0
+    }
+    val currentInviteKey = "${selectedMode.name}:$currentDuration"
+
+    LaunchedEffect(participationType, currentInviteKey) {
+        if (inviteConfigKey != currentInviteKey) {
+            inviteCode = ""
+            inviteError = null
+            inviteConfigKey = currentInviteKey
+        }
         if (participationType == RaceParticipationType.CHALLENGE_FRIEND && inviteCode.isEmpty()) {
-            val dur = when (selectedMode) {
-                RaceMode.SPRINT -> selectedSprintMinutes
-                RaceMode.ENDURANCE -> 24 * 60
-                RaceMode.SOLO -> 0
-            }
-            onGenerateInviteCode(selectedMode, dur)
+            onGenerateInviteCode(selectedMode, currentDuration)
                 .onSuccess { code ->
                     inviteCode = code
                     inviteError = null
@@ -497,7 +508,10 @@ fun CreateRaceScreen(
                                             }.also { if (it.isNotEmpty()) { inviteCode = it; inviteError = null } }
                                         }
                                         if (code.isNotEmpty()) {
-                                            shareRaceInvite(context, opponentName, selectedMode, code)
+                                            val shared = shareRaceInvite(context, opponentName, selectedMode, code)
+                                            if (!shared) {
+                                                inviteError = context.getString(R.string.create_race_invite_server_err)
+                                            }
                                         }
                                     }
                                 },
@@ -634,7 +648,8 @@ private fun ModeSegmentButton(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
                 color = if (selected) TextPrimary else TextSecondary,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -729,13 +744,15 @@ private fun RaceTypeCard(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     color = TextPrimary,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Box(
@@ -768,7 +785,7 @@ private fun shareRaceInvite(
     friendName: String,
     mode: RaceMode,
     inviteCode: String
-) {
+): Boolean {
     val localized = LocaleManager.createLocalizedContext(context)
     val targetName = friendName.trim().ifEmpty { localized.getString(R.string.label_friend) }
     val modeLabel = localized.getString(mode.fullLabelRes())
@@ -778,5 +795,17 @@ private fun shareRaceInvite(
         putExtra(Intent.EXTRA_SUBJECT, localized.getString(R.string.create_race_share_subject))
         putExtra(Intent.EXTRA_TEXT, shareText)
     }
-    context.startActivity(Intent.createChooser(intent, localized.getString(R.string.create_race_share_chooser)))
+    val chooser = Intent.createChooser(intent, localized.getString(R.string.create_race_share_chooser)).apply {
+        if (context.findActivity() == null) {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+    return try {
+        context.startActivity(chooser)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
 }

@@ -205,7 +205,7 @@ class FirebaseUserRepository(
     override suspend fun restoreSession() {
         preferencesDataStore.purgeLegacyPasswordHash()
         val user = firebaseAuth?.currentUser ?: return
-        runCatching {
+        try {
             val existingLocal = preferencesDataStore.userProfileFlow.first()
             val remoteProfile = firestoreProfileRepo.fetchProfile(user.uid).getOrNull()
             val backendMe = runCatching { networkClient.api?.getMe()?.data }.getOrNull()
@@ -235,6 +235,10 @@ class FirebaseUserRepository(
                 preferredLocale = resolvedLocale
             )
             syncCurrentFcmToken()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w("FirebaseUserRepo", "restoreSession failed: ${e.message}")
         }
     }
 
@@ -380,7 +384,9 @@ class FirebaseUserRepository(
                 weightKg = weightKg,
                 dailyGoalKm = dailyGoalKm,
                 bio = bio
-            )
+            ).onFailure {
+                Log.w("FirebaseUserRepo", "Firestore profile sync failed after local save: ${it.message}")
+            }
             runCatching {
                 networkClient.api?.updateMe(
                     UpdateProfileRequest(
@@ -390,11 +396,14 @@ class FirebaseUserRepository(
                         dailyGoalKm = dailyGoalKm
                     )
                 )
+            }.onFailure {
+                Log.w("FirebaseUserRepo", "Backend profile sync deferred after local save: ${it.message}")
             }
             Result.success(Unit)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
+            Log.w("FirebaseUserRepo", "updateProfile failed: ${e.message}")
             Result.failure(e)
         }
     }
@@ -474,8 +483,20 @@ class FirebaseUserRepository(
         val user = firebaseAuth?.currentUser
             ?: return Result.failure(IllegalStateException("Not signed in."))
         return try {
+            // Check recent sign-in BEFORE wiping remote backend/Firestore data so
+            // ERROR_REQUIRES_RECENT_LOGIN does not leave an orphaned Auth account with wiped data.
+            val tokenResult = user.getIdToken(false).await()
+            val authAgeSeconds = (System.currentTimeMillis() / 1000L) - tokenResult.authTimestamp
+            if (authAgeSeconds > 300L) {
+                return Result.failure(
+                    IllegalStateException("Please sign out and sign back in before deleting your account.")
+                )
+            }
+
             runCatching { networkClient.api?.deleteMe() }
+                .onFailure { Log.w("FirebaseUserRepo", "Backend deleteMe failed: ${it.message}") }
             firestoreProfileRepo.deleteProfile(user.uid)
+                .onFailure { Log.w("FirebaseUserRepo", "Firestore deleteProfile failed: ${it.message}") }
             user.delete().await()
             preferencesDataStore.clearSessionToGuest()
             Result.success(Unit)

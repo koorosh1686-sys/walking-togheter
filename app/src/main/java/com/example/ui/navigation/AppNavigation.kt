@@ -2,6 +2,7 @@ package com.example.ui.navigation
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -123,7 +124,7 @@ object AppRoutes {
 
     fun createRaceRoute(mode: RaceMode = RaceMode.SPRINT): String = "$CREATE_RACE?mode=${mode.name}"
     fun signUpRoute(signIn: Boolean = false): String = "$SIGN_UP?signIn=$signIn"
-    fun conversationRoute(conversationId: String): String = "$CONVERSATION/$conversationId"
+    fun conversationRoute(conversationId: String): String = "$CONVERSATION/${Uri.encode(conversationId)}"
 }
 
 private data class TopLevelNavItem(
@@ -182,15 +183,22 @@ fun WalkingTogetherRoot(
         }
     }
 
-    LaunchedEffect(deepLinkPayload) {
+    LaunchedEffect(deepLinkPayload, loadedUserProfile != null) {
         val payload = deepLinkPayload ?: return@LaunchedEffect
+        if (loadedUserProfile == null) return@LaunchedEffect
         when {
             !payload.conversationId.isNullOrBlank() -> {
                 socialViewModel.openConversation(payload.conversationId)
-                navController.navigate(AppRoutes.conversationRoute(payload.conversationId))
+                navController.navigate(AppRoutes.conversationRoute(payload.conversationId)) {
+                    launchSingleTop = true
+                }
             }
-            payload.screen == "chat" -> navController.navigate(AppRoutes.CHAT)
-            payload.screen == "leaderboard" -> navController.navigate(AppRoutes.LEADERBOARD)
+            payload.screen == "chat" -> navController.navigate(AppRoutes.CHAT) {
+                launchSingleTop = true
+            }
+            payload.screen == "leaderboard" -> navController.navigate(AppRoutes.LEADERBOARD) {
+                launchSingleTop = true
+            }
         }
         onConsumeDeepLink()
     }
@@ -233,10 +241,12 @@ fun WalkingTogetherRoot(
                 return@Box
             }
 
-            val startDestination = if (loadedUserProfile?.hasCompletedOnboarding == true) {
-                AppRoutes.HOME
-            } else {
-                AppRoutes.INTRO
+            val initialStartDestination = rememberSaveable {
+                if (loadedUserProfile?.hasCompletedOnboarding == true) {
+                    AppRoutes.HOME
+                } else {
+                    AppRoutes.INTRO
+                }
             }
             val showChromeNavigation = currentRoute != null &&
                 currentRoute != AppRoutes.ACTIVE_TRACKING &&
@@ -251,10 +261,25 @@ fun WalkingTogetherRoot(
                 } else {
                     targetRoute
                 }
-                navController.navigate(actualRoute) {
-                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
+                if (currentRoute == actualRoute ||
+                    (targetRoute == AppRoutes.CREATE_RACE_WITH_ARG && currentRoute?.startsWith(AppRoutes.CREATE_RACE) == true)
+                ) {
+                    return
+                }
+                runCatching {
+                    navController.navigate(actualRoute) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            }
+
+            fun navigateToCallScreen() {
+                if (navController.currentDestination?.route != AppRoutes.CALL) {
+                    navController.navigate(AppRoutes.CALL) {
+                        launchSingleTop = true
+                    }
                 }
             }
 
@@ -327,12 +352,22 @@ fun WalkingTogetherRoot(
                                     onClick = { navigateTopLevel(item.route) },
                                     modifier = Modifier.testTag(item.testTag),
                                     icon = {
-                                        Icon(
-                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                            contentDescription = item.label
-                                        )
+                                        BadgedBox(
+                                            badge = {
+                                                if (item.badgeCount > 0) {
+                                                    Badge(containerColor = LimeAccent, contentColor = OnLimeDark) {
+                                                        Text(if (item.badgeCount > 99) "99+" else "${item.badgeCount}")
+                                                    }
+                                                }
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                contentDescription = item.label
+                                            )
+                                        }
                                     },
-                                    label = { Text(item.label, style = MaterialTheme.typography.labelSmall) },
+                                    label = { Text(item.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
                                     colors = NavigationRailItemDefaults.colors(
                                         selectedIconColor = LimeAccent,
                                         selectedTextColor = LimeAccent,
@@ -347,7 +382,7 @@ fun WalkingTogetherRoot(
 
                     NavHost(
                         navController = navController,
-                        startDestination = startDestination,
+                        startDestination = initialStartDestination,
                         modifier = Modifier.weight(1f)
                     ) {
                         composable(AppRoutes.INTRO) {
@@ -490,7 +525,8 @@ fun WalkingTogetherRoot(
                             route = AppRoutes.CONVERSATION_WITH_ARG,
                             arguments = listOf(navArgument("conversationId") { type = NavType.StringType })
                         ) { backStackEntry ->
-                            val convId = backStackEntry.arguments?.getString("conversationId").orEmpty()
+                            val rawConvId = backStackEntry.arguments?.getString("conversationId").orEmpty()
+                            val convId = runCatching { Uri.decode(rawConvId) }.getOrDefault(rawConvId)
                             LaunchedEffect(convId) {
                                 if (convId.isNotBlank() && socialState.activeConversationId != convId) {
                                     socialViewModel.openConversation(convId)
@@ -503,7 +539,7 @@ fun WalkingTogetherRoot(
                                     socialViewModel.closeActiveConversation()
                                     navController.popBackStack()
                                 },
-                                onSendMessage = { socialViewModel.sendMessage(it) },
+                                onSendMessage = { body, onSuccess -> socialViewModel.sendMessage(body, onSuccess) },
                                 onTypingChanged = { socialViewModel.notifyTyping(it) },
                                 onLoadOlder = { socialViewModel.loadOlderMessages() },
                                 onStartAudioCall = { conv ->
@@ -513,7 +549,7 @@ fun WalkingTogetherRoot(
                                         isVideoCall = false,
                                         isGroup = conv.type.equals("GROUP", ignoreCase = true)
                                     ) {
-                                        navController.navigate(AppRoutes.CALL)
+                                        navigateToCallScreen()
                                     }
                                 },
                                 onStartVideoCall = { conv ->
@@ -523,7 +559,7 @@ fun WalkingTogetherRoot(
                                         isVideoCall = true,
                                         isGroup = conv.type.equals("GROUP", ignoreCase = true)
                                     ) {
-                                        navController.navigate(AppRoutes.CALL)
+                                        navigateToCallScreen()
                                     }
                                 },
                                 onSearchUsers = { socialViewModel.searchUsers(it) },
@@ -681,7 +717,7 @@ fun WalkingTogetherRoot(
                             Surface(
                                 onClick = {
                                     socialViewModel.acceptIncomingCall(incoming) {
-                                        navController.navigate(AppRoutes.CALL)
+                                        navigateToCallScreen()
                                     }
                                 },
                                 shape = RoundedCornerShape(50),

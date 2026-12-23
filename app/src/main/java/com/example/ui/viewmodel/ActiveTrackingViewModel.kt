@@ -24,30 +24,34 @@ class ActiveTrackingViewModel(
         config: RaceConfiguration,
         userWeightKg: Float
     ) {
-        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        val hasStepSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null ||
-            sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null
+        val appContext = context.applicationContext
+        val sensorManager = appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val hasStepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null ||
+            sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null
 
         sessionManager.beginSession(
             config = config,
             weightKg = userWeightKg,
             hasStepSensor = hasStepSensor
         )
-        TrackingForegroundService.startService(context, TrackingForegroundService.ACTION_START)
+        TrackingForegroundService.startService(appContext, TrackingForegroundService.ACTION_START)
     }
 
     fun pauseRace(context: Context) {
-        TrackingForegroundService.startService(context, TrackingForegroundService.ACTION_PAUSE)
+        sessionManager.setPaused(true)
+        TrackingForegroundService.startService(context.applicationContext, TrackingForegroundService.ACTION_PAUSE)
     }
 
     fun resumeRace(context: Context) {
-        TrackingForegroundService.startService(context, TrackingForegroundService.ACTION_RESUME)
+        sessionManager.setPaused(false)
+        TrackingForegroundService.startService(context.applicationContext, TrackingForegroundService.ACTION_RESUME)
     }
 
     fun finishRace(context: Context, onSaved: (Long?) -> Unit) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
             val savedId = sessionManager.finishAndSaveRace()
-            TrackingForegroundService.startService(context, TrackingForegroundService.ACTION_STOP)
+            TrackingForegroundService.startService(appContext, TrackingForegroundService.ACTION_STOP)
             onSaved(savedId)
         }
     }

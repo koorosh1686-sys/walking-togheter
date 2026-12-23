@@ -924,6 +924,9 @@ export class RacesService {
     const countable =
       decision === AntiCheatDecision.VALID ||
       decision === AntiCheatDecision.VALID_BUT_FLAGGED;
+    const isCompetitiveSync =
+      dto.type === RaceType.sprint || dto.type === RaceType.endurance;
+    const didWinCountable = countable && isCompetitiveSync && Boolean(dto.did_win);
     const endTime = new Date(normalizeTimestampMs(dto.completed_at_ms));
     const startTime = new Date(endTime.getTime() - dto.elapsed_seconds * 1000);
 
@@ -947,7 +950,7 @@ export class RacesService {
           creatorClientSuspicionScore: dto.client_suspicion_score ?? null,
           creatorAntiCheatDecision: decision,
           creatorSuspicionEvents: events as Prisma.InputJsonValue,
-          winnerId: countable && dto.did_win ? userId : null,
+          winnerId: didWinCountable ? userId : null,
           statsApplied: countable,
         },
         include: { creator: true, opponent: true },
@@ -962,7 +965,7 @@ export class RacesService {
             data: {
               totalDistanceMeters: newTotalDist,
               totalCalories: current.totalCalories + dto.calories,
-              totalWins: current.totalWins + (dto.did_win ? 1 : 0),
+              totalWins: current.totalWins + (didWinCountable ? 1 : 0),
               racesCompleted: current.racesCompleted + 1,
               level: calculateLevel(newTotalDist),
             },
@@ -972,7 +975,7 @@ export class RacesService {
       return created;
     });
 
-    await this.redis.deleteByPrefix('leaderboard:');
+    await this.redis.deleteByPrefix('leaderboards:');
     await this.invalidateLiveRaceCache();
     return this.formatRace(race);
   }

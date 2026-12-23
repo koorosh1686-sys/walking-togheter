@@ -84,7 +84,7 @@ fun ConversationScreen(
     uiState: SocialUiState,
     currentUserBackendId: String,
     onBack: () -> Unit,
-    onSendMessage: (String) -> Unit,
+    onSendMessage: (body: String, onSuccess: () -> Unit) -> Unit,
     onTypingChanged: (Boolean) -> Unit,
     onLoadOlder: () -> Unit,
     onStartAudioCall: (ConversationDto) -> Unit,
@@ -300,8 +300,11 @@ fun ConversationScreen(
                         onClick = {
                             if (messageText.isNotBlank() && !uiState.isSendingMessage) {
                                 val toSend = messageText
-                                messageText = ""
-                                onSendMessage(toSend)
+                                onSendMessage(toSend) {
+                                    if (messageText == toSend) {
+                                        messageText = ""
+                                    }
+                                }
                             }
                         },
                         shape = CircleShape,
@@ -545,8 +548,14 @@ private fun GroupInfoDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onRemoveMember(currentUserBackendId) }) {
-                Text(stringResource(R.string.conv_leave_group), color = StatusInvalid)
+            TextButton(
+                onClick = { onRemoveMember(currentUserBackendId) },
+                enabled = currentUserBackendId.isNotBlank()
+            ) {
+                Text(
+                    stringResource(R.string.conv_leave_group),
+                    color = if (currentUserBackendId.isNotBlank()) StatusInvalid else TextMuted
+                )
             }
         },
         dismissButton = {

@@ -6,11 +6,13 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import java.net.URI
 import java.util.concurrent.TimeUnit
 
 object BackendConfig {
@@ -27,12 +29,44 @@ object BackendConfig {
         }.getOrDefault("")
 
     val isConfigured: Boolean
-        get() = apiBaseUrl.startsWith("https://") || apiBaseUrl.startsWith("http://")
+        get() = isAllowedBackendUrl(apiBaseUrl, allowCleartextLocal = BuildConfig.DEBUG)
+
+    fun isAllowedBackendUrl(rawUrl: String, allowCleartextLocal: Boolean = BuildConfig.DEBUG): Boolean {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return false
+        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        val host = uri.host?.lowercase().orEmpty()
+        if (host.isEmpty()) return false
+        return when (scheme) {
+            "https", "wss" -> true
+            "http", "ws" -> allowCleartextLocal && host in LOOPBACK_HOSTS
+            else -> false
+        }
+    }
+
+    fun extractSocketOrigin(rawWsUrl: String, rawApiUrl: String, allowCleartextLocal: Boolean = BuildConfig.DEBUG): String? {
+        val candidate = rawWsUrl.trim().ifBlank { rawApiUrl.trim() }
+        if (!isAllowedBackendUrl(candidate, allowCleartextLocal)) return null
+        val uri = runCatching { URI(candidate) }.getOrNull() ?: return null
+        val scheme = when (uri.scheme?.lowercase()) {
+            "wss" -> "https"
+            "ws" -> "http"
+            "https" -> "https"
+            "http" -> "http"
+            else -> return null
+        }
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: return null
+        val portPart = if (uri.port != -1) ":${uri.port}" else ""
+        return "$scheme://$host$portPart"
+    }
 
     fun normalizedApiBaseUrl(): String {
         val raw = apiBaseUrl.trim()
         return if (raw.endsWith("/")) raw else "$raw/"
     }
+
+    private val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "10.0.2.2")
 }
 
 class FirebaseAuthTokenInterceptor(
@@ -42,7 +76,11 @@ class FirebaseAuthTokenInterceptor(
         val currentUser = runCatching { firebaseAuthProvider()?.currentUser }.getOrNull()
         val token = if (currentUser != null) {
             runCatching {
-                runBlocking { currentUser.getIdToken(false).await().token }
+                runBlocking {
+                    withTimeoutOrNull(TOKEN_FETCH_TIMEOUT_MS) {
+                        currentUser.getIdToken(false).await().token
+                    }
+                }
             }.getOrNull()
         } else {
             null
@@ -54,6 +92,10 @@ class FirebaseAuthTokenInterceptor(
             builder.addHeader("Authorization", "Bearer $token")
         }
         return chain.proceed(builder.build())
+    }
+
+    companion object {
+        private const val TOKEN_FETCH_TIMEOUT_MS = 8_000L
     }
 }
 

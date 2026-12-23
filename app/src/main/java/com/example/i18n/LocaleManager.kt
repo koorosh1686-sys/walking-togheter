@@ -1,8 +1,13 @@
 package com.example.i18n
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.AssetManager
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.LocaleList
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -19,6 +24,25 @@ import java.util.Locale
 val LocalAppLanguage = staticCompositionLocalOf { AppLanguage.ENGLISH }
 
 /**
+ * ContextWrapper that preserves the underlying Activity/ContextWrapper chain
+ * (so ActivityResultRegistryOwner, startActivity, findActivity, etc. keep working)
+ * while serving localized Resources and Assets for the selected app language.
+ */
+private class LocalizedResourcesContextWrapper(
+    base: Context,
+    private val localizedResourcesContext: Context
+) : ContextWrapper(base) {
+    override fun getResources(): Resources = localizedResourcesContext.resources
+    override fun getAssets(): AssetManager = localizedResourcesContext.assets
+}
+
+tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
  * Wraps the Compose hierarchy with a localized Context, Configuration, LayoutDirection,
  * and LocalAppLanguage so changing languages updates all strings and RTL/LTR direction
  * immediately without recreating the Activity, logging out, or interrupting tracking.
@@ -30,20 +54,29 @@ fun ProvideAppLanguage(
 ) {
     val baseContext = LocalContext.current
     val baseConfiguration = LocalConfiguration.current
+    val activityResultRegistryOwner = LocalActivityResultRegistryOwner.current
 
     val localizedConfiguration = remember(baseConfiguration, language) {
         LocaleManager.buildLocalizedConfiguration(baseConfiguration, language)
     }
     val localizedContext = remember(baseContext, language, localizedConfiguration) {
-        LocaleManager.createLocalizedContext(baseContext, language, baseConfiguration)
+        val configContext = LocaleManager.createLocalizedContext(baseContext, language, baseConfiguration)
+        LocalizedResourcesContextWrapper(baseContext, configContext)
     }
     val layoutDirection = if (language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
+    val providers = buildList {
+        add(LocalAppLanguage provides language)
+        add(LocalConfiguration provides localizedConfiguration)
+        add(LocalContext provides localizedContext)
+        add(LocalLayoutDirection provides layoutDirection)
+        if (activityResultRegistryOwner != null) {
+            add(LocalActivityResultRegistryOwner provides activityResultRegistryOwner)
+        }
+    }
+
     CompositionLocalProvider(
-        LocalAppLanguage provides language,
-        LocalConfiguration provides localizedConfiguration,
-        LocalContext provides localizedContext,
-        LocalLayoutDirection provides layoutDirection,
+        values = providers.toTypedArray(),
         content = content
     )
 }

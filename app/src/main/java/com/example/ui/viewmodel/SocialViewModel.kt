@@ -22,6 +22,7 @@ import com.example.data.remote.StartCallRequest
 import com.example.data.remote.UpdateGroupRequest
 import com.example.data.remote.UserSearchDto
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,7 +79,22 @@ class SocialViewModel(
     val liveCallState: StateFlow<LiveCallUiState> = callManager.state
 
     private var typingClearJob: Job? = null
+    private var loadConversationsJob: Job? = null
+    private var loadMessagesJob: Job? = null
+    private var searchUsersJob: Job? = null
+    private var isCreatingConversation: Boolean = false
+    private var isStartingCall: Boolean = false
     private var lastTypingSentAtMs: Long = 0L
+
+    private suspend inline fun <T> runSuspendCatching(crossinline block: suspend () -> T): Result<T> {
+        return try {
+            Result.success(block())
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     private val authListener = FirebaseAuth.AuthStateListener { auth ->
         val signedIn = auth.currentUser != null
@@ -146,6 +162,25 @@ class SocialViewModel(
         if (signedIn && BackendConfig.isConfigured) {
             connectRealtime()
             loadConversations()
+        } else {
+            loadConversationsJob?.cancel()
+            loadMessagesJob?.cancel()
+            searchUsersJob?.cancel()
+            socketClient.disconnect()
+            _uiState.update {
+                it.copy(
+                    conversations = emptyList(),
+                    messages = emptyList(),
+                    activeConversationId = null,
+                    activeConversation = null,
+                    incomingCall = null,
+                    searchResults = emptyList(),
+                    isSocketConnected = false,
+                    isLoadingConversations = false,
+                    isLoadingMessages = false,
+                    isSearchingUsers = false
+                )
+            }
         }
     }
 
@@ -175,7 +210,8 @@ class SocialViewModel(
             return
         }
 
-        viewModelScope.launch {
+        loadConversationsJob?.cancel()
+        loadConversationsJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isLoadingConversations = true,
@@ -183,7 +219,7 @@ class SocialViewModel(
                     conversationsErrorResId = null
                 )
             }
-            runCatching { api.listConversations() }
+            runSuspendCatching { api.listConversations() }
                 .onSuccess { envelope ->
                     val items = envelope.data.orEmpty()
                     val activeId = _uiState.value.activeConversationId
@@ -212,13 +248,14 @@ class SocialViewModel(
     fun searchUsers(query: String) {
         val api = networkClient.api ?: return
         val trimmed = query.trim()
+        searchUsersJob?.cancel()
         if (trimmed.length < 2) {
             _uiState.update { it.copy(searchResults = emptyList(), isSearchingUsers = false) }
             return
         }
-        viewModelScope.launch {
+        searchUsersJob = viewModelScope.launch {
             _uiState.update { it.copy(isSearchingUsers = true) }
-            runCatching { api.searchUsers(trimmed) }
+            runSuspendCatching { api.searchUsers(trimmed) }
                 .onSuccess { env ->
                     _uiState.update {
                         it.copy(searchResults = env.data.orEmpty(), isSearchingUsers = false)
@@ -231,57 +268,70 @@ class SocialViewModel(
     }
 
     fun clearSearchResults() {
+        searchUsersJob?.cancel()
         _uiState.update { it.copy(searchResults = emptyList(), isSearchingUsers = false) }
     }
 
     fun createDirectChat(targetUserId: String, onOpened: (String) -> Unit) {
         val api = networkClient.api ?: return
+        if (isCreatingConversation) return
+        isCreatingConversation = true
         viewModelScope.launch {
-            runCatching { api.createDirectChat(CreateDirectChatRequest(targetUserId)) }
-                .onSuccess { env ->
+            try {
+                runSuspendCatching { api.createDirectChat(CreateDirectChatRequest(targetUserId)) }
+                    .onSuccess { env ->
+                        val conv = env.data
+                        if (conv != null) {
+                            loadConversations()
+                            openConversation(conv.id)
+                            onOpened(conv.id)
+                        }
+                    }
+                    .onFailure { err ->
+                        _uiState.update {
+                            it.copy(
+                                chatError = err.localizedMessage,
+                                chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_start_direct else null
+                            )
+                        }
+                    }
+            } finally {
+                isCreatingConversation = false
+            }
+        }
+    }
+
+    fun createGroup(title: String, description: String?, memberIds: List<String>, onOpened: (String) -> Unit) {
+        val api = networkClient.api ?: return
+        if (isCreatingConversation) return
+        isCreatingConversation = true
+        viewModelScope.launch {
+            try {
+                runSuspendCatching {
+                    api.createGroup(
+                        CreateGroupRequest(
+                            title = title.trim(),
+                            description = description?.trim()?.ifBlank { null },
+                            memberIds = memberIds
+                        )
+                    )
+                }.onSuccess { env ->
                     val conv = env.data
                     if (conv != null) {
                         loadConversations()
                         openConversation(conv.id)
                         onOpened(conv.id)
                     }
-                }
-                .onFailure { err ->
+                }.onFailure { err ->
                     _uiState.update {
                         it.copy(
                             chatError = err.localizedMessage,
-                            chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_start_direct else null
+                            chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_create_group else null
                         )
                     }
                 }
-        }
-    }
-
-    fun createGroup(title: String, description: String?, memberIds: List<String>, onOpened: (String) -> Unit) {
-        val api = networkClient.api ?: return
-        viewModelScope.launch {
-            runCatching {
-                api.createGroup(
-                    CreateGroupRequest(
-                        title = title.trim(),
-                        description = description?.trim()?.ifBlank { null },
-                        memberIds = memberIds
-                    )
-                )
-            }.onSuccess { env ->
-                val conv = env.data
-                if (conv != null) {
-                    loadConversations()
-                    openConversation(conv.id)
-                    onOpened(conv.id)
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        chatError = err.localizedMessage,
-                        chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_create_group else null
-                    )
-                }
+            } finally {
+                isCreatingConversation = false
             }
         }
     }
@@ -394,10 +444,12 @@ class SocialViewModel(
     private fun loadMessages(conversationId: String, reset: Boolean) {
         val api = networkClient.api ?: return
         val before = if (reset) null else _uiState.value.messages.firstOrNull()?.id
-        viewModelScope.launch {
+        loadMessagesJob?.cancel()
+        loadMessagesJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingMessages = true, chatError = null, chatErrorResId = null) }
-            runCatching { api.getMessages(conversationId, limit = 40, before = before) }
+            runSuspendCatching { api.getMessages(conversationId, limit = 40, before = before) }
                 .onSuccess { env ->
+                    if (_uiState.value.activeConversationId != conversationId) return@onSuccess
                     val page = env.data
                     val fetched = page?.items.orEmpty()
                     _uiState.update { state ->
@@ -414,6 +466,7 @@ class SocialViewModel(
                     }
                 }
                 .onFailure { err ->
+                    if (_uiState.value.activeConversationId != conversationId) return@onFailure
                     _uiState.update {
                         it.copy(
                             isLoadingMessages = false,
@@ -425,16 +478,16 @@ class SocialViewModel(
         }
     }
 
-    fun sendMessage(body: String) {
+    fun sendMessage(body: String, onSuccess: () -> Unit = {}) {
         val convId = _uiState.value.activeConversationId ?: return
         val trimmed = body.trim()
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty() || _uiState.value.isSendingMessage) return
         val api = networkClient.api ?: return
 
         viewModelScope.launch {
             _uiState.update { it.copy(isSendingMessage = true, chatError = null, chatErrorResId = null) }
             val clientMsgId = UUID.randomUUID().toString()
-            runCatching {
+            runSuspendCatching {
                 api.sendMessage(
                     convId,
                     SendMessageRequest(body = trimmed, type = "TEXT", clientMsgId = clientMsgId)
@@ -449,6 +502,7 @@ class SocialViewModel(
                     }
                     state.copy(isSendingMessage = false, messages = updatedList)
                 }
+                onSuccess()
                 socketClient.sendTyping(convId, false)
                 loadConversations()
             }.onFailure { err ->
@@ -500,41 +554,47 @@ class SocialViewModel(
             _uiState.update { it.copy(chatError = null, chatErrorResId = R.string.call_err_backend_missing) }
             return
         }
+        if (isStartingCall) return
+        isStartingCall = true
         viewModelScope.launch {
-            runCatching {
-                api.startCall(
-                    StartCallRequest(
-                        conversationId = conversationId,
-                        type = if (isVideoCall) "VIDEO" else "AUDIO"
+            try {
+                runSuspendCatching {
+                    api.startCall(
+                        StartCallRequest(
+                            conversationId = conversationId,
+                            type = if (isVideoCall) "VIDEO" else "AUDIO"
+                        )
                     )
-                )
-            }.onSuccess { env ->
-                val payload = env.data
-                if (payload != null) {
-                    onReadyToOpenCallScreen()
-                    callManager.joinRoom(
-                        callId = payload.call.id,
-                        title = title,
-                        livekitUrl = payload.livekitUrl,
-                        token = payload.token,
-                        isVideoCall = isVideoCall,
-                        isGroup = isGroup
-                    )
-                } else {
+                }.onSuccess { env ->
+                    val payload = env.data
+                    if (payload != null) {
+                        onReadyToOpenCallScreen()
+                        callManager.joinRoom(
+                            callId = payload.call.id,
+                            title = title,
+                            livekitUrl = payload.livekitUrl,
+                            token = payload.token,
+                            isVideoCall = isVideoCall,
+                            isGroup = isGroup
+                        )
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                chatError = env.message,
+                                chatErrorResId = if (env.message.isNullOrBlank()) R.string.call_err_no_token else null
+                            )
+                        }
+                    }
+                }.onFailure { err ->
                     _uiState.update {
                         it.copy(
-                            chatError = env.message,
-                            chatErrorResId = if (env.message.isNullOrBlank()) R.string.call_err_no_token else null
+                            chatError = err.localizedMessage,
+                            chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.call_err_start else null
                         )
                     }
                 }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        chatError = err.localizedMessage,
-                        chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.call_err_start else null
-                    )
-                }
+            } finally {
+                isStartingCall = false
             }
         }
     }
@@ -619,6 +679,9 @@ class SocialViewModel(
     }
 
     fun closeActiveConversation() {
+        loadMessagesJob?.cancel()
+        typingClearJob?.cancel()
+        socketClient.leaveConversation()
         _uiState.update {
             it.copy(
                 activeConversationId = null,
@@ -702,6 +765,9 @@ class SocialViewModel(
     override fun onCleared() {
         firebaseAuth?.removeAuthStateListener(authListener)
         typingClearJob?.cancel()
+        loadConversationsJob?.cancel()
+        loadMessagesJob?.cancel()
+        searchUsersJob?.cancel()
         socketClient.disconnect()
         callManager.leaveRoom()
         super.onCleared()

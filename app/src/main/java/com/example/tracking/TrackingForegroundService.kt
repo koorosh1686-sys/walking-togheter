@@ -18,6 +18,7 @@ import android.location.Location
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
@@ -49,7 +50,7 @@ class TrackingForegroundService : Service(), SensorEventListener {
     private var timerJob: Job? = null
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
-    private lateinit var sensorManager: SensorManager
+    private var sensorManager: SensorManager? = null
     private lateinit var sessionManager: TrackingSessionManager
 
     private var stepCounterBaseline: Float? = null
@@ -79,11 +80,11 @@ class TrackingForegroundService : Service(), SensorEventListener {
         val app = application as WalkingTogetherApp
         sessionManager = app.container.trackingSessionManager
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
-        sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
 
-        stepCounterSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
-        stepDetectorSensor = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
-        accelerometerSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        stepCounterSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        stepDetectorSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
+        accelerometerSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
         createNotificationChannel()
     }
@@ -91,10 +92,13 @@ class TrackingForegroundService : Service(), SensorEventListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                promoteToForeground()
-                registerSensors()
-                registerLocationUpdates()
-                startTimerLoop()
+                if (promoteToForeground()) {
+                    registerSensors()
+                    registerLocationUpdates()
+                    startTimerLoop()
+                } else {
+                    stopSelf()
+                }
             }
             ACTION_PAUSE -> {
                 sessionManager.setPaused(true)
@@ -107,20 +111,69 @@ class TrackingForegroundService : Service(), SensorEventListener {
             ACTION_STOP -> {
                 stopTrackingAndService()
             }
+            null -> {
+                // START_STICKY restart after OS kill
+                val lifecycle = sessionManager.state.value.lifecycle
+                if (lifecycle == TrackingLifecycleState.ACTIVE || lifecycle == TrackingLifecycleState.PAUSED) {
+                    if (promoteToForeground()) {
+                        registerSensors()
+                        registerLocationUpdates()
+                        startTimerLoop()
+                    } else {
+                        stopSelf()
+                    }
+                } else {
+                    stopSelf()
+                }
+            }
         }
-        return START_STICKY
+        return if (sessionManager.state.value.lifecycle == TrackingLifecycleState.ACTIVE ||
+            sessionManager.state.value.lifecycle == TrackingLifecycleState.PAUSED
+        ) {
+            START_STICKY
+        } else {
+            START_NOT_STICKY
+        }
     }
 
-    private fun promoteToForeground() {
+    private fun hasLocationPermission(): Boolean {
+        val hasFine = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        return hasFine || hasCoarse
+    }
+
+    private fun promoteToForeground(): Boolean {
+        if (!hasLocationPermission()) {
+            Log.w(TAG, "Missing location permission; cannot start location foreground service.")
+            sessionManager.setPaused(true)
+            return false
+        }
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (e: SecurityException) {
+            Log.w(TAG, "SecurityException starting foreground location service: ${e.message}")
+            sessionManager.setPaused(true)
+            false
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "IllegalStateException starting foreground service: ${e.message}")
+            sessionManager.setPaused(true)
+            false
         }
     }
 
@@ -134,14 +187,14 @@ class TrackingForegroundService : Service(), SensorEventListener {
 
         if (hasActivityPermission) {
             stepCounterSensor?.let {
-                sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+                sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
             } ?: stepDetectorSensor?.let {
-                sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+                sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
             }
         }
 
         accelerometerSensor?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
     }
 
@@ -226,20 +279,21 @@ class TrackingForegroundService : Service(), SensorEventListener {
 
     private fun stopTrackingAndService() {
         timerJob?.cancel()
-        sensorManager.unregisterListener(this)
+        runCatching { sensorManager?.unregisterListener(this) }
         if (isLocationRegistered) {
-            fusedLocationClient.removeLocationUpdates(locationCallback)
+            runCatching { fusedLocationClient.removeLocationUpdates(locationCallback) }
             isLocationRegistered = false
         }
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
     }
 
     override fun onDestroy() {
         timerJob?.cancel()
-        sensorManager.unregisterListener(this)
+        runCatching { sensorManager?.unregisterListener(this) }
         if (isLocationRegistered) {
-            fusedLocationClient.removeLocationUpdates(locationCallback)
+            runCatching { fusedLocationClient.removeLocationUpdates(locationCallback) }
+            isLocationRegistered = false
         }
         serviceScope.cancel()
         super.onDestroy()
@@ -300,11 +354,16 @@ class TrackingForegroundService : Service(), SensorEventListener {
     }
 
     private fun updateNotification() {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(NOTIFICATION_ID, buildNotification())
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        runCatching {
+            manager.notify(NOTIFICATION_ID, buildNotification())
+        }.onFailure { err ->
+            Log.w(TAG, "Unable to update tracking notification: ${err.message}")
+        }
     }
 
     companion object {
+        private const val TAG = "TrackingFgService"
         private const val CHANNEL_ID = "walking_together_tracking"
         private const val NOTIFICATION_ID = 4021
 
@@ -314,13 +373,18 @@ class TrackingForegroundService : Service(), SensorEventListener {
         const val ACTION_STOP = "com.example.tracking.STOP"
 
         fun startService(context: Context, action: String) {
-            val intent = Intent(context, TrackingForegroundService::class.java).apply {
+            val appContext = context.applicationContext
+            val intent = Intent(appContext, TrackingForegroundService::class.java).apply {
                 this.action = action
             }
-            if (action == ACTION_START) {
-                ContextCompat.startForegroundService(context, intent)
-            } else {
-                context.startService(intent)
+            runCatching {
+                if (action == ACTION_START) {
+                    ContextCompat.startForegroundService(appContext, intent)
+                } else {
+                    appContext.startService(intent)
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "Unable to dispatch tracking service action $action: ${err.message}")
             }
         }
     }

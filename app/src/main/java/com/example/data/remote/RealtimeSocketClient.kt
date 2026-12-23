@@ -30,6 +30,8 @@ class RealtimeSocketClient(
     }
 ) {
     private var socket: Socket? = null
+    @Volatile
+    private var activeConversationId: String? = null
 
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
@@ -38,19 +40,17 @@ class RealtimeSocketClient(
     val events: SharedFlow<RealtimeEvent> = _events.asSharedFlow()
 
     suspend fun connect() {
-        val baseUrl = BackendConfig.wsBaseUrl.ifBlank {
-            BackendConfig.apiBaseUrl.substringBefore("/api/")
-        }.trimEnd('/')
-        if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
-            return
-        }
+        val baseUrl = BackendConfig.extractSocketOrigin(
+            rawWsUrl = BackendConfig.wsBaseUrl,
+            rawApiUrl = BackendConfig.apiBaseUrl
+        ) ?: return
 
         val currentUser = runCatching { firebaseAuthProvider()?.currentUser }.getOrNull() ?: return
         val idToken = runCatching {
             currentUser.getIdToken(false).await().token
         }.getOrNull() ?: return
 
-        disconnect()
+        disconnect(clearActiveConversation = false)
 
         runCatching {
             val options = IO.Options.builder()
@@ -62,7 +62,14 @@ class RealtimeSocketClient(
                 .build()
 
             val client = IO.socket(URI.create("$baseUrl/ws"), options)
-            client.on(Socket.EVENT_CONNECT) { _connected.value = true }
+            client.on(Socket.EVENT_CONNECT) {
+                _connected.value = true
+                activeConversationId?.let { convId ->
+                    runCatching {
+                        client.emit("conversation:join", JSONObject().put("conversationId", convId))
+                    }
+                }
+            }
             client.on(Socket.EVENT_DISCONNECT) { _connected.value = false }
             client.on(Socket.EVENT_CONNECT_ERROR) { args ->
                 _connected.value = false
@@ -163,19 +170,37 @@ class RealtimeSocketClient(
     }
 
     fun joinConversation(conversationId: String) {
-        socket?.emit("conversation:join", JSONObject().put("conversationId", conversationId))
+        if (conversationId.isBlank()) return
+        activeConversationId = conversationId
+        runCatching {
+            socket?.emit("conversation:join", JSONObject().put("conversationId", conversationId))
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to join conversation: ${err.message}")
+        }
+    }
+
+    fun leaveConversation() {
+        activeConversationId = null
     }
 
     fun sendTyping(conversationId: String, isTyping: Boolean) {
-        socket?.emit(
-            "conversation:typing",
-            JSONObject().put("conversationId", conversationId).put("isTyping", isTyping)
-        )
+        if (conversationId.isBlank()) return
+        runCatching {
+            socket?.emit(
+                "conversation:typing",
+                JSONObject().put("conversationId", conversationId).put("isTyping", isTyping)
+            )
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to emit typing event: ${err.message}")
+        }
     }
 
-    fun disconnect() {
-        socket?.disconnect()
-        socket?.off()
+    fun disconnect(clearActiveConversation: Boolean = true) {
+        if (clearActiveConversation) {
+            activeConversationId = null
+        }
+        runCatching { socket?.disconnect() }
+        runCatching { socket?.off() }
         socket = null
         _connected.value = false
     }

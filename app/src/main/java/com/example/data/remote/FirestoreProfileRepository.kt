@@ -32,12 +32,12 @@ data class FirestoreUserProfileDoc(
 class FirestoreProfileRepository(
     private val firestoreProvider: () -> FirebaseFirestore = { FirebaseFirestore.getInstance() }
 ) {
-    private val usersCollection by lazy { firestoreProvider().collection("users") }
+    private fun usersCollection() = firestoreProvider().collection("users")
 
     suspend fun fetchProfile(uid: String): Result<FirestoreUserProfileDoc?> {
         if (uid.isBlank()) return Result.failure(IllegalArgumentException("Missing user UID"))
         return try {
-            val snap = usersCollection.document(uid).get().await()
+            val snap = usersCollection().document(uid).get().await()
             if (!snap.exists()) return Result.success(null)
             val doc = FirestoreUserProfileDoc(
                 uid = snap.getString("uid") ?: uid,
@@ -101,7 +101,7 @@ class FirestoreProfileRepository(
 
         val cleaned = payload.filterValues { it != null }
         return try {
-            usersCollection.document(uid).set(cleaned, SetOptions.merge()).await()
+            usersCollection().document(uid).set(cleaned, SetOptions.merge()).await()
             Result.success(Unit)
         } catch (ce: CancellationException) {
             throw ce
@@ -114,7 +114,7 @@ class FirestoreProfileRepository(
     suspend fun deleteProfile(uid: String): Result<Unit> {
         if (uid.isBlank()) return Result.success(Unit)
         return try {
-            usersCollection.document(uid).delete().await()
+            usersCollection().document(uid).delete().await()
             Result.success(Unit)
         } catch (ce: CancellationException) {
             throw ce

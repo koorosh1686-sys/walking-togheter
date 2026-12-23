@@ -44,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +77,7 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import io.livekit.android.renderer.SurfaceViewRenderer
+import kotlinx.coroutines.launch
 import livekit.org.webrtc.RendererCommon
 
 @Composable
@@ -90,6 +92,7 @@ fun CallScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var permissionsDenied by remember { mutableStateOf(false) }
 
     BackHandler {
@@ -101,7 +104,14 @@ fun CallScreen(
     ) { results ->
         val micGranted = results[Manifest.permission.RECORD_AUDIO] == true ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val camGranted = results[Manifest.permission.CAMERA] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         permissionsDenied = !micGranted
+        if (micGranted || camGranted) {
+            scope.launch {
+                callManager.enableGrantedMedia(micGranted = micGranted, cameraGranted = camGranted)
+            }
+        }
     }
 
     LaunchedEffect(callState.isVideoCall) {
@@ -371,12 +381,13 @@ private fun ParticipantTile(
                     },
                     modifier = Modifier.fillMaxSize()
                 )
-                DisposableEffect(videoTrack) {
+                DisposableEffect(videoTrack, room) {
                     onDispose {
                         rendererRef?.let { view ->
                             runCatching { videoTrack.removeRenderer(view) }
                             runCatching { view.release() }
                         }
+                        rendererRef = null
                     }
                 }
             } else {

@@ -10,10 +10,14 @@ import com.example.domain.model.RaceMode
 import com.example.domain.model.RaceParticipationType
 import com.example.domain.model.RaceResult
 import com.example.domain.model.TrackPoint
+import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.roundToInt
 
 enum class TrackingLifecycleState {
@@ -56,24 +60,27 @@ class TrackingSessionManager(
     private val _state = MutableStateFlow(LiveTrackingState())
     val state: StateFlow<LiveTrackingState> = _state.asStateFlow()
 
+    private val stateLock = Any()
+    private val finishMutex = Mutex()
     private var antiCheatEngine: AntiCheatEngine? = null
     private var userWeightKg: Float = FitnessMetricsCalculator.DEFAULT_WEIGHT_KG
     private var opponentTargetSpeedMps: Double = 0.0
     private var lastLocationTimeMs: Long = 0L
 
     fun beginSession(config: RaceConfiguration, weightKg: Float, hasStepSensor: Boolean) {
-        userWeightKg = if (weightKg > 20f) weightKg else FitnessMetricsCalculator.DEFAULT_WEIGHT_KG
-        antiCheatEngine = AntiCheatEngine(config.mode)
-        lastLocationTimeMs = System.currentTimeMillis()
-
-        // When challenging a friend offline/MVP, set a realistic target pacemaker (~5:50/km -> 2.85 m/s)
-        opponentTargetSpeedMps = if (config.participationType == RaceParticipationType.CHALLENGE_FRIEND) {
-            2.65
-        } else {
-            0.0
-        }
-
         val targetDurationSec = if (config.mode == RaceMode.SOLO) 0L else config.durationMinutes * 60L
+        synchronized(stateLock) {
+            userWeightKg = if (weightKg > 20f) weightKg else FitnessMetricsCalculator.DEFAULT_WEIGHT_KG
+            antiCheatEngine = AntiCheatEngine(config.mode)
+            lastLocationTimeMs = System.currentTimeMillis()
+
+            // When challenging a friend offline/MVP, set a realistic target pacemaker (~5:50/km -> 2.65 m/s)
+            opponentTargetSpeedMps = if (config.participationType == RaceParticipationType.CHALLENGE_FRIEND && !config.isFriendlyMode) {
+                2.65
+            } else {
+                0.0
+            }
+        }
 
         _state.value = LiveTrackingState(
             lifecycle = TrackingLifecycleState.ACTIVE,
@@ -97,6 +104,11 @@ class TrackingSessionManager(
     }
 
     fun setPaused(paused: Boolean) {
+        if (!paused) {
+            synchronized(stateLock) {
+                lastLocationTimeMs = System.currentTimeMillis()
+            }
+        }
         _state.update { current ->
             if (current.lifecycle == TrackingLifecycleState.ACTIVE || current.lifecycle == TrackingLifecycleState.PAUSED) {
                 current.copy(
@@ -117,38 +129,60 @@ class TrackingSessionManager(
         }
 
         val isPaused = current.lifecycle == TrackingLifecycleState.PAUSED
-        val engine = antiCheatEngine
-        engine?.checkSignalLossAndPauses(nowMs, isPaused)
+        val newElapsed: Long
+        val newRemaining: Long
+        val newOpponentDist: Double
+        val score: Int
+        val status: AntiCheatStatus
+        val events: List<AntiCheatEvent>
 
-        if (isPaused) {
-            syncAntiCheatSnapshot(engine)
-            return false
-        }
+        synchronized(stateLock) {
+            val engine = antiCheatEngine
+            engine?.checkSignalLossAndPauses(nowMs, isPaused)
 
-        val newElapsed = current.elapsedSeconds + 1L
-        val config = current.configuration
-        val newRemaining = if (config != null && config.mode != RaceMode.SOLO) {
-            (current.remainingSeconds - 1L).coerceAtLeast(0L)
-        } else {
-            0L
-        }
+            if (isPaused) {
+                score = engine?.getCurrentScore() ?: current.suspicionScore
+                status = engine?.getCurrentStatus() ?: current.antiCheatStatus
+                events = engine?.getEvents() ?: current.triggeredEvents
+                if (score != current.suspicionScore) {
+                    _state.update {
+                        it.copy(suspicionScore = score, antiCheatStatus = status, triggeredEvents = events)
+                    }
+                }
+                return false
+            }
 
-        // Check step-distance consistency every 15 seconds
-        if (newElapsed % 15L == 0L) {
-            engine?.evaluateStepDistanceConsistency(
-                distanceMeters = current.distanceMeters,
-                steps = current.steps,
-                hasStepSensor = current.hasStepSensor,
-                timestampMs = nowMs
-            )
+            newElapsed = current.elapsedSeconds + 1L
+            val config = current.configuration
+            newRemaining = if (config != null && config.mode != RaceMode.SOLO) {
+                (current.remainingSeconds - 1L).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+
+            // Check step-distance consistency every 15 seconds
+            if (newElapsed % 15L == 0L) {
+                engine?.evaluateStepDistanceConsistency(
+                    distanceMeters = current.distanceMeters,
+                    steps = current.steps,
+                    hasStepSensor = current.hasStepSensor,
+                    timestampMs = nowMs
+                )
+            }
+
+            newOpponentDist = if (opponentTargetSpeedMps > 0.0) {
+                current.opponentDistanceMeters + opponentTargetSpeedMps
+            } else {
+                0.0
+            }
+
+            score = engine?.getCurrentScore() ?: current.suspicionScore
+            status = engine?.getCurrentStatus() ?: current.antiCheatStatus
+            events = engine?.getEvents() ?: current.triggeredEvents
         }
 
         val newPace = FitnessMetricsCalculator.calculatePaceSecPerKm(current.distanceMeters, newElapsed)
-        val newOpponentDist = if (opponentTargetSpeedMps > 0.0) {
-            current.opponentDistanceMeters + opponentTargetSpeedMps
-        } else {
-            0.0
-        }
+        val config = current.configuration
 
         _state.update {
             it.copy(
@@ -156,15 +190,17 @@ class TrackingSessionManager(
                 remainingSeconds = newRemaining,
                 currentPaceSecPerKm = newPace,
                 opponentDistanceMeters = newOpponentDist,
-                suspicionScore = engine?.getCurrentScore() ?: it.suspicionScore,
-                antiCheatStatus = engine?.getCurrentStatus() ?: it.antiCheatStatus,
-                triggeredEvents = engine?.getEvents() ?: it.triggeredEvents
+                suspicionScore = score,
+                antiCheatStatus = status,
+                triggeredEvents = events
             )
         }
 
         // Return true if timed race naturally hit 0 seconds
         return config != null && config.mode != RaceMode.SOLO && newRemaining == 0L
     }
+
+
 
     fun onLocationUpdate(
         latitude: Double,
@@ -177,31 +213,34 @@ class TrackingSessionManager(
         val current = _state.value
         if (current.lifecycle != TrackingLifecycleState.ACTIVE) return
 
-        val engine = antiCheatEngine ?: return
-        val evaluation = engine.onLocationUpdate(
-            latitude = latitude,
-            longitude = longitude,
-            accuracyMeters = accuracyMeters,
-            reportedSpeedMps = speedMps,
-            isMockLocation = isMock,
-            timestampMs = timestampMs
-        )
-
-        val deltaSeconds = if (lastLocationTimeMs > 0L) {
-            ((timestampMs - lastLocationTimeMs) / 1000.0).coerceIn(0.5, 30.0)
-        } else {
-            2.0
-        }
-        lastLocationTimeMs = timestampMs
-
-        val addedCalories = if (evaluation.creditedDistanceMeters > 0.0) {
-            FitnessMetricsCalculator.estimateCaloriesForSegment(
-                distanceDeltaMeters = evaluation.creditedDistanceMeters,
-                deltaSeconds = deltaSeconds,
-                weightKg = userWeightKg
+        val (evaluation, addedCalories, score, status, events) = synchronized(stateLock) {
+            val engine = antiCheatEngine ?: return
+            val eval = engine.onLocationUpdate(
+                latitude = latitude,
+                longitude = longitude,
+                accuracyMeters = accuracyMeters,
+                reportedSpeedMps = speedMps,
+                isMockLocation = isMock,
+                timestampMs = timestampMs
             )
-        } else {
-            0.0
+
+            val deltaSeconds = if (lastLocationTimeMs > 0L) {
+                ((timestampMs - lastLocationTimeMs) / 1000.0).coerceIn(0.5, 30.0)
+            } else {
+                2.0
+            }
+            lastLocationTimeMs = timestampMs
+
+            val cal = if (eval.creditedDistanceMeters > 0.0) {
+                FitnessMetricsCalculator.estimateCaloriesForSegment(
+                    distanceDeltaMeters = eval.creditedDistanceMeters,
+                    deltaSeconds = deltaSeconds,
+                    weightKg = userWeightKg
+                )
+            } else {
+                0.0
+            }
+            LocationSnapshot(eval, cal, engine.getCurrentScore(), engine.getCurrentStatus(), engine.getEvents())
         }
 
         _state.update { state ->
@@ -224,9 +263,9 @@ class TrackingSessionManager(
                 currentGpsAccuracyMeters = accuracyMeters,
                 hasGpsLock = accuracyMeters <= AntiCheatEngine.MAX_USABLE_ACCURACY_METERS,
                 routePoints = updatedPoints,
-                suspicionScore = engine.getCurrentScore(),
-                antiCheatStatus = engine.getCurrentStatus(),
-                triggeredEvents = engine.getEvents()
+                suspicionScore = score,
+                antiCheatStatus = status,
+                triggeredEvents = events
             )
         }
     }
@@ -236,8 +275,9 @@ class TrackingSessionManager(
         val current = _state.value
         if (current.lifecycle != TrackingLifecycleState.ACTIVE) return
 
+        val weight = synchronized(stateLock) { userWeightKg }
         // Add subtle step-based calorie contribution when walking indoors/between GPS updates
-        val stepCalorieBoost = if (!current.hasGpsLock) stepDelta * 0.038 * (userWeightKg / 70.0) else 0.0
+        val stepCalorieBoost = if (!current.hasGpsLock) stepDelta * 0.038 * (weight / 70.0) else 0.0
 
         _state.update {
             it.copy(
@@ -261,34 +301,49 @@ class TrackingSessionManager(
             0.0
         }
 
-        val engine = antiCheatEngine ?: return
-        engine.onAccelerometerSample(x, y, z, timestampMs, recentMove)
-        syncAntiCheatSnapshot(engine)
+        val (score, status, events) = synchronized(stateLock) {
+            val engine = antiCheatEngine ?: return
+            engine.onAccelerometerSample(x, y, z, timestampMs, recentMove)
+            Triple(engine.getCurrentScore(), engine.getCurrentStatus(), engine.getEvents())
+        }
+        if (score != current.suspicionScore) {
+            _state.update {
+                it.copy(
+                    suspicionScore = score,
+                    antiCheatStatus = status,
+                    triggeredEvents = events
+                )
+            }
+        }
     }
 
-    suspend fun finishAndSaveRace(): Long? {
+    suspend fun finishAndSaveRace(): Long? = finishMutex.withLock {
         val current = _state.value
-        val config = current.configuration ?: return null
+        val config = current.configuration ?: return@withLock null
         if (current.lifecycle == TrackingLifecycleState.IDLE ||
             current.lifecycle == TrackingLifecycleState.COMPLETED
         ) {
-            return current.lastCompletedRaceId
+            return@withLock current.lastCompletedRaceId
         }
 
         val nowMs = System.currentTimeMillis()
-        val engine = antiCheatEngine
-        engine?.evaluateStepDistanceConsistency(
-            distanceMeters = current.distanceMeters,
-            steps = current.steps,
-            hasStepSensor = current.hasStepSensor,
-            timestampMs = nowMs
-        )
-
-        val finalScore = engine?.getCurrentScore() ?: current.suspicionScore
-        val finalStatus = engine?.getCurrentStatus() ?: current.antiCheatStatus
-        val finalEvents = engine?.getEvents() ?: current.triggeredEvents
+        val (finalScore, finalStatus, finalEvents) = synchronized(stateLock) {
+            val engine = antiCheatEngine
+            engine?.evaluateStepDistanceConsistency(
+                distanceMeters = current.distanceMeters,
+                steps = current.steps,
+                hasStepSensor = current.hasStepSensor,
+                timestampMs = nowMs
+            )
+            Triple(
+                engine?.getCurrentScore() ?: current.suspicionScore,
+                engine?.getCurrentStatus() ?: current.antiCheatStatus,
+                engine?.getEvents() ?: current.triggeredEvents
+            )
+        }
 
         val didWin = when {
+            config.mode == RaceMode.SOLO || config.isFriendlyMode -> null
             finalStatus == AntiCheatStatus.INVALIDATED -> false
             config.participationType == RaceParticipationType.CHALLENGE_FRIEND ->
                 current.distanceMeters >= current.opponentDistanceMeters
@@ -319,7 +374,7 @@ class TrackingSessionManager(
                 current.elapsedSeconds
             ),
             opponentName = config.opponentName.takeIf { it.isNotBlank() },
-            opponentDistanceMeters = if (config.participationType == RaceParticipationType.CHALLENGE_FRIEND) {
+            opponentDistanceMeters = if (config.participationType == RaceParticipationType.CHALLENGE_FRIEND && !config.isFriendlyMode) {
                 current.opponentDistanceMeters
             } else null,
             didWin = didWin,
@@ -328,10 +383,18 @@ class TrackingSessionManager(
             triggeredEvents = finalEvents,
             routePoints = current.routePoints,
             timestampMs = nowMs,
-            isFriendly = config.isFriendlyMode
+            isFriendly = config.isFriendlyMode || config.mode == RaceMode.SOLO
         )
 
-        val savedId = raceRepository.saveRaceResult(result)
+        val savedId = try {
+            raceRepository.saveRaceResult(result)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to persist race result: ${e.message}")
+            null
+        }
+
         _state.update {
             it.copy(
                 lifecycle = TrackingLifecycleState.COMPLETED,
@@ -341,25 +404,25 @@ class TrackingSessionManager(
                 lastCompletedRaceId = savedId
             )
         }
-        return savedId
+        savedId
     }
 
     fun resetToIdle() {
-        antiCheatEngine = null
+        synchronized(stateLock) {
+            antiCheatEngine = null
+        }
         _state.value = LiveTrackingState()
     }
 
-    private fun syncAntiCheatSnapshot(engine: AntiCheatEngine?) {
-        engine ?: return
-        val newScore = engine.getCurrentScore()
-        if (newScore != _state.value.suspicionScore) {
-            _state.update {
-                it.copy(
-                    suspicionScore = newScore,
-                    antiCheatStatus = engine.getCurrentStatus(),
-                    triggeredEvents = engine.getEvents()
-                )
-            }
-        }
+    private data class LocationSnapshot(
+        val evaluation: com.example.domain.anticheat.LocationEvaluation,
+        val addedCalories: Double,
+        val score: Int,
+        val status: AntiCheatStatus,
+        val events: List<AntiCheatEvent>
+    )
+
+    companion object {
+        private const val TAG = "TrackingSessionMgr"
     }
 }
