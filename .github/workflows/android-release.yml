@@ -2,6 +2,9 @@ name: Android Release Build
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -26,6 +29,11 @@ jobs:
           test -n "$SDKMANAGER" || (echo "Android sdkmanager not found" && exit 1)
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platforms;android-36.1" "build-tools;36.1.0"
+
+      - name: Configure Firebase Android resources
+        run: |
+          test -f public/assets/aistudio/google-services_7df57a88.json
+          cp public/assets/aistudio/google-services_7df57a88.json app/google-services.json
 
       - name: Restore upload keystore
         env:
