@@ -6,7 +6,7 @@
     <string name="brand_icon_cd">آیکون Walking Together</string>
     <string name="brand_tagline">هر قدم ارزشمند است. در کنار هم.</string>
 
-    <string name="language_label">زبان</string>
+    <string name="language_label">تغییر زبان</string>
     <string name="language_picker_title">انتخاب زبان</string>
     <string name="language_picker_subtitle">تغییرات بلافاصله و بدون راه‌اندازی مجدد اعمال می‌شوند.</string>
     <string name="language_current_badge">فعال</string>
