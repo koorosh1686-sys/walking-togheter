@@ -344,7 +344,7 @@ class MainAppViewModel(
                 "ERROR_TOO_MANY_REQUESTS" -> AuthActionState(errorResId = R.string.auth_err_too_many_requests)
                 else -> {
                     val code = err.errorCode.takeIf { it.isNotBlank() }
-                    val detail = err.localizedMessage?.trim().orEmpty()
+                    val detail = sanitizeDiagnosticMessage(err.localizedMessage)
                     val combined = when {
                         code != null && detail.isNotEmpty() && !detail.contains(code) -> "$detail ($code)"
                         detail.isNotEmpty() -> detail
@@ -359,15 +359,38 @@ class MainAppViewModel(
                 }
             }
             else -> {
-                val msg = err.localizedMessage?.trim().orEmpty()
-                if (msg.contains("403") || msg.contains("API_KEY", ignoreCase = true)) {
-                    AuthActionState(errorMessage = msg)
-                } else if (msg.isNotEmpty()) {
+                val msg = sanitizeDiagnosticMessage(err.localizedMessage)
+                if (msg.isNotEmpty()) {
                     AuthActionState(errorMessage = msg)
                 } else {
                     AuthActionState(errorResId = R.string.err_something_wrong)
                 }
             }
+        }
+    }
+
+    internal companion object {
+        private val API_KEY_PATTERN = Regex("""AIza[0-9A-Za-z_\-]{10,}""")
+        private val BEARER_PATTERN = Regex("""Bearer\s+[A-Za-z0-9\-._~+/]+=*""", RegexOption.IGNORE_CASE)
+        private val JWT_PATTERN = Regex("""eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*""")
+        private val EMAIL_PATTERN = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""")
+
+        fun sanitizeDiagnosticMessage(raw: String?): String {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return ""
+            if (trimmed.contains("<html", ignoreCase = true) || trimmed.contains("<!doctype", ignoreCase = true)) {
+                return if (trimmed.contains("403")) {
+                    "Request blocked by server (HTTP 403)."
+                } else {
+                    "Unexpected server response."
+                }
+            }
+            return trimmed
+                .replace(API_KEY_PATTERN, "[redacted]")
+                .replace(BEARER_PATTERN, "Bearer [redacted]")
+                .replace(JWT_PATTERN, "[redacted]")
+                .replace(EMAIL_PATTERN, "[email]")
+                .take(220)
         }
     }
 

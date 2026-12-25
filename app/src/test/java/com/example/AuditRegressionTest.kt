@@ -306,6 +306,24 @@ class AuditRegressionTest {
         assertNull(BackendConfig.parseErrorJsonMessage(""))
     }
 
+    @Test
+    fun mainAppViewModel_sanitizeDiagnosticMessage_redactsSecretsAndHtml() {
+        val sampleKey = "AIza" + "SyDummyTestKey1234567890"
+        val sampleJwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature"
+        val sanitized = com.example.ui.viewmodel.MainAppViewModel.sanitizeDiagnosticMessage(
+            "Auth 403 for user@example.com with key=$sampleKey and Bearer $sampleJwt"
+        )
+        assertFalse(sanitized.contains(sampleKey))
+        assertFalse(sanitized.contains("user@example.com"))
+        assertFalse(sanitized.contains(sampleJwt))
+        assertTrue(sanitized.contains("403"))
+        assertTrue(sanitized.contains("[redacted]"))
+        assertEquals(
+            "Request blocked by server (HTTP 403).",
+            com.example.ui.viewmodel.MainAppViewModel.sanitizeDiagnosticMessage("<!DOCTYPE html><html><title>403 Forbidden</title></html>")
+        )
+    }
+
     private class CountingFakeRaceRepo(
         private val delayMs: Long = 0L,
         private val shouldThrow: Boolean = false
