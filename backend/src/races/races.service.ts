@@ -650,27 +650,33 @@ export class RacesService {
     };
   }
 
-  async getLiveRaces(userId: string) {
-    const friendIds = await this.friendsService.getFriendIds(userId);
-    const cacheKey = `live-races:${userId}`;
+  async getLiveRaces(userId?: string) {
+    const friendIds = userId ? await this.friendsService.getFriendIds(userId) : [];
+    const cacheKey = userId ? `live-races:${userId}` : 'live-races:public';
     const cached = await this.redis.getJson<unknown[]>(cacheKey);
     if (cached) return cached;
 
     const nowMs = Date.now();
+    const visibilityFilter: Prisma.RaceWhereInput = userId
+      ? {
+          OR: [
+            { isPublic: true },
+            { creatorId: userId },
+            { opponentId: userId },
+            ...(friendIds.length > 0
+              ? [
+                  { creatorId: { in: friendIds } },
+                  { opponentId: { in: friendIds } },
+                ]
+              : []),
+          ],
+        }
+      : { isPublic: true };
+
     const races = await this.prisma.race.findMany({
       where: {
         status: RaceStatus.active,
-        OR: [
-          { isPublic: true },
-          { creatorId: userId },
-          { opponentId: userId },
-          ...(friendIds.length > 0
-            ? [
-                { creatorId: { in: friendIds } },
-                { opponentId: { in: friendIds } },
-              ]
-            : []),
-        ],
+        ...visibilityFilter,
       },
       include: { creator: true, opponent: true },
       orderBy: { startTime: 'desc' },

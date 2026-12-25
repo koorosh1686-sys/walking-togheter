@@ -6,7 +6,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { Request } from 'express';
-import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { IS_OPTIONAL_AUTH_KEY, IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { generateShortCode } from '../utils/code-generator.util';
 import { FirebaseAdminService } from '../../firebase/firebase-admin.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -30,6 +30,11 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       return true;
     }
 
+    const isOptionalAuth = this.reflector.getAllAndOverride<boolean>(
+      IS_OPTIONAL_AUTH_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+
     const request = context.switchToHttp().getRequest<Request>();
     const authHeader = request.headers.authorization ?? '';
     const token = authHeader.startsWith('Bearer ')
@@ -37,6 +42,9 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       : '';
 
     if (!token) {
+      if (isOptionalAuth) {
+        return true;
+      }
       throw new UnauthorizedException('Authentication token is required.');
     }
 
@@ -94,6 +102,13 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     }
 
     // 2. Fallback to backend JWT access token verification
+    if (isOptionalAuth) {
+      try {
+        return Boolean(await super.canActivate(context));
+      } catch {
+        return true;
+      }
+    }
     return Boolean(await super.canActivate(context));
   }
 

@@ -8,9 +8,12 @@ import androidx.compose.ui.test.performTextInput
 import com.example.calls.ActiveCallPhase
 import com.example.calls.CallManager
 import com.example.calls.LiveCallUiState
+import com.example.data.remote.ApiRaceDto
+import com.example.data.remote.ApiRaceBackend
 import com.example.data.remote.BackendConfig
 import com.example.data.remote.ChatMessageDto
 import com.example.data.remote.ConversationDto
+import com.example.data.remote.LiveRaceParticipantDto
 import com.example.data.remote.NetworkClient
 import com.example.data.remote.RealtimeSocketClient
 import com.example.data.repository.RaceRepository
@@ -266,6 +269,41 @@ class AuditRegressionTest {
         assertTrue(vm.uiState.value.conversations.isEmpty())
         assertTrue(vm.uiState.value.messages.isEmpty())
         assertNull(vm.uiState.value.incomingCall)
+    }
+
+    @Test
+    fun apiRaceBackend_mapsParticipantsPayloadAndElapsedMinutes() {
+        val dto = ApiRaceDto(
+            id = "race_42",
+            type = "sprint",
+            durationMinutes = 15,
+            elapsedSeconds = 240,
+            participants = listOf(
+                LiveRaceParticipantDto(userId = "u1", displayName = "Ali", distanceMeters = 1250.0),
+                LiveRaceParticipantDto(userId = "u2", displayName = "Sara", distanceMeters = 980.0)
+            )
+        )
+        val mapped = ApiRaceBackend.mapLivePublicRace(dto)
+        assertEquals("Ali", mapped.participantA)
+        assertEquals("Sara", mapped.participantB)
+        assertEquals(1.25, mapped.distanceAKm, 0.001)
+        assertEquals(0.98, mapped.distanceBKm, 0.001)
+        assertEquals("15m Sprint", mapped.modeLabel)
+        assertEquals(4, mapped.minutesElapsed)
+    }
+
+    @Test
+    fun backendConfig_parsesServerErrorJsonSafely() {
+        assertEquals(
+            "Authentication token is required.",
+            BackendConfig.parseErrorJsonMessage("""{"success":false,"data":null,"message":"Authentication token is required."}""")
+        )
+        assertEquals(
+            "email must be an email",
+            BackendConfig.parseErrorJsonMessage("""{"success":false,"errors":["email must be an email"]}""")
+        )
+        assertNull(BackendConfig.parseErrorJsonMessage("<html><body>403 Forbidden</body></html>"))
+        assertNull(BackendConfig.parseErrorJsonMessage(""))
     }
 
     private class CountingFakeRaceRepo(

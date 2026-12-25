@@ -234,11 +234,12 @@ class SocialViewModel(
                     }
                 }
                 .onFailure { err ->
+                    val message = BackendConfig.extractApiErrorMessage(err)
                     _uiState.update {
                         it.copy(
                             isLoadingConversations = false,
-                            conversationsError = err.localizedMessage,
-                            conversationsErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_load_conversations else null
+                            conversationsError = message,
+                            conversationsErrorResId = if (message.isBlank()) R.string.chat_err_load_conversations else null
                         )
                     }
                 }
@@ -288,10 +289,11 @@ class SocialViewModel(
                         }
                     }
                     .onFailure { err ->
+                        val message = BackendConfig.extractApiErrorMessage(err)
                         _uiState.update {
                             it.copy(
-                                chatError = err.localizedMessage,
-                                chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_start_direct else null
+                                chatError = message,
+                                chatErrorResId = if (message.isBlank()) R.string.chat_err_start_direct else null
                             )
                         }
                     }
@@ -323,10 +325,11 @@ class SocialViewModel(
                         onOpened(conv.id)
                     }
                 }.onFailure { err ->
+                    val message = BackendConfig.extractApiErrorMessage(err)
                     _uiState.update {
                         it.copy(
-                            chatError = err.localizedMessage,
-                            chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_create_group else null
+                            chatError = message,
+                            chatErrorResId = if (message.isBlank()) R.string.chat_err_create_group else null
                         )
                     }
                 }
@@ -359,10 +362,11 @@ class SocialViewModel(
                     }
                 }
             }.onFailure { err ->
+                val message = BackendConfig.extractApiErrorMessage(err)
                 _uiState.update {
                     it.copy(
-                        chatError = err.localizedMessage,
-                        chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_update_group else null
+                        chatError = message,
+                        chatErrorResId = if (message.isBlank()) R.string.chat_err_update_group else null
                     )
                 }
             }
@@ -387,10 +391,11 @@ class SocialViewModel(
                     }
                 }
             }.onFailure { err ->
+                val message = BackendConfig.extractApiErrorMessage(err)
                 _uiState.update {
                     it.copy(
-                        chatError = err.localizedMessage,
-                        chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_add_members else null
+                        chatError = message,
+                        chatErrorResId = if (message.isBlank()) R.string.chat_err_add_members else null
                     )
                 }
             }
@@ -406,10 +411,11 @@ class SocialViewModel(
                     onLeftGroup()
                 }
                 .onFailure { err ->
+                    val message = BackendConfig.extractApiErrorMessage(err)
                     _uiState.update {
                         it.copy(
-                            chatError = err.localizedMessage,
-                            chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_remove_member else null
+                            chatError = message,
+                            chatErrorResId = if (message.isBlank()) R.string.chat_err_remove_member else null
                         )
                     }
                 }
@@ -467,11 +473,12 @@ class SocialViewModel(
                 }
                 .onFailure { err ->
                     if (_uiState.value.activeConversationId != conversationId) return@onFailure
+                    val message = BackendConfig.extractApiErrorMessage(err)
                     _uiState.update {
                         it.copy(
                             isLoadingMessages = false,
-                            chatError = err.localizedMessage,
-                            chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_load_messages else null
+                            chatError = message,
+                            chatErrorResId = if (message.isBlank()) R.string.chat_err_load_messages else null
                         )
                     }
                 }
@@ -506,11 +513,12 @@ class SocialViewModel(
                 socketClient.sendTyping(convId, false)
                 loadConversations()
             }.onFailure { err ->
+                val message = BackendConfig.extractApiErrorMessage(err)
                 _uiState.update {
                     it.copy(
                         isSendingMessage = false,
-                        chatError = err.localizedMessage,
-                        chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.chat_err_send_message else null
+                        chatError = message,
+                        chatErrorResId = if (message.isBlank()) R.string.chat_err_send_message else null
                     )
                 }
             }
@@ -586,10 +594,11 @@ class SocialViewModel(
                         }
                     }
                 }.onFailure { err ->
+                    val message = BackendConfig.extractApiErrorMessage(err)
                     _uiState.update {
                         it.copy(
-                            chatError = err.localizedMessage,
-                            chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.call_err_start else null
+                            chatError = message,
+                            chatErrorResId = if (message.isBlank()) R.string.call_err_start else null
                         )
                     }
                 }
@@ -621,10 +630,11 @@ class SocialViewModel(
                     }
                 }
                 .onFailure { err ->
+                    val message = BackendConfig.extractApiErrorMessage(err)
                     _uiState.update {
                         it.copy(
-                            chatError = err.localizedMessage,
-                            chatErrorResId = if (err.localizedMessage.isNullOrBlank()) R.string.call_err_accept else null
+                            chatError = message,
+                            chatErrorResId = if (message.isBlank()) R.string.call_err_accept else null
                         )
                     }
                 }

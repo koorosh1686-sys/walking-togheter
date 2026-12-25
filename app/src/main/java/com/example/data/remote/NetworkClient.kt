@@ -10,10 +10,15 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 
 object BackendConfig {
     val apiBaseUrl: String
@@ -64,6 +69,55 @@ object BackendConfig {
     fun normalizedApiBaseUrl(): String {
         val raw = apiBaseUrl.trim()
         return if (raw.endsWith("/")) raw else "$raw/"
+    }
+
+    fun extractApiErrorMessage(err: Throwable, fallback: String? = null): String {
+        if (err is HttpException) {
+            val rawBody = runCatching { err.response()?.errorBody()?.string() }.getOrNull().orEmpty()
+            val parsedMessage = parseErrorJsonMessage(rawBody)
+            if (!parsedMessage.isNullOrBlank()) {
+                return parsedMessage
+            }
+            return when (err.code()) {
+                401 -> "Please sign in to access this feature."
+                403 -> "Access denied by server (HTTP 403)."
+                404 -> "Requested resource was not found."
+                429 -> "Too many requests. Please wait a moment and try again."
+                in 500..599 -> "Server error (HTTP ${err.code()}). Please try again shortly."
+                else -> fallback ?: "Request failed (HTTP ${err.code()})."
+            }
+        }
+        if (err is SocketTimeoutException) {
+            return "Connection timed out. Please check your internet connection."
+        }
+        if (err is UnknownHostException) {
+            return "Cannot reach server. Please check your internet connection."
+        }
+        if (err is IOException) {
+            return err.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: fallback
+                ?: "Network error. Please try again."
+        }
+        return err.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback ?: "Unexpected error."
+    }
+
+    internal fun parseErrorJsonMessage(rawBody: String): String? {
+        val trimmed = rawBody.trim()
+        if (!trimmed.startsWith("{")) return null
+        return runCatching {
+            val json = JSONObject(trimmed)
+            val msg = json.optString("message").trim()
+            if (msg.isNotEmpty() && !msg.equals("null", ignoreCase = true)) {
+                msg.take(220)
+            } else {
+                val errors = json.optJSONArray("errors")
+                if (errors != null && errors.length() > 0) {
+                    errors.optString(0).trim().take(220).takeIf { it.isNotEmpty() }
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
     }
 
     private val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "10.0.2.2")

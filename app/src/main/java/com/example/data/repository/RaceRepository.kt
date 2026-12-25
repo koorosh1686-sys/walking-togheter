@@ -133,10 +133,16 @@ class LocalRaceRepository(
     }
 
     override suspend fun createFriendInviteCode(mode: RaceMode, durationMinutes: Int): Result<String> {
+        if (firebaseAuth?.currentUser == null) {
+            return Result.failure(IllegalStateException("Sign in with an email account to generate a live invite code."))
+        }
         return remoteBackend.createServerRaceInviteCode(mode, durationMinutes)
     }
 
     override suspend fun joinRaceByInviteCode(code: String): Result<String> {
+        if (firebaseAuth?.currentUser == null) {
+            return Result.failure(IllegalStateException("Sign in with an email account to join a live race by invite code."))
+        }
         return remoteBackend.joinRaceByInviteCode(code).map { it.id }
     }
 

@@ -15,6 +15,7 @@ import {
   AuthenticatedUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
+import { OptionalAuth } from '../common/decorators/public.decorator';
 import { PaginationQueryDto } from '../common/dto/pagination.dto';
 import {
   CreateRaceDto,
@@ -41,10 +42,11 @@ export class RacesController {
     return { success: true, data, message: 'Race created successfully' };
   }
 
+  @OptionalAuth()
   @Get('live')
-  @ApiOperation({ summary: 'Get currently active public, personal, and friend races' })
-  async getLiveRaces(@CurrentUser() user: AuthenticatedUser) {
-    const data = await this.racesService.getLiveRaces(user.id);
+  @ApiOperation({ summary: 'Get currently active public races (plus personal and friend races when authenticated)' })
+  async getLiveRaces(@CurrentUser() user?: AuthenticatedUser) {
+    const data = await this.racesService.getLiveRaces(user?.id);
     return { success: true, data };
   }
 

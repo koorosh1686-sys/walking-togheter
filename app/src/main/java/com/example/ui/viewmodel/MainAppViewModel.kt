@@ -327,6 +327,11 @@ class MainAppViewModel(
     }
 
     private fun formatAuthErrorState(err: Throwable): AuthActionState {
+        if (err is FirebaseAuthException) {
+            android.util.Log.w("MainAppViewModel", "Firebase auth error code=${err.errorCode}")
+        } else {
+            android.util.Log.w("MainAppViewModel", "Auth error type=${err::class.simpleName}")
+        }
         return when (err) {
             is FirebaseNetworkException -> AuthActionState(errorResId = R.string.auth_err_network)
             is FirebaseAuthException -> when (err.errorCode) {
@@ -337,16 +342,31 @@ class MainAppViewModel(
                 "ERROR_INVALID_EMAIL" -> AuthActionState(errorResId = R.string.auth_err_email_invalid)
                 "ERROR_REQUIRES_RECENT_LOGIN" -> AuthActionState(errorResId = R.string.auth_err_recent_login)
                 "ERROR_TOO_MANY_REQUESTS" -> AuthActionState(errorResId = R.string.auth_err_too_many_requests)
-                else -> if (!err.localizedMessage.isNullOrBlank()) {
-                    AuthActionState(errorMessage = err.localizedMessage)
-                } else {
-                    AuthActionState(errorResId = R.string.auth_err_generic)
+                else -> {
+                    val code = err.errorCode.takeIf { it.isNotBlank() }
+                    val detail = err.localizedMessage?.trim().orEmpty()
+                    val combined = when {
+                        code != null && detail.isNotEmpty() && !detail.contains(code) -> "$detail ($code)"
+                        detail.isNotEmpty() -> detail
+                        code != null -> code
+                        else -> null
+                    }
+                    if (!combined.isNullOrBlank()) {
+                        AuthActionState(errorMessage = combined)
+                    } else {
+                        AuthActionState(errorResId = R.string.auth_err_generic)
+                    }
                 }
             }
-            else -> if (!err.localizedMessage.isNullOrBlank()) {
-                AuthActionState(errorMessage = err.localizedMessage)
-            } else {
-                AuthActionState(errorResId = R.string.err_something_wrong)
+            else -> {
+                val msg = err.localizedMessage?.trim().orEmpty()
+                if (msg.contains("403") || msg.contains("API_KEY", ignoreCase = true)) {
+                    AuthActionState(errorMessage = msg)
+                } else if (msg.isNotEmpty()) {
+                    AuthActionState(errorMessage = msg)
+                } else {
+                    AuthActionState(errorResId = R.string.err_something_wrong)
+                }
             }
         }
     }

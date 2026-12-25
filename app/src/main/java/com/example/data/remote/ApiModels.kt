@@ -89,6 +89,15 @@ data class JoinRaceByCodeRequest(
     @Json(name = "invite_code") val inviteCode: String
 )
 
+data class LiveRaceParticipantDto(
+    @Json(name = "user_id") val userId: String = "",
+    @Json(name = "display_name") val displayName: String = "Runner",
+    @Json(name = "avatar_url") val avatarUrl: String? = null,
+    @Json(name = "distance_meters") val distanceMeters: Double = 0.0,
+    val steps: Int = 0,
+    val calories: Double = 0.0
+)
+
 data class ApiRaceDto(
     val id: String = "",
     val type: String = "sprint",
@@ -98,6 +107,9 @@ data class ApiRaceDto(
     val opponent: ApiUserDto? = null,
     @Json(name = "creator_distance_meters") val creatorDistanceMeters: Double = 0.0,
     @Json(name = "opponent_distance_meters") val opponentDistanceMeters: Double = 0.0,
+    @Json(name = "elapsed_seconds") val elapsedSeconds: Int = 0,
+    @Json(name = "remaining_seconds") val remainingSeconds: Int? = null,
+    val participants: List<LiveRaceParticipantDto> = emptyList(),
     @Json(name = "invite_code") val inviteCode: String? = null,
     @Json(name = "start_time") val startTime: String? = null
 )

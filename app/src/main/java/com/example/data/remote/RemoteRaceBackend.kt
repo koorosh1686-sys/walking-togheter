@@ -65,7 +65,7 @@ class ApiRaceBackend(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
         }
     }
 
@@ -96,7 +96,7 @@ class ApiRaceBackend(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
         }
     }
 
@@ -105,29 +105,12 @@ class ApiRaceBackend(
             ?: return Result.failure(IllegalStateException("Connect the backend server URL to load live public races."))
         return try {
             val resp = api.getLiveRaces()
-            val mapped = resp.data.orEmpty().map { dto ->
-                val label = when (dto.type.lowercase()) {
-                    "endurance" -> "24h Endurance"
-                    "sprint" -> "${dto.durationMinutes}m Sprint"
-                    "friendly" -> "Friendly"
-                    else -> "Solo"
-                }
-                LivePublicRace(
-                    id = dto.id,
-                    participantA = dto.creator?.displayName ?: "Runner",
-                    participantB = dto.opponent?.displayName ?: "Open Slot",
-                    distanceAKm = dto.creatorDistanceMeters / 1000.0,
-                    distanceBKm = dto.opponentDistanceMeters / 1000.0,
-                    modeLabel = label,
-                    durationMinutes = dto.durationMinutes,
-                    minutesElapsed = 0
-                )
-            }
+            val mapped = resp.data.orEmpty().map(::mapLivePublicRace)
             Result.success(mapped)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
         }
     }
 
@@ -157,7 +140,7 @@ class ApiRaceBackend(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
         }
     }
 
@@ -175,7 +158,30 @@ class ApiRaceBackend(
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
+        }
+    }
+
+    internal companion object {
+        fun mapLivePublicRace(dto: ApiRaceDto): LivePublicRace {
+            val label = when (dto.type.lowercase()) {
+                "endurance" -> "24h Endurance"
+                "sprint" -> "${dto.durationMinutes}m Sprint"
+                "friendly" -> "Friendly"
+                else -> "Solo"
+            }
+            val first = dto.participants.getOrNull(0)
+            val second = dto.participants.getOrNull(1)
+            return LivePublicRace(
+                id = dto.id,
+                participantA = first?.displayName ?: dto.creator?.displayName ?: "Runner",
+                participantB = second?.displayName ?: dto.opponent?.displayName ?: "Open Slot",
+                distanceAKm = (first?.distanceMeters ?: dto.creatorDistanceMeters) / 1000.0,
+                distanceBKm = (second?.distanceMeters ?: dto.opponentDistanceMeters) / 1000.0,
+                modeLabel = label,
+                durationMinutes = dto.durationMinutes,
+                minutesElapsed = (dto.elapsedSeconds / 60).coerceAtLeast(0)
+            )
         }
     }
 }

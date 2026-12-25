@@ -32,7 +32,7 @@ interface SocketUserData {
         .map((o) => o.trim())
         .filter(Boolean);
       if (!origin || allowed.includes(origin)) return cb(null, true);
-      return cb(new Error('Origin not allowed by WebSocket CORS'), false);
+      return cb(null, false);
     },
     credentials: true,
   },

@@ -19,6 +19,7 @@ describe('RacesService & Leveling', () => {
       race: {
         findFirst: jest.Mock;
         findUnique: jest.Mock;
+        findMany: jest.Mock;
         create: jest.Mock;
         update: jest.Mock;
       };
@@ -34,6 +35,7 @@ describe('RacesService & Leveling', () => {
       race: {
         findFirst: jest.fn(),
         findUnique: jest.fn(),
+        findMany: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
       },
@@ -85,7 +87,7 @@ describe('RacesService & Leveling', () => {
       friendsMock as never,
     );
 
-    return { service, prismaMock, redisMock };
+    return { service, prismaMock, redisMock, friendsMock };
   }
 
   it('rejects invalid sprint durations', async () => {
@@ -191,5 +193,47 @@ describe('RacesService & Leveling', () => {
     expect(out.race.status).toBe(RaceStatus.invalidated);
     expect(out.race.creator_anti_cheat_decision).toBe(AntiCheatDecision.INVALIDATED);
     expect(prismaMock.user.update).not.toHaveBeenCalled();
+  });
+
+  it('returns only public active races when getLiveRaces is called without auth', async () => {
+    const { service, prismaMock, friendsMock, redisMock } = buildService();
+    const now = new Date();
+    prismaMock.race.findMany.mockResolvedValue([
+      {
+        id: 'pub-race-1',
+        type: RaceType.sprint,
+        durationMinutes: 10,
+        startTime: now,
+        endTime: new Date(now.getTime() + 600_000),
+        creatorId: 'u1',
+        creatorDistanceMeters: 850,
+        creatorSteps: 1100,
+        creatorCalories: 55,
+        creator: { id: 'u1', displayName: 'Ali', avatarUrl: null },
+        opponent: { id: 'u2', displayName: 'Sara', avatarUrl: null },
+        opponentDistanceMeters: 720,
+        opponentSteps: 940,
+        opponentCalories: 46,
+      },
+    ]);
+
+    const result = await service.getLiveRaces(undefined);
+
+    expect(friendsMock.getFriendIds).not.toHaveBeenCalled();
+    expect(prismaMock.race.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { status: RaceStatus.active, isPublic: true },
+      }),
+    );
+    expect(redisMock.setJson).toHaveBeenCalledWith('live-races:public', result, 10);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      id: 'pub-race-1',
+      type: RaceType.sprint,
+      participants: [
+        expect.objectContaining({ display_name: 'Ali', distance_meters: 850 }),
+        expect.objectContaining({ display_name: 'Sara', distance_meters: 720 }),
+      ],
+    });
   });
 });
