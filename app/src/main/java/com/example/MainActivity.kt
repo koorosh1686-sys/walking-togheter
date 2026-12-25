@@ -72,8 +72,10 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntentDeepLink(intent: Intent?) {
         if (intent == null) return
-        val conversationId = intent.getStringExtra("conversation_id")
-        val callId = intent.getStringExtra("call_id")
+        val conversationId = intent.getStringExtra("conversationId")
+            ?: intent.getStringExtra("conversation_id")
+        val callId = intent.getStringExtra("callId")
+            ?: intent.getStringExtra("call_id")
         val screen = intent.getStringExtra("screen")
         if (!conversationId.isNullOrBlank() || !callId.isNullOrBlank() || !screen.isNullOrBlank()) {
             pendingDeepLink.value = DeepLinkPayload(

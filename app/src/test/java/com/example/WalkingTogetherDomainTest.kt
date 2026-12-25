@@ -107,4 +107,44 @@ class WalkingTogetherDomainTest {
         assertEquals("04:15".removePrefix("0"), FitnessMetricsCalculator.formatPace(255))
         assertEquals("01:05", FitnessMetricsCalculator.formatDuration(65))
     }
+
+    @Test
+    fun `anti cheat flags poor GPS accuracy streak`() {
+        val engine = AntiCheatEngine(RaceMode.SPRINT)
+        var t = 1_000L
+        repeat(5) {
+            val res = engine.onLocationUpdate(37.7749, -122.4194, 120f, 1.5f, false, t)
+            assertEquals(0.0, res.creditedDistanceMeters, 0.001)
+            t += 2_000L
+        }
+        assertEquals(15, engine.getCurrentScore())
+        assertTrue(engine.getEvents().any { it.ruleName == "Poor GPS Accuracy" })
+    }
+
+    @Test
+    fun `anti cheat detects unnatural stationary phone shaking`() {
+        val engine = AntiCheatEngine(RaceMode.SPRINT)
+        var t = 0L
+        repeat(45) { idx ->
+            val z = if (idx % 2 == 0) 21.0f else 0.5f
+            engine.onAccelerometerSample(0f, 0f, z, t, distanceMovedLast10sMeters = 1.0)
+            t += 100L
+        }
+        assertEquals(22, engine.getCurrentScore())
+        assertTrue(engine.getEvents().any { it.ruleName == "Unnatural Phone Shaking" })
+    }
+
+    @Test
+    fun `anti cheat flags extended GPS signal loss and sprint idle pause`() {
+        val engine = AntiCheatEngine(RaceMode.SPRINT)
+        engine.onLocationUpdate(37.7749, -122.4194, 5f, 1.5f, false, 1_000L)
+        // Legitimate pause resets idle timers without adding suspicion
+        engine.checkSignalLossAndPauses(nowMs = 200_000L, isPaused = true)
+        assertEquals(0, engine.getCurrentScore())
+        // Extended unpaused gap (>50s signal loss + >180s idle)
+        engine.checkSignalLossAndPauses(nowMs = 400_000L, isPaused = false)
+        assertEquals(26, engine.getCurrentScore())
+        assertTrue(engine.getEvents().any { it.ruleName == "Extended GPS Signal Loss" })
+        assertTrue(engine.getEvents().any { it.ruleName == "Abnormal Idle Pause" })
+    }
 }

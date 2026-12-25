@@ -74,12 +74,8 @@ class TrackingSessionManager(
             antiCheatEngine = AntiCheatEngine(config.mode)
             lastLocationTimeMs = System.currentTimeMillis()
 
-            // When challenging a friend offline/MVP, set a realistic target pacemaker (~5:50/km -> 2.65 m/s)
-            opponentTargetSpeedMps = if (config.participationType == RaceParticipationType.CHALLENGE_FRIEND && !config.isFriendlyMode) {
-                2.65
-            } else {
-                0.0
-            }
+            // Never simulate a fake opponent pacemaker in production races
+            opponentTargetSpeedMps = 0.0
         }
 
         _state.value = LiveTrackingState(
@@ -342,13 +338,8 @@ class TrackingSessionManager(
             )
         }
 
-        val didWin = when {
-            config.mode == RaceMode.SOLO || config.isFriendlyMode -> null
-            finalStatus == AntiCheatStatus.INVALIDATED -> false
-            config.participationType == RaceParticipationType.CHALLENGE_FRIEND ->
-                current.distanceMeters >= current.opponentDistanceMeters
-            else -> null
-        }
+        // Wins are strictly determined server-side once real opponent telemetry is finalized
+        val didWin: Boolean? = null
 
         val title = when (config.mode) {
             RaceMode.SPRINT -> "${config.durationMinutes}-Min Sprint"
@@ -374,9 +365,7 @@ class TrackingSessionManager(
                 current.elapsedSeconds
             ),
             opponentName = config.opponentName.takeIf { it.isNotBlank() },
-            opponentDistanceMeters = if (config.participationType == RaceParticipationType.CHALLENGE_FRIEND && !config.isFriendlyMode) {
-                current.opponentDistanceMeters
-            } else null,
+            opponentDistanceMeters = null,
             didWin = didWin,
             suspicionScore = finalScore,
             antiCheatStatus = finalStatus,

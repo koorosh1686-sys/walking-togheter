@@ -930,9 +930,8 @@ export class RacesService {
     const countable =
       decision === AntiCheatDecision.VALID ||
       decision === AntiCheatDecision.VALID_BUT_FLAGGED;
-    const isCompetitiveSync =
-      dto.type === RaceType.sprint || dto.type === RaceType.endurance;
-    const didWinCountable = countable && isCompetitiveSync && Boolean(dto.did_win);
+    // Offline/client-synced runs have no verified server-side opponent duel, so never trust client did_win
+    const didWinCountable = false;
     const endTime = new Date(normalizeTimestampMs(dto.completed_at_ms));
     const startTime = new Date(endTime.getTime() - dto.elapsed_seconds * 1000);
 

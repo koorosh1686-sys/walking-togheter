@@ -4,12 +4,17 @@ import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import io.socket.client.IO
 import io.socket.client.Socket
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 import java.net.URI
@@ -29,6 +34,10 @@ class RealtimeSocketClient(
         runCatching { FirebaseAuth.getInstance() }.getOrNull()
     }
 ) {
+    private val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var tokenRefreshJob: Job? = null
+    @Volatile
+    private var lastTokenRefreshAttemptMs: Long = 0L
     private var socket: Socket? = null
     @Volatile
     private var activeConversationId: String? = null
@@ -39,7 +48,7 @@ class RealtimeSocketClient(
     private val _events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 64)
     val events: SharedFlow<RealtimeEvent> = _events.asSharedFlow()
 
-    suspend fun connect() {
+    suspend fun connect(forceTokenRefresh: Boolean = false) {
         val baseUrl = BackendConfig.extractSocketOrigin(
             rawWsUrl = BackendConfig.wsBaseUrl,
             rawApiUrl = BackendConfig.apiBaseUrl
@@ -47,7 +56,7 @@ class RealtimeSocketClient(
 
         val currentUser = runCatching { firebaseAuthProvider()?.currentUser }.getOrNull() ?: return
         val idToken = runCatching {
-            currentUser.getIdToken(false).await().token
+            currentUser.getIdToken(forceTokenRefresh).await().token
         }.getOrNull() ?: return
 
         disconnect(clearActiveConversation = false)
@@ -74,6 +83,13 @@ class RealtimeSocketClient(
             client.on(Socket.EVENT_CONNECT_ERROR) { args ->
                 _connected.value = false
                 Log.w(TAG, "Socket connect error: ${args.firstOrNull()}")
+                val now = System.currentTimeMillis()
+                if (now - lastTokenRefreshAttemptMs >= TOKEN_REFRESH_COOLDOWN_MS && tokenRefreshJob?.isActive != true) {
+                    lastTokenRefreshAttemptMs = now
+                    tokenRefreshJob = clientScope.launch {
+                        connect(forceTokenRefresh = true)
+                    }
+                }
             }
 
             client.on("message:new") { args ->
@@ -196,6 +212,8 @@ class RealtimeSocketClient(
     }
 
     fun disconnect(clearActiveConversation: Boolean = true) {
+        tokenRefreshJob?.cancel()
+        tokenRefreshJob = null
         if (clearActiveConversation) {
             activeConversationId = null
         }
@@ -207,5 +225,6 @@ class RealtimeSocketClient(
 
     companion object {
         private const val TAG = "RealtimeSocketClient"
+        private const val TOKEN_REFRESH_COOLDOWN_MS = 15_000L
     }
 }
