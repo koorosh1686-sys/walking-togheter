@@ -43,6 +43,11 @@ jobs:
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/walking-together-upload-key.p12"
           chmod 600 "$RUNNER_TEMP/walking-together-upload-key.p12"
 
+      - name: Verify production backend endpoints
+        run: |
+          grep -q '^API_BASE_URL=https://api.walkingtogether.ir/api/v1/$' .env.example || (echo "API_BASE_URL missing or not HTTPS production endpoint" && exit 1)
+          grep -q '^WS_BASE_URL=https://api.walkingtogether.ir$' .env.example || (echo "WS_BASE_URL missing or not HTTPS production endpoint" && exit 1)
+
       - name: Build signed APK and AAB
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/walking-together-upload-key.p12
@@ -53,6 +58,17 @@ jobs:
           test -n "$KEY_PASSWORD" || (echo "Missing ANDROID_KEY_PASSWORD repository secret" && exit 1)
           chmod +x ./gradlew
           ./gradlew --no-daemon clean :app:assembleRelease :app:bundleRelease
+
+      - name: Verify signed release artifacts
+        run: |
+          APK="$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)"
+          AAB="$(find app/build/outputs/bundle/release -name '*.aab' | head -n 1)"
+          test -n "$APK" || (echo "Release APK not generated" && exit 1)
+          test -n "$AAB" || (echo "Release AAB not generated" && exit 1)
+          ls -lh "$APK" "$AAB"
+          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK" | head -n 15
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | head -n 3
 
       - name: Upload signed release files
         uses: actions/upload-artifact@v4
