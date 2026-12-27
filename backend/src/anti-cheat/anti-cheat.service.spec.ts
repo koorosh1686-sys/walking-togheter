@@ -129,4 +129,57 @@ describe('AntiCheatService', () => {
     const check = service.validateProgressPoint(prev, older);
     expect(check.valid).toBe(false);
   });
+
+  it('flags sustained vehicle motion with minimal steps when device has a step sensor', () => {
+    const points = [
+      makePoint(0, { distanceMeters: 0, steps: 0, speedKmh: 16, hasStepSensor: true }),
+      makePoint(6, { latitude: 35.68944, distanceMeters: 27, steps: 1, speedKmh: 16, hasStepSensor: true }),
+      makePoint(12, { latitude: 35.68968, distanceMeters: 54, steps: 1, speedKmh: 16, hasStepSensor: true }),
+      makePoint(18, { latitude: 35.68992, distanceMeters: 81, steps: 2, speedKmh: 16, hasStepSensor: true }),
+    ];
+    const result = service.evaluateMultiplayerTelemetry(points, {
+      raceType: RaceType.sprint,
+      durationMinutes: 10,
+    });
+
+    expect(result.events.some((e) => e.code === 'VEHICLE_MOTION_PATTERN')).toBe(true);
+    expect(result.suspicionScore).toBeGreaterThanOrEqual(35);
+    expect(result.evidenceSummary).toContain('VEHICLE_MOTION_PATTERN');
+  });
+
+  it('flags duplicate sampleHash replay and synthetic repeated intervals', () => {
+    const points = [0, 5, 10, 15, 20, 25].map((s, idx) =>
+      makePoint(s, {
+        latitude: 35.6892 + idx * 0.00012,
+        distanceMeters: idx * 13.3,
+        steps: idx * 18,
+        sampleHash: idx <= 2 ? 'dup-hash-1' : `uniq-${idx}`,
+      }),
+    );
+    const result = service.evaluateMultiplayerTelemetry(points, {
+      raceType: RaceType.sprint,
+      durationMinutes: 10,
+    });
+
+    expect(result.events.some((e) => e.code === 'REPLAY_SUSPECTED')).toBe(true);
+    expect(result.events.some((e) => e.code === 'REPEATED_PATTERN_DETECTED')).toBe(true);
+  });
+
+  it('gracefully avoids gyroscope/step false positives when sensors are unavailable', () => {
+    const points = [0, 6, 12, 18].map((s) =>
+      makePoint(s, {
+        hasStepSensor: false,
+        hasGyroSensor: false,
+        steps: 0,
+        speedKmh: 10.5,
+      }),
+    );
+    const result = service.evaluateMultiplayerTelemetry(points, {
+      raceType: RaceType.sprint,
+      durationMinutes: 10,
+    });
+
+    expect(result.events.some((e) => e.code === 'VEHICLE_MOTION_PATTERN')).toBe(false);
+    expect(result.events.some((e) => e.code === 'GYRO_CADENCE_MISMATCH')).toBe(false);
+  });
 });

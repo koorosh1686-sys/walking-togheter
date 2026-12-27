@@ -1,0 +1,1547 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import {
+  AntiCheatRiskLevel,
+  EvidenceReviewStatus,
+  FriendshipStatus,
+  NotificationType,
+  Prisma,
+  RaceInvitationStatus,
+  RaceParticipantRole,
+  RaceRoomStatus,
+  RaceRoomVisibility,
+  RaceType,
+} from '@prisma/client';
+import * as crypto from 'crypto';
+import { AntiCheatService } from '../anti-cheat/anti-cheat.service';
+import { RawTelemetryPoint } from '../anti-cheat/anti-cheat.types';
+import { generateShortCode } from '../common/utils/code-generator.util';
+import { calculateLevelProgress } from '../common/utils/level.util';
+import { NotificationsService } from '../notifications/notifications.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
+import {
+  CreateRaceRoomDto,
+  CreateRoomInvitationsDto,
+  RaceRoomSampleDto,
+} from './dto/race-rooms.dto';
+
+const ROOM_WAIT_TTL_MS = 20 * 60 * 1000;
+const INVITE_TTL_MS = 10 * 60 * 1000;
+const COUNTDOWN_SECONDS = 5;
+const RAW_RETENTION_DAYS = 14;
+
+const ROOM_INCLUDE = {
+  creator: {
+    select: {
+      id: true,
+      displayName: true,
+      username: true,
+      level: true,
+      showOnlineStatus: true,
+    },
+  },
+  participants: {
+    where: { leftAt: null },
+    include: {
+      user: {
+        select: {
+          id: true,
+          displayName: true,
+          username: true,
+          level: true,
+          showOnlineStatus: true,
+        },
+      },
+    },
+    orderBy: { joinedAt: 'asc' as const },
+  },
+  invitations: {
+    where: { status: RaceInvitationStatus.PENDING },
+    include: {
+      invitee: {
+        select: {
+          id: true,
+          displayName: true,
+          username: true,
+          level: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.RaceRoomInclude;
+
+@Injectable()
+export class RaceRoomsService {
+  private readonly logger = new Logger(RaceRoomsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly antiCheat: AntiCheatService,
+    private readonly notifications: NotificationsService,
+    @Optional() private readonly realtime?: RealtimeGateway,
+  ) {}
+
+  async listPortalRooms(viewerId: string) {
+    const [friendRows, blockRows] = await Promise.all([
+      this.prisma.friendship.findMany({
+        where: {
+          status: FriendshipStatus.ACCEPTED,
+          OR: [{ requesterId: viewerId }, { addresseeId: viewerId }],
+        },
+        select: { requesterId: true, addresseeId: true },
+      }),
+      this.prisma.userBlock.findMany({
+        where: { OR: [{ blockerId: viewerId }, { blockedId: viewerId }] },
+        select: { blockerId: true, blockedId: true },
+      }),
+    ]);
+
+    const friendIds = friendRows.map((r) =>
+      r.requesterId === viewerId ? r.addresseeId : r.requesterId,
+    );
+    const blockedIds = blockRows.map((r) =>
+      r.blockerId === viewerId ? r.blockedId : r.blockerId,
+    );
+
+    const activeStatuses: RaceRoomStatus[] = [
+      RaceRoomStatus.WAITING_FOR_PLAYERS,
+      RaceRoomStatus.FULL,
+      RaceRoomStatus.READY,
+      RaceRoomStatus.COUNTDOWN,
+      RaceRoomStatus.IN_PROGRESS,
+    ];
+
+    const rooms = await this.prisma.raceRoom.findMany({
+      where: {
+        status: { in: activeStatuses },
+        ...(blockedIds.length > 0 ? { creatorId: { notIn: blockedIds } } : {}),
+        OR: [
+          { visibility: RaceRoomVisibility.PUBLIC, inviteOnly: false },
+          ...(friendIds.length > 0
+            ? [{ visibility: RaceRoomVisibility.FRIENDS_ONLY, creatorId: { in: friendIds } }]
+            : []),
+          { participants: { some: { userId: viewerId, leftAt: null } } },
+          {
+            invitations: {
+              some: {
+                inviteeId: viewerId,
+                status: RaceInvitationStatus.PENDING,
+                expiresAt: { gt: new Date() },
+              },
+            },
+          },
+        ],
+      },
+      include: ROOM_INCLUDE,
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+    });
+
+    return rooms.map((r) => this.formatRoom(r));
+  }
+
+  async listMyRooms(userId: string) {
+    const rooms = await this.prisma.raceRoom.findMany({
+      where: {
+        participants: { some: { userId } },
+      },
+      include: ROOM_INCLUDE,
+      orderBy: { updatedAt: 'desc' },
+      take: 30,
+    });
+    return rooms.map((r) => this.formatRoom(r));
+  }
+
+  async getRoom(viewerId: string, roomId: string) {
+    const room = await this.prisma.raceRoom.findUnique({
+      where: { id: roomId },
+      include: ROOM_INCLUDE,
+    });
+    if (!room) {
+      throw new NotFoundException('Race room not found.');
+    }
+
+    const isMember = room.participants.some((p) => p.userId === viewerId);
+    if (!isMember) {
+      await this.assertRoomVisibilityAccess(viewerId, room.id, room.creatorId, room.visibility);
+    }
+
+    return this.formatRoom(room);
+  }
+
+  async createRoom(creatorId: string, dto: CreateRaceRoomDto) {
+    const capacity = dto.capacity;
+    if (capacity < 2 || capacity > 4) {
+      throw new BadRequestException('Multiplayer room capacity must be 2, 3, or 4.');
+    }
+
+    const raceType = dto.race_type ?? RaceType.sprint;
+    const durationMinutes =
+      raceType === RaceType.endurance ? 1440 : Math.min(Math.max(dto.duration_minutes ?? 15, 5), 60);
+    const visibility = dto.visibility ?? RaceRoomVisibility.PUBLIC;
+    const inviteOnly = dto.invite_only ?? visibility === RaceRoomVisibility.PRIVATE;
+
+    let inviteCode = generateShortCode('RM', 6);
+    for (let i = 0; i < 6; i++) {
+      const exists = await this.prisma.raceRoom.findUnique({
+        where: { inviteCode },
+        select: { id: true },
+      });
+      if (!exists) break;
+      inviteCode = generateShortCode('RM', 6);
+    }
+
+    const created = await this.prisma.raceRoom.create({
+      data: {
+        creatorId,
+        roomName: dto.room_name.trim(),
+        raceType,
+        durationMinutes,
+        capacity,
+        visibility,
+        inviteOnly,
+        status: RaceRoomStatus.WAITING_FOR_PLAYERS,
+        inviteCode,
+        countdownSeconds: COUNTDOWN_SECONDS,
+        expiresAt: new Date(Date.now() + ROOM_WAIT_TTL_MS),
+        participants: {
+          create: {
+            userId: creatorId,
+            role: RaceParticipantRole.CREATOR,
+            isReady: false,
+            isConnected: true,
+          },
+        },
+      },
+      include: ROOM_INCLUDE,
+    });
+
+    const formatted = this.formatRoom(created);
+    if (visibility === RaceRoomVisibility.PUBLIC && !inviteOnly) {
+      this.realtime?.emitToPortal('race:room:created', formatted);
+    }
+    return formatted;
+  }
+
+  /**
+   * Atomic transactional join using a PostgreSQL row lock (`FOR UPDATE`) so
+   * concurrent join attempts can never exceed the room's 2-4 player capacity.
+   */
+  async joinRoom(
+    userId: string,
+    roomId: string,
+    opts: { fromInviteId?: string; viaCode?: boolean } = {},
+  ) {
+    const joined = await this.prisma.$transaction(async (tx) => {
+      // Lock the room row for update to serialize concurrent joins
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT "id" FROM "race_rooms" WHERE "id" = ${roomId}::uuid FOR UPDATE`;
+      }
+
+      const room = await tx.raceRoom.findUnique({
+        where: { id: roomId },
+        include: {
+          participants: { where: { leftAt: null } },
+        },
+      });
+
+      if (!room) {
+        throw new NotFoundException('Race room not found.');
+      }
+
+      const joinableStatuses: RaceRoomStatus[] = [
+        RaceRoomStatus.WAITING_FOR_PLAYERS,
+        RaceRoomStatus.FULL,
+      ];
+
+      // Already an active participant → idempotent return
+      const alreadyActive = room.participants.find((p) => p.userId === userId);
+      if (alreadyActive) {
+        return tx.raceRoom.findUnique({ where: { id: roomId }, include: ROOM_INCLUDE });
+      }
+
+      if (!joinableStatuses.includes(room.status)) {
+        throw new ConflictException(`Cannot join a race room with status ${room.status}.`);
+      }
+
+      if (room.expiresAt.getTime() <= Date.now()) {
+        await tx.raceRoom.update({
+          where: { id: roomId },
+          data: { status: RaceRoomStatus.EXPIRED },
+        });
+        throw new ConflictException('This race room has expired.');
+      }
+
+      if (room.participants.length >= room.capacity) {
+        throw new ConflictException('This race room is already full.');
+      }
+
+      // Check block relationship with room creator
+      const block = await tx.userBlock.findFirst({
+        where: {
+          OR: [
+            { blockerId: userId, blockedId: room.creatorId },
+            { blockerId: room.creatorId, blockedId: userId },
+          ],
+        },
+        select: { id: true },
+      });
+      if (block) {
+        throw new ForbiddenException('You cannot join this race room.');
+      }
+
+      // Enforce visibility/invite-only rules
+      if (!opts.fromInviteId && !opts.viaCode) {
+        if (room.inviteOnly || room.visibility === RaceRoomVisibility.PRIVATE) {
+          const invite = await tx.raceInvitation.findFirst({
+            where: {
+              roomId,
+              inviteeId: userId,
+              status: RaceInvitationStatus.PENDING,
+              expiresAt: { gt: new Date() },
+            },
+            select: { id: true },
+          });
+          if (!invite) {
+            throw new ForbiddenException('An invitation or invite code is required to join this room.');
+          }
+        } else if (room.visibility === RaceRoomVisibility.FRIENDS_ONLY) {
+          const friendship = await tx.friendship.findFirst({
+            where: {
+              status: FriendshipStatus.ACCEPTED,
+              OR: [
+                { requesterId: userId, addresseeId: room.creatorId },
+                { requesterId: room.creatorId, addresseeId: userId },
+              ],
+            },
+            select: { id: true },
+          });
+          if (!friendship) {
+            throw new ForbiddenException('This race room is for friends only.');
+          }
+        }
+      }
+
+      // Upsert participant (handles re-joining after having previously left)
+      await tx.raceRoomParticipant.upsert({
+        where: { roomId_userId: { roomId, userId } },
+        create: {
+          roomId,
+          userId,
+          role: RaceParticipantRole.PARTICIPANT,
+          isReady: false,
+          isConnected: true,
+        },
+        update: {
+          leftAt: null,
+          isReady: false,
+          isConnected: true,
+          disconnectedAt: null,
+          reconnectDeadlineAt: null,
+          joinedAt: new Date(),
+        },
+      });
+
+      if (opts.fromInviteId) {
+        await tx.raceInvitation.update({
+          where: { id: opts.fromInviteId },
+          data: { status: RaceInvitationStatus.ACCEPTED, respondedAt: new Date() },
+        });
+      } else {
+        await tx.raceInvitation.updateMany({
+          where: {
+            roomId,
+            inviteeId: userId,
+            status: RaceInvitationStatus.PENDING,
+          },
+          data: { status: RaceInvitationStatus.ACCEPTED, respondedAt: new Date() },
+        });
+      }
+
+      const newCount = room.participants.length + 1;
+      const nextStatus =
+        newCount >= room.capacity ? RaceRoomStatus.FULL : RaceRoomStatus.WAITING_FOR_PLAYERS;
+
+      await tx.raceRoom.update({
+        where: { id: roomId },
+        data: { status: nextStatus },
+      });
+
+      return tx.raceRoom.findUnique({ where: { id: roomId }, include: ROOM_INCLUDE });
+    });
+
+    const formatted = this.formatRoom(joined!);
+    this.realtime?.emitToRaceRoom(roomId, 'race:room:joined', {
+      room_id: roomId,
+      user_id: userId,
+      room: formatted,
+    });
+    this.realtime?.emitToRaceRoom(roomId, 'race:room:updated', formatted);
+    this.emitToPortalIfPublic(formatted, 'race:room:updated', formatted);
+    if (formatted.status === RaceRoomStatus.FULL) {
+      this.realtime?.emitToRaceRoom(roomId, 'race:room:full', formatted);
+    }
+    return formatted;
+  }
+
+  async joinByCode(userId: string, inviteCode: string) {
+    const code = inviteCode.trim().toUpperCase();
+    const room = await this.prisma.raceRoom.findUnique({
+      where: { inviteCode: code },
+      select: { id: true },
+    });
+    if (!room) {
+      throw new NotFoundException('No race room found with that invite code.');
+    }
+    return this.joinRoom(userId, room.id, { viaCode: true });
+  }
+
+  async leaveRoom(userId: string, roomId: string) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT "id" FROM "race_rooms" WHERE "id" = ${roomId}::uuid FOR UPDATE`;
+      }
+
+      const room = await tx.raceRoom.findUnique({
+        where: { id: roomId },
+        include: { participants: { where: { leftAt: null }, orderBy: { joinedAt: 'asc' } } },
+      });
+      if (!room) {
+        throw new NotFoundException('Race room not found.');
+      }
+
+      const me = room.participants.find((p) => p.userId === userId);
+      if (!me) {
+        throw new BadRequestException('You are not currently in this race room.');
+      }
+
+      if (
+        room.status === RaceRoomStatus.IN_PROGRESS ||
+        room.status === RaceRoomStatus.COMPLETED
+      ) {
+        throw new ConflictException('Cannot leave a race room that has already started.');
+      }
+
+      const now = new Date();
+      await tx.raceRoomParticipant.update({
+        where: { id: me.id },
+        data: { leftAt: now, isReady: false },
+      });
+
+      const remaining = room.participants.filter((p) => p.userId !== userId);
+      if (remaining.length === 0) {
+        await tx.raceRoom.update({
+          where: { id: roomId },
+          data: {
+            status: RaceRoomStatus.CANCELLED,
+            cancelledAt: now,
+            cancelReason: 'All participants left the room.',
+          },
+        });
+        await tx.raceInvitation.updateMany({
+          where: { roomId, status: RaceInvitationStatus.PENDING },
+          data: { status: RaceInvitationStatus.CANCELLED },
+        });
+      } else {
+        let newCreatorId = room.creatorId;
+        if (room.creatorId === userId) {
+          newCreatorId = remaining[0].userId;
+          await tx.raceRoomParticipant.update({
+            where: { id: remaining[0].id },
+            data: { role: RaceParticipantRole.CREATOR },
+          });
+        }
+        await tx.raceRoom.update({
+          where: { id: roomId },
+          data: {
+            creatorId: newCreatorId,
+            status: RaceRoomStatus.WAITING_FOR_PLAYERS,
+            countdownStartedAt: null,
+          },
+        });
+      }
+
+      return tx.raceRoom.findUnique({ where: { id: roomId }, include: ROOM_INCLUDE });
+    });
+
+    const formatted = this.formatRoom(result!);
+    this.realtime?.emitToRaceRoom(roomId, 'race:room:left', {
+      room_id: roomId,
+      user_id: userId,
+      room: formatted,
+    });
+    if (formatted.status === RaceRoomStatus.CANCELLED) {
+      this.realtime?.emitToRaceRoom(roomId, 'race:cancelled', formatted);
+      this.emitToPortalIfPublic(formatted, 'race:cancelled', formatted);
+    } else {
+      this.realtime?.emitToRaceRoom(roomId, 'race:room:updated', formatted);
+      this.emitToPortalIfPublic(formatted, 'race:room:updated', formatted);
+    }
+    return formatted;
+  }
+
+  async setReady(userId: string, roomId: string, isReady: boolean) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT "id" FROM "race_rooms" WHERE "id" = ${roomId}::uuid FOR UPDATE`;
+      }
+
+      const room = await tx.raceRoom.findUnique({
+        where: { id: roomId },
+        include: { participants: { where: { leftAt: null } } },
+      });
+      if (!room) {
+        throw new NotFoundException('Race room not found.');
+      }
+
+      const allowed: RaceRoomStatus[] = [
+        RaceRoomStatus.WAITING_FOR_PLAYERS,
+        RaceRoomStatus.FULL,
+        RaceRoomStatus.READY,
+      ];
+      if (!allowed.includes(room.status)) {
+        throw new ConflictException(`Cannot change ready state while room is ${room.status}.`);
+      }
+
+      const me = room.participants.find((p) => p.userId === userId);
+      if (!me) {
+        throw new ForbiddenException('You are not a participant in this race room.');
+      }
+
+      await tx.raceRoomParticipant.update({
+        where: { id: me.id },
+        data: { isReady },
+      });
+
+      const refreshed = await tx.raceRoomParticipant.findMany({
+        where: { roomId, leftAt: null },
+      });
+      const allReady = refreshed.length >= 2 && refreshed.every((p) => p.isReady);
+      const isFull = refreshed.length >= room.capacity;
+
+      let nextStatus = room.status;
+      let countdownStartedAt: Date | null = room.countdownStartedAt;
+
+      if (allReady && isFull) {
+        nextStatus = RaceRoomStatus.COUNTDOWN;
+        countdownStartedAt = new Date();
+      } else if (allReady) {
+        nextStatus = RaceRoomStatus.READY;
+      } else if (isFull) {
+        nextStatus = RaceRoomStatus.FULL;
+        countdownStartedAt = null;
+      } else {
+        nextStatus = RaceRoomStatus.WAITING_FOR_PLAYERS;
+        countdownStartedAt = null;
+      }
+
+      await tx.raceRoom.update({
+        where: { id: roomId },
+        data: { status: nextStatus, countdownStartedAt },
+      });
+
+      return tx.raceRoom.findUnique({ where: { id: roomId }, include: ROOM_INCLUDE });
+    });
+
+    const formatted = this.formatRoom(updated!);
+    this.realtime?.emitToRaceRoom(roomId, 'race:room:ready', {
+      room_id: roomId,
+      user_id: userId,
+      is_ready: isReady,
+      room: formatted,
+    });
+    this.realtime?.emitToRaceRoom(roomId, 'race:room:updated', formatted);
+    this.emitToPortalIfPublic(formatted, 'race:room:updated', formatted);
+
+    if (formatted.status === RaceRoomStatus.COUNTDOWN) {
+      this.realtime?.emitToRaceRoom(roomId, 'race:countdown', {
+        room_id: roomId,
+        countdown_seconds: formatted.countdown_seconds,
+        countdown_started_at: formatted.countdown_started_at,
+      });
+    }
+
+    return formatted;
+  }
+
+  async startCountdownEarly(userId: string, roomId: string) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT "id" FROM "race_rooms" WHERE "id" = ${roomId}::uuid FOR UPDATE`;
+      }
+      const room = await tx.raceRoom.findUnique({
+        where: { id: roomId },
+        include: { participants: { where: { leftAt: null } } },
+      });
+      if (!room) throw new NotFoundException('Race room not found.');
+      if (room.creatorId !== userId) {
+        throw new ForbiddenException('Only the room creator can start the race early.');
+      }
+      if (room.participants.length < 2) {
+        throw new BadRequestException('At least 2 players are required to start.');
+      }
+      const allowed: RaceRoomStatus[] = [
+        RaceRoomStatus.WAITING_FOR_PLAYERS,
+        RaceRoomStatus.FULL,
+        RaceRoomStatus.READY,
+      ];
+      if (!allowed.includes(room.status)) {
+        throw new ConflictException(`Room cannot start from status ${room.status}.`);
+      }
+
+      await tx.raceRoom.update({
+        where: { id: roomId },
+        data: {
+          status: RaceRoomStatus.COUNTDOWN,
+          countdownStartedAt: new Date(),
+        },
+      });
+      return tx.raceRoom.findUnique({ where: { id: roomId }, include: ROOM_INCLUDE });
+    });
+
+    const formatted = this.formatRoom(updated!);
+    this.realtime?.emitToRaceRoom(roomId, 'race:countdown', {
+      room_id: roomId,
+      countdown_seconds: formatted.countdown_seconds,
+      countdown_started_at: formatted.countdown_started_at,
+    });
+    this.realtime?.emitToRaceRoom(roomId, 'race:room:updated', formatted);
+    this.emitToPortalIfPublic(formatted, 'race:room:updated', formatted);
+    return formatted;
+  }
+
+  async cancelRoom(userId: string, roomId: string) {
+    const room = await this.prisma.raceRoom.findUnique({ where: { id: roomId } });
+    if (!room) throw new NotFoundException('Race room not found.');
+    if (room.creatorId !== userId) {
+      throw new ForbiddenException('Only the room creator can cancel this room.');
+    }
+    if (
+      room.status === RaceRoomStatus.IN_PROGRESS ||
+      room.status === RaceRoomStatus.COMPLETED
+    ) {
+      throw new ConflictException('Cannot cancel a race that has already started or finished.');
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.raceInvitation.updateMany({
+        where: { roomId, status: RaceInvitationStatus.PENDING },
+        data: { status: RaceInvitationStatus.CANCELLED },
+      });
+      return tx.raceRoom.update({
+        where: { id: roomId },
+        data: {
+          status: RaceRoomStatus.CANCELLED,
+          cancelledAt: new Date(),
+          cancelReason: 'Cancelled by room creator.',
+        },
+        include: ROOM_INCLUDE,
+      });
+    });
+
+    const formatted = this.formatRoom(updated);
+    this.realtime?.emitToRaceRoom(roomId, 'race:cancelled', formatted);
+    this.emitToPortalIfPublic(formatted, 'race:cancelled', formatted);
+    return formatted;
+  }
+
+  async sendInvitations(
+    inviterId: string,
+    roomId: string,
+    dto: CreateRoomInvitationsDto,
+  ) {
+    const room = await this.prisma.raceRoom.findUnique({
+      where: { id: roomId },
+      include: {
+        creator: { select: { id: true, displayName: true } },
+        participants: { where: { leftAt: null } },
+      },
+    });
+    if (!room) throw new NotFoundException('Race room not found.');
+
+    const isMember = room.participants.some((p) => p.userId === inviterId);
+    if (!isMember) {
+      throw new ForbiddenException('Only room participants can invite players.');
+    }
+    if (
+      room.status !== RaceRoomStatus.WAITING_FOR_PLAYERS &&
+      room.status !== RaceRoomStatus.FULL
+    ) {
+      throw new ConflictException('Invitations can only be sent before the race starts.');
+    }
+
+    const inviter = await this.prisma.user.findUnique({
+      where: { id: inviterId },
+      select: { displayName: true },
+    });
+
+    const uniqueIds = Array.from(new Set(dto.invitee_ids.filter((id) => id !== inviterId)));
+    const createdInvites = [];
+    const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
+
+    for (const inviteeId of uniqueIds) {
+      const target = await this.prisma.user.findUnique({
+        where: { id: inviteeId },
+        select: { id: true, isGuest: true },
+      });
+      if (!target || target.isGuest) continue;
+
+      const blocked = await this.prisma.userBlock.findFirst({
+        where: {
+          OR: [
+            { blockerId: inviterId, blockedId: inviteeId },
+            { blockerId: inviteeId, blockedId: inviterId },
+          ],
+        },
+        select: { id: true },
+      });
+      if (blocked) continue;
+
+      const existingMember = room.participants.some((p) => p.userId === inviteeId);
+      if (existingMember) continue;
+
+      const existingInvite = await this.prisma.raceInvitation.findFirst({
+        where: {
+          roomId,
+          inviteeId,
+          status: RaceInvitationStatus.PENDING,
+          expiresAt: { gt: new Date() },
+        },
+      });
+      if (existingInvite) {
+        createdInvites.push(existingInvite);
+        continue;
+      }
+
+      const invite = await this.prisma.raceInvitation.create({
+        data: {
+          roomId,
+          inviterId,
+          inviteeId,
+          message: dto.message?.trim() || null,
+          expiresAt,
+        },
+      });
+      createdInvites.push(invite);
+
+      const payload = {
+        id: invite.id,
+        room_id: roomId,
+        room_name: room.roomName,
+        race_type: room.raceType,
+        capacity: room.capacity,
+        duration_minutes: room.durationMinutes,
+        inviter_id: inviterId,
+        inviter_name: inviter?.displayName ?? 'Runner',
+        message: invite.message,
+        expires_at: invite.expiresAt.toISOString(),
+        created_at: invite.createdAt.toISOString(),
+      };
+
+      this.realtime?.emitToUser(inviteeId, 'race:invitation:new', payload);
+      await this.notifications.notifyUsers({
+        userIds: [inviteeId],
+        type: NotificationType.RACE_INVITE,
+        title: 'Race invitation',
+        body: `${inviter?.displayName ?? 'A runner'} invited you to "${room.roomName}".`,
+        channelId: 'walking_together_races',
+        data: { roomId, invitationId: invite.id, screen: 'race_portal' },
+      });
+    }
+
+    return {
+      sent_count: createdInvites.length,
+      invitations: createdInvites.map((i) => ({
+        id: i.id,
+        room_id: i.roomId,
+        invitee_id: i.inviteeId,
+        status: i.status,
+        expires_at: i.expiresAt.toISOString(),
+      })),
+    };
+  }
+
+  async listPendingInvitations(userId: string) {
+    const rows = await this.prisma.raceInvitation.findMany({
+      where: {
+        inviteeId: userId,
+        status: RaceInvitationStatus.PENDING,
+        expiresAt: { gt: new Date() },
+        room: {
+          status: {
+            in: [RaceRoomStatus.WAITING_FOR_PLAYERS, RaceRoomStatus.FULL],
+          },
+        },
+      },
+      include: {
+        inviter: {
+          select: {
+            id: true,
+            displayName: true,
+            username: true,
+            level: true,
+          },
+        },
+        room: {
+          include: {
+            participants: { where: { leftAt: null }, select: { id: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return rows.map((r) => ({
+      id: r.id,
+      room_id: r.roomId,
+      room_name: r.room.roomName,
+      race_type: r.room.raceType,
+      duration_minutes: r.room.durationMinutes,
+      capacity: r.room.capacity,
+      participant_count: r.room.participants.length,
+      status: r.status,
+      message: r.message,
+      inviter: {
+        id: r.inviter.id,
+        display_name: r.inviter.displayName,
+        username: r.inviter.username,
+        level: r.inviter.level,
+      },
+      expires_at: r.expiresAt.toISOString(),
+      created_at: r.createdAt.toISOString(),
+    }));
+  }
+
+  async respondToInvitation(userId: string, invitationId: string, accept: boolean) {
+    const invite = await this.prisma.raceInvitation.findUnique({
+      where: { id: invitationId },
+    });
+    if (!invite) {
+      throw new NotFoundException('Race invitation not found.');
+    }
+    if (invite.inviteeId !== userId) {
+      throw new ForbiddenException('Only the invited player can respond.');
+    }
+    if (invite.status !== RaceInvitationStatus.PENDING) {
+      throw new ConflictException(`Invitation is already ${invite.status}.`);
+    }
+    if (invite.expiresAt.getTime() <= Date.now()) {
+      await this.prisma.raceInvitation.update({
+        where: { id: invitationId },
+        data: { status: RaceInvitationStatus.EXPIRED },
+      });
+      throw new ConflictException('This race invitation has expired.');
+    }
+
+    if (!accept) {
+      await this.prisma.raceInvitation.update({
+        where: { id: invitationId },
+        data: { status: RaceInvitationStatus.DECLINED, respondedAt: new Date() },
+      });
+      return { declined: true, invitation_id: invitationId };
+    }
+
+    const room = await this.joinRoom(userId, invite.roomId, {
+      fromInviteId: invitationId,
+    });
+    return { accepted: true, invitation_id: invitationId, room };
+  }
+
+  /**
+   * Ingests validated multiplayer telemetry samples, rejects duplicates/out-of-order
+   * replays, runs multi-signal anti-cheat evaluation, stores evidence if flagged, and
+   * broadcasts live participant standings.
+   */
+  async submitSamples(userId: string, roomId: string, samples: RaceRoomSampleDto[]) {
+    const room = await this.prisma.raceRoom.findUnique({
+      where: { id: roomId },
+      include: { participants: { where: { leftAt: null } } },
+    });
+    if (!room) throw new NotFoundException('Race room not found.');
+    if (room.status !== RaceRoomStatus.IN_PROGRESS) {
+      throw new ConflictException('Telemetry samples are only accepted while the race is in progress.');
+    }
+
+    const participant = room.participants.find((p) => p.userId === userId);
+    if (!participant) {
+      throw new ForbiddenException('You are not a participant in this race room.');
+    }
+
+    if (participant.disqualified) {
+      return {
+        accepted_count: 0,
+        rejected_count: samples.length,
+        disqualified: true,
+        risk_level: AntiCheatRiskLevel.DISQUALIFIED,
+        disqualification_reason:
+          participant.disqualificationReason ?? 'Fair-play verification failed.',
+      };
+    }
+
+    const sortedSamples = [...samples].sort((a, b) => a.sequence - b.sequence);
+    let lastSequence = participant.lastSequence;
+    let acceptedCount = 0;
+    let rejectedCount = 0;
+    const expiresAt = new Date(Date.now() + RAW_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+
+    const lastStored = await this.prisma.raceProgressPoint.findFirst({
+      where: { roomId, userId },
+      orderBy: { recordedAt: 'desc' },
+    });
+    let prevPoint: RawTelemetryPoint | null = lastStored
+      ? {
+          recordedAt: lastStored.recordedAt,
+          latitude: lastStored.latitude,
+          longitude: lastStored.longitude,
+          accuracy: lastStored.accuracy,
+          distanceMeters: lastStored.distanceMeters,
+          steps: lastStored.steps,
+          calories: lastStored.calories,
+          speedKmh: lastStored.speedKmh,
+          accelerationMagnitude: lastStored.accelerationMagnitude,
+          accelerometerFreqHz: lastStored.accelerometerFreqHz,
+          gyroMagnitude: lastStored.gyroMagnitude,
+          activityType: lastStored.activityType,
+          sequence: lastStored.sequence,
+          sampleHash: lastStored.sampleHash,
+          hasStepSensor: lastStored.hasStepSensor,
+          hasGyroSensor: lastStored.hasGyroSensor,
+          mockLocation: lastStored.mockLocation,
+          provider: lastStored.provider,
+        }
+      : null;
+
+    for (const s of sortedSamples) {
+      const recordedAt = new Date(s.recorded_at);
+      if (Number.isNaN(recordedAt.getTime()) || s.sequence <= lastSequence) {
+        rejectedCount++;
+        continue;
+      }
+
+      const sampleHash = crypto
+        .createHash('sha256')
+        .update(
+          `${roomId}:${userId}:${s.sequence}:${s.recorded_at}:${s.latitude.toFixed(6)}:${s.longitude.toFixed(6)}:${s.distance_meters.toFixed(1)}`,
+        )
+        .digest('hex');
+
+      const candidate: RawTelemetryPoint = {
+        recordedAt,
+        latitude: s.latitude,
+        longitude: s.longitude,
+        accuracy: s.accuracy,
+        distanceMeters: s.distance_meters,
+        steps: s.steps,
+        calories: s.calories,
+        speedKmh: s.speed_kmh,
+        accelerationMagnitude: s.acceleration_magnitude,
+        accelerometerFreqHz: s.accelerometer_freq_hz ?? null,
+        gyroMagnitude: s.gyro_magnitude ?? null,
+        activityType: s.activity_type ?? null,
+        sequence: s.sequence,
+        sampleHash,
+        hasStepSensor: s.has_step_sensor ?? null,
+        hasGyroSensor: s.has_gyro_sensor ?? null,
+        mockLocation: Boolean(s.mock_location),
+        provider: s.provider ?? 'gps',
+      };
+
+      const quickCheck = this.antiCheat.validateProgressPoint(prevPoint, candidate);
+      if (!quickCheck.valid) {
+        rejectedCount++;
+        continue;
+      }
+
+      try {
+        await this.prisma.raceProgressPoint.create({
+          data: {
+            roomId,
+            userId,
+            recordedAt,
+            latitude: s.latitude,
+            longitude: s.longitude,
+            accuracy: s.accuracy,
+            distanceMeters: s.distance_meters,
+            steps: s.steps,
+            calories: s.calories,
+            speedKmh: s.speed_kmh,
+            accelerationMagnitude: s.acceleration_magnitude,
+            accelerometerFreqHz: s.accelerometer_freq_hz ?? null,
+            gyroMagnitude: s.gyro_magnitude ?? null,
+            activityType: s.activity_type ?? null,
+            sequence: s.sequence,
+            sampleHash,
+            validationStatus: 'ACCEPTED',
+            hasStepSensor: s.has_step_sensor ?? null,
+            hasGyroSensor: s.has_gyro_sensor ?? null,
+            mockLocation: Boolean(s.mock_location),
+            provider: s.provider ?? 'gps',
+            clientSuspicionScore: s.client_suspicion_score ?? null,
+            isFinal: Boolean(s.is_final),
+            expiresAt,
+          },
+        });
+        acceptedCount++;
+        lastSequence = s.sequence;
+        prevPoint = candidate;
+      } catch (err) {
+        if (
+          err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === 'P2002'
+        ) {
+          rejectedCount++;
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    // Re-evaluate participant with full multi-signal anti-cheat engine
+    const allPoints = await this.prisma.raceProgressPoint.findMany({
+      where: { roomId, userId },
+      orderBy: { recordedAt: 'asc' },
+    });
+    const evalResult = this.antiCheat.evaluateMultiplayerTelemetry(
+      allPoints.map((p) => ({
+        recordedAt: p.recordedAt,
+        latitude: p.latitude,
+        longitude: p.longitude,
+        accuracy: p.accuracy,
+        distanceMeters: p.distanceMeters,
+        steps: p.steps,
+        calories: p.calories,
+        speedKmh: p.speedKmh,
+        accelerationMagnitude: p.accelerationMagnitude,
+        accelerometerFreqHz: p.accelerometerFreqHz,
+        gyroMagnitude: p.gyroMagnitude,
+        activityType: p.activityType,
+        sequence: p.sequence,
+        sampleHash: p.sampleHash,
+        hasStepSensor: p.hasStepSensor,
+        hasGyroSensor: p.hasGyroSensor,
+        mockLocation: p.mockLocation,
+        provider: p.provider,
+      })),
+      {
+        raceType: room.raceType,
+        durationMinutes: room.durationMinutes,
+        startTime: room.startedAt,
+      },
+    );
+
+    const elapsedSec = room.startedAt
+      ? Math.max(1, (Date.now() - room.startedAt.getTime()) / 1000)
+      : 1;
+    const avgSpeedKmh = Number(((evalResult.verifiedDistanceMeters / elapsedSec) * 3.6).toFixed(2));
+
+    await this.prisma.raceRoomParticipant.update({
+      where: { id: participant.id },
+      data: {
+        lastSequence,
+        lastSampleAt: prevPoint?.recordedAt ?? participant.lastSampleAt,
+        validatedDistanceMeters: evalResult.disqualified
+          ? participant.validatedDistanceMeters
+          : evalResult.verifiedDistanceMeters,
+        steps: evalResult.disqualified ? participant.steps : evalResult.verifiedSteps,
+        calories: evalResult.disqualified
+          ? participant.calories
+          : evalResult.verifiedCalories,
+        avgSpeedKmh,
+        trackingQuality: evalResult.trackingQuality,
+        suspicionScore: evalResult.suspicionScore,
+        antiCheatRiskLevel: evalResult.riskLevel,
+        disqualified: evalResult.disqualified,
+        disqualificationReason: evalResult.disqualificationReason,
+        isConnected: true,
+        disconnectedAt: null,
+        reconnectDeadlineAt: null,
+      },
+    });
+
+    if (evalResult.riskLevel !== AntiCheatRiskLevel.NORMAL) {
+      const reviewStatus =
+        evalResult.riskLevel === AntiCheatRiskLevel.UNDER_REVIEW
+          ? EvidenceReviewStatus.PENDING_REVIEW
+          : EvidenceReviewStatus.AUTO_FLAGGED;
+      const evidencePayload = {
+        riskLevel: evalResult.riskLevel,
+        suspicionScore: evalResult.suspicionScore,
+        confidence: evalResult.confidence,
+        signals: evalResult.events as unknown as Prisma.InputJsonValue,
+        evidenceSummary: evalResult.evidenceSummary.slice(0, 600),
+        reviewStatus,
+      };
+      const existingEvidence = await this.prisma.antiCheatEvidence.findFirst({
+        where: {
+          roomId,
+          userId,
+          reviewStatus: {
+            in: [EvidenceReviewStatus.AUTO_FLAGGED, EvidenceReviewStatus.PENDING_REVIEW],
+          },
+        },
+        select: { id: true },
+      });
+      if (existingEvidence) {
+        await this.prisma.antiCheatEvidence.update({
+          where: { id: existingEvidence.id },
+          data: evidencePayload,
+        });
+      } else {
+        await this.prisma.antiCheatEvidence.create({
+          data: {
+            roomId,
+            userId,
+            ...evidencePayload,
+          },
+        });
+      }
+    }
+
+    this.realtime?.emitToRaceRoom(roomId, 'race:participant:updated', {
+      room_id: roomId,
+      user_id: userId,
+      distance_meters: evalResult.disqualified
+        ? participant.validatedDistanceMeters
+        : evalResult.verifiedDistanceMeters,
+      steps: evalResult.disqualified ? participant.steps : evalResult.verifiedSteps,
+      calories: evalResult.disqualified
+        ? participant.calories
+        : evalResult.verifiedCalories,
+      avg_speed_kmh: avgSpeedKmh,
+      tracking_quality: evalResult.trackingQuality,
+      risk_level: evalResult.riskLevel,
+      disqualified: evalResult.disqualified,
+      disqualification_reason: evalResult.disqualificationReason,
+    });
+
+    return {
+      accepted_count: acceptedCount,
+      rejected_count: rejectedCount,
+      validated_distance_meters: evalResult.disqualified
+        ? participant.validatedDistanceMeters
+        : evalResult.verifiedDistanceMeters,
+      steps: evalResult.disqualified ? participant.steps : evalResult.verifiedSteps,
+      calories: evalResult.disqualified
+        ? participant.calories
+        : evalResult.verifiedCalories,
+      tracking_quality: evalResult.trackingQuality,
+      risk_level: evalResult.riskLevel,
+      disqualified: evalResult.disqualified,
+      disqualification_reason: evalResult.disqualificationReason,
+    };
+  }
+
+  async finishRoom(userId: string, roomId: string) {
+    const room = await this.prisma.raceRoom.findUnique({
+      where: { id: roomId },
+      include: { participants: { where: { leftAt: null } } },
+    });
+    if (!room) throw new NotFoundException('Race room not found.');
+
+    const me = room.participants.find((p) => p.userId === userId);
+    if (!me) {
+      throw new ForbiddenException('You are not a participant in this race room.');
+    }
+
+    if (room.status === RaceRoomStatus.COMPLETED) {
+      return this.getRoomResults(userId, roomId);
+    }
+
+    await this.prisma.raceRoomParticipant.update({
+      where: { id: me.id },
+      data: { resultSubmitted: true, finishedAt: new Date() },
+    });
+
+    const refreshed = await this.prisma.raceRoomParticipant.findMany({
+      where: { roomId, leftAt: null },
+    });
+    const allSubmitted = refreshed.every((p) => p.resultSubmitted || p.disqualified);
+    if (allSubmitted) {
+      await this.finalizeRoom(roomId);
+    }
+
+    return this.getRoomResults(userId, roomId);
+  }
+
+  /**
+   * Idempotent room finalization creating authoritative RaceResult records,
+   * excluding disqualified / UNDER_REVIEW players from wins/stats/rankings.
+   */
+  async finalizeRoom(roomId: string) {
+    const finalized = await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT "id" FROM "race_rooms" WHERE "id" = ${roomId}::uuid FOR UPDATE`;
+      }
+
+      const room = await tx.raceRoom.findUnique({
+        where: { id: roomId },
+        include: { participants: { where: { leftAt: null } } },
+      });
+      if (!room || room.status === RaceRoomStatus.COMPLETED) {
+        return null;
+      }
+
+      const durationSeconds = room.startedAt
+        ? Math.max(1, Math.round((Date.now() - room.startedAt.getTime()) / 1000))
+        : room.durationMinutes * 60;
+
+      const eligible = room.participants
+        .filter((p) => !p.disqualified && p.antiCheatRiskLevel !== AntiCheatRiskLevel.UNDER_REVIEW)
+        .sort((a, b) => b.validatedDistanceMeters - a.validatedDistanceMeters);
+
+      const posMap = new Map<string, number>();
+      eligible.forEach((p, idx) => posMap.set(p.userId, idx + 1));
+      const winnerId = eligible[0]?.userId ?? null;
+
+      for (const p of room.participants) {
+        const position = posMap.get(p.userId) ?? null;
+        const countedTowardStats =
+          !p.disqualified && p.antiCheatRiskLevel !== AntiCheatRiskLevel.UNDER_REVIEW;
+
+        await tx.raceRoomParticipant.update({
+          where: { id: p.id },
+          data: { finalPosition: position, finishedAt: p.finishedAt ?? new Date() },
+        });
+
+        await tx.raceResult.upsert({
+          where: { roomId_userId: { roomId, userId: p.userId } },
+          create: {
+            roomId,
+            userId: p.userId,
+            finalPosition: position,
+            distanceMeters: p.validatedDistanceMeters,
+            steps: p.steps,
+            calories: p.calories,
+            avgSpeedKmh: p.avgSpeedKmh,
+            durationSeconds,
+            antiCheatRiskLevel: p.antiCheatRiskLevel,
+            suspicionScore: p.suspicionScore,
+            disqualified: p.disqualified,
+            disqualificationReason: p.disqualificationReason,
+            countedTowardStats,
+          },
+          update: {
+            finalPosition: position,
+            distanceMeters: p.validatedDistanceMeters,
+            steps: p.steps,
+            calories: p.calories,
+            avgSpeedKmh: p.avgSpeedKmh,
+            antiCheatRiskLevel: p.antiCheatRiskLevel,
+            suspicionScore: p.suspicionScore,
+            disqualified: p.disqualified,
+            disqualificationReason: p.disqualificationReason,
+            countedTowardStats,
+          },
+        });
+
+        if (!room.statsApplied && countedTowardStats) {
+          const user = await tx.user.findUnique({ where: { id: p.userId } });
+          if (user) {
+            const newDistance = user.totalDistanceMeters + p.validatedDistanceMeters;
+            const levelProgress = calculateLevelProgress(newDistance);
+            await tx.user.update({
+              where: { id: p.userId },
+              data: {
+                totalDistanceMeters: newDistance,
+                totalCalories: user.totalCalories + p.calories,
+                racesCompleted: user.racesCompleted + 1,
+                totalWins: user.totalWins + (winnerId === p.userId ? 1 : 0),
+                level: levelProgress.level,
+              },
+            });
+          }
+        }
+      }
+
+      return tx.raceRoom.update({
+        where: { id: roomId },
+        data: {
+          status: RaceRoomStatus.COMPLETED,
+          endedAt: room.endedAt ?? new Date(),
+          winnerId,
+          statsApplied: true,
+        },
+        include: ROOM_INCLUDE,
+      });
+    });
+
+    if (finalized) {
+      const results = await this.buildResultsPayload(roomId);
+      this.realtime?.emitToRaceRoom(roomId, 'race:finished', {
+        room_id: roomId,
+        winner_id: finalized.winnerId,
+        results,
+      });
+      this.emitToPortalIfPublic(finalized, 'race:finished', {
+        room_id: roomId,
+        winner_id: finalized.winnerId,
+      });
+    }
+
+    return finalized;
+  }
+
+  async getRoomResults(viewerId: string, roomId: string) {
+    const room = await this.prisma.raceRoom.findUnique({
+      where: { id: roomId },
+      include: { participants: true },
+    });
+    if (!room) throw new NotFoundException('Race room not found.');
+    const isMember = room.participants.some((p) => p.userId === viewerId);
+    if (!isMember) {
+      await this.assertRoomVisibilityAccess(viewerId, room.id, room.creatorId, room.visibility);
+    }
+    return {
+      room_id: room.id,
+      room_name: room.roomName,
+      status: room.status,
+      winner_id: room.winnerId,
+      started_at: room.startedAt?.toISOString() ?? null,
+      ended_at: room.endedAt?.toISOString() ?? null,
+      results: await this.buildResultsPayload(roomId),
+    };
+  }
+
+  /**
+   * Periodic lifecycle tick: transitions COUNTDOWN → IN_PROGRESS, finalizes elapsed
+   * IN_PROGRESS rooms, and expires stale waiting rooms & pending invitations.
+   */
+  async processLifecycleTick() {
+    const now = new Date();
+    let startedCount = 0;
+    let finalizedCount = 0;
+    let expiredCount = 0;
+
+    // 1. Transition COUNTDOWN → IN_PROGRESS when countdown elapses
+    const countingDown = await this.prisma.raceRoom.findMany({
+      where: {
+        status: RaceRoomStatus.COUNTDOWN,
+        countdownStartedAt: { not: null },
+      },
+      include: ROOM_INCLUDE,
+    });
+    for (const room of countingDown) {
+      const startAt =
+        (room.countdownStartedAt?.getTime() ?? now.getTime()) +
+        room.countdownSeconds * 1000;
+      if (now.getTime() >= startAt) {
+        const endAt = new Date(now.getTime() + room.durationMinutes * 60 * 1000);
+        const claimed = await this.prisma.raceRoom.updateMany({
+          where: { id: room.id, status: RaceRoomStatus.COUNTDOWN },
+          data: {
+            status: RaceRoomStatus.IN_PROGRESS,
+            startedAt: now,
+            endedAt: endAt,
+          },
+        });
+        if (claimed.count === 0) continue;
+        const started = await this.prisma.raceRoom.findUnique({
+          where: { id: room.id },
+          include: ROOM_INCLUDE,
+        });
+        if (!started) continue;
+        const formatted = this.formatRoom(started);
+        this.realtime?.emitToRaceRoom(room.id, 'race:started', formatted);
+        this.emitToPortalIfPublic(formatted, 'race:room:updated', formatted);
+        startedCount++;
+      }
+    }
+
+    // 2. Finalize elapsed IN_PROGRESS rooms
+    const elapsed = await this.prisma.raceRoom.findMany({
+      where: {
+        status: RaceRoomStatus.IN_PROGRESS,
+        endedAt: { lte: now },
+      },
+      select: { id: true },
+    });
+    for (const r of elapsed) {
+      const fin = await this.finalizeRoom(r.id);
+      if (fin) finalizedCount++;
+    }
+
+    // 3. Expire stale waiting rooms
+    const stale = await this.prisma.raceRoom.findMany({
+      where: {
+        status: {
+          in: [RaceRoomStatus.WAITING_FOR_PLAYERS, RaceRoomStatus.FULL],
+        },
+        expiresAt: { lte: now },
+      },
+      select: { id: true },
+    });
+    for (const r of stale) {
+      const updated = await this.prisma.raceRoom.update({
+        where: { id: r.id },
+        data: { status: RaceRoomStatus.EXPIRED },
+        select: { visibility: true, inviteOnly: true },
+      });
+      this.realtime?.emitToRaceRoom(r.id, 'race:cancelled', {
+        room_id: r.id,
+        status: RaceRoomStatus.EXPIRED,
+        reason: 'Room expired while waiting for players.',
+      });
+      this.emitToPortalIfPublic(
+        { visibility: updated.visibility, invite_only: updated.inviteOnly },
+        'race:cancelled',
+        {
+          room_id: r.id,
+          status: RaceRoomStatus.EXPIRED,
+        },
+      );
+      expiredCount++;
+    }
+
+    // 4. Expire stale pending invitations
+    await this.prisma.raceInvitation.updateMany({
+      where: {
+        status: RaceInvitationStatus.PENDING,
+        expiresAt: { lte: now },
+      },
+      data: { status: RaceInvitationStatus.EXPIRED },
+    });
+
+    return { startedCount, finalizedCount, expiredCount };
+  }
+
+  private async buildResultsPayload(roomId: string) {
+    const rows = await this.prisma.raceResult.findMany({
+      where: { roomId },
+      include: {
+        user: {
+          select: {
+            id: true,
+            displayName: true,
+            username: true,
+            level: true,
+          },
+        },
+      },
+      orderBy: [{ disqualified: 'asc' }, { finalPosition: 'asc' }, { distanceMeters: 'desc' }],
+    });
+
+    return rows.map((r) => ({
+      user_id: r.userId,
+      display_name: r.user.displayName,
+      username: r.user.username,
+      level: r.user.level,
+      final_position: r.finalPosition,
+      distance_meters: Number(r.distanceMeters.toFixed(1)),
+      steps: r.steps,
+      calories: Number(r.calories.toFixed(1)),
+      avg_speed_kmh: Number(r.avgSpeedKmh.toFixed(2)),
+      duration_seconds: r.durationSeconds,
+      risk_level: r.antiCheatRiskLevel,
+      disqualified: r.disqualified,
+      disqualification_reason: r.disqualificationReason,
+      counted_toward_stats: r.countedTowardStats,
+      completed_at: r.completedAt.toISOString(),
+    }));
+  }
+
+  private formatRoom(room: Prisma.RaceRoomGetPayload<{ include: typeof ROOM_INCLUDE }>) {
+    return {
+      id: room.id,
+      room_name: room.roomName,
+      race_type: room.raceType,
+      duration_minutes: room.durationMinutes,
+      capacity: room.capacity,
+      participant_count: room.participants.length,
+      visibility: room.visibility,
+      invite_only: room.inviteOnly,
+      status: room.status,
+      invite_code: room.inviteCode,
+      countdown_seconds: room.countdownSeconds,
+      countdown_started_at: room.countdownStartedAt?.toISOString() ?? null,
+      started_at: room.startedAt?.toISOString() ?? null,
+      ended_at: room.endedAt?.toISOString() ?? null,
+      expires_at: room.expiresAt.toISOString(),
+      winner_id: room.winnerId,
+      creator: {
+        id: room.creator.id,
+        display_name: room.creator.displayName,
+        username: room.creator.username,
+        level: room.creator.level,
+        online: room.creator.showOnlineStatus
+          ? (this.realtime?.isUserOnline(room.creator.id) ?? false)
+          : false,
+      },
+      participants: room.participants.map((p) => ({
+        user_id: p.userId,
+        display_name: p.user.displayName,
+        username: p.user.username,
+        level: p.user.level,
+        role: p.role,
+        is_ready: p.isReady,
+        is_connected: p.isConnected,
+        online: p.user.showOnlineStatus
+          ? (this.realtime?.isUserOnline(p.userId) ?? false)
+          : false,
+        distance_meters: Number(p.validatedDistanceMeters.toFixed(1)),
+        steps: p.steps,
+        calories: Number(p.calories.toFixed(1)),
+        avg_speed_kmh: Number(p.avgSpeedKmh.toFixed(2)),
+        tracking_quality: p.trackingQuality,
+        risk_level: p.antiCheatRiskLevel,
+        disqualified: p.disqualified,
+        disqualification_reason: p.disqualificationReason,
+        final_position: p.finalPosition,
+        result_submitted: p.resultSubmitted,
+      })),
+      created_at: room.createdAt.toISOString(),
+      updated_at: room.updatedAt.toISOString(),
+    };
+  }
+
+  private emitToPortalIfPublic(
+    room: { visibility: RaceRoomVisibility; invite_only?: boolean; inviteOnly?: boolean },
+    event: string,
+    payload: unknown,
+  ) {
+    const isInviteOnly = room.invite_only ?? room.inviteOnly ?? false;
+    if (room.visibility === RaceRoomVisibility.PUBLIC && !isInviteOnly) {
+      this.realtime?.emitToPortal(event, payload);
+    }
+  }
+
+  private async assertRoomVisibilityAccess(
+    viewerId: string,
+    roomId: string,
+    creatorId: string,
+    visibility: RaceRoomVisibility,
+  ) {
+    if (visibility === RaceRoomVisibility.PRIVATE) {
+      const invited = await this.prisma.raceInvitation.findFirst({
+        where: { roomId, inviteeId: viewerId },
+        select: { id: true },
+      });
+      if (!invited) {
+        throw new ForbiddenException('You do not have access to this private race room.');
+      }
+      return;
+    }
+    if (visibility === RaceRoomVisibility.FRIENDS_ONLY) {
+      const friendship = await this.prisma.friendship.findFirst({
+        where: {
+          status: FriendshipStatus.ACCEPTED,
+          OR: [
+            { requesterId: viewerId, addresseeId: creatorId },
+            { requesterId: creatorId, addresseeId: viewerId },
+          ],
+        },
+        select: { id: true },
+      });
+      if (!friendship) {
+        throw new ForbiddenException('This race room is for friends only.');
+      }
+    }
+  }
+}

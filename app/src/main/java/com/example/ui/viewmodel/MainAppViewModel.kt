@@ -161,10 +161,26 @@ class MainAppViewModel(
         }
     }
 
-    fun updateProfile(displayName: String, weightKg: Float, dailyGoalKm: Float, bio: String? = null) {
+    fun updateProfile(
+        displayName: String,
+        weightKg: Float,
+        dailyGoalKm: Float,
+        bio: String? = null,
+        username: String? = null,
+        showOnlineStatus: Boolean? = null,
+        showLastSeen: Boolean? = null
+    ) {
         viewModelScope.launch {
             _authActionState.value = AuthActionState(isLoading = true)
-            userRepository.updateProfile(displayName, weightKg, dailyGoalKm, bio)
+            userRepository.updateProfile(
+                displayName = displayName,
+                weightKg = weightKg,
+                dailyGoalKm = dailyGoalKm,
+                bio = bio,
+                username = username,
+                showOnlineStatus = showOnlineStatus,
+                showLastSeen = showLastSeen
+            )
                 .onSuccess {
                     _authActionState.value = AuthActionState(infoResId = R.string.auth_msg_profile_updated)
                 }

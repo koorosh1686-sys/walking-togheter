@@ -94,21 +94,30 @@ describe('RealtimeGateway (backend JWT-only)', () => {
     const sock1 = makeSocket(token);
     const sock2 = makeSocket(token);
     await gateway.handleConnection(sock1 as any);
-    await gateway.handleConnection(sock2 as any);
 
     expect(gateway.isUserOnline('u-1')).toBe(true);
     expect(sock1.emit).toHaveBeenCalledWith('connection:ready', {
       userId: 'u-1',
       unreadCount: 2,
     });
-    // Only the first socket triggers online broadcast
-    expect(sock1.toEmit).toHaveBeenCalledWith('user:presence', {
+    // Only the first socket triggers scoped online broadcast to conversations/friends
+    expect(serverEmit).toHaveBeenCalledWith('user:presence', {
       userId: 'u-1',
       online: true,
+      lastSeenAt: null,
     });
-    expect(sock2.toEmit).not.toHaveBeenCalled();
+    const onlineCallsAfterFirst = serverEmit.mock.calls.filter(
+      (c) => c[0] === 'user:presence' && c[1]?.online === true,
+    ).length;
+
+    await gateway.handleConnection(sock2 as any);
+    const onlineCallsAfterSecond = serverEmit.mock.calls.filter(
+      (c) => c[0] === 'user:presence' && c[1]?.online === true,
+    ).length;
+    expect(onlineCallsAfterSecond).toBe(onlineCallsAfterFirst);
 
     // Disconnecting first socket keeps user online
+    serverEmit.mockClear();
     await gateway.handleDisconnect(sock1 as any);
     expect(gateway.isUserOnline('u-1')).toBe(true);
     expect(serverEmit).not.toHaveBeenCalled();

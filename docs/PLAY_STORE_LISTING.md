@@ -37,7 +37,7 @@
   • Available in 15 languages including full right-to-left (RTL) support for Persian and Arabic.`
 
 - **Release Notes (v1.0):**
-  `Initial release of Walking Together featuring Sprint (5–60 min), 24h Endurance, and offline Solo/Friendly modes, foreground GPS & step tracking with 7-layer anti-cheat checks, Firebase Authentication & cloud profile sync, real-time chat & groups, LiveKit audio/video calls, and 15-language localization.`
+  `Initial release of Walking Together featuring multiplayer race rooms (2–4 players), Sprint (5–60 min), 24h Endurance, and offline Solo/Friendly modes, foreground GPS & step tracking with multi-signal anti-cheat checks, friends and real-time presence, backend-only account auth, real-time chat & groups, LiveKit audio/video calls, and 15-language localization.`
 
 ### Persian (fa-IR)
 - **عنوان (۱۶ کاراکتر):** `Walking Together`
@@ -67,7 +67,7 @@
 ## 3. Android Permissions & Play Store Justifications
 | Permission | Why It Is Requested | Runtime? |
 | --- | --- | --- |
-| `INTERNET`, `ACCESS_NETWORK_STATE` | Backend API (`api.walkingtogether.ir`), Firebase Auth/Firestore/FCM, Socket.IO, LiveKit calls | No |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Backend API (`api.walkingtogether.ir`), Socket.IO real-time sync, LiveKit calls | No |
 | `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` | Measure real-time GPS route, distance, pace, and anti-cheat checks during active races | Yes |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION` | Keep active race GPS tracking running with a persistent notification while the screen is off | No (manifest type: `location`) |
 | `ACTIVITY_RECOGNITION` | Hardware step counter for step-distance anti-cheat verification | Yes (Android 10+) |
@@ -80,16 +80,15 @@
 ---
 
 ## 4. Google Play Data Safety Matrix (Actual Code Behavior)
-- **Data collected & transmitted over HTTPS/WSS (`api.walkingtogether.ir`, Firebase, LiveKit):**
-  - **Personal info:** Name/display name, email address, user ID (`Firebase UID` / backend UUID), optional bio. (Purpose: Account management, app functionality, social discovery.)
+- **Data collected & transmitted over HTTPS/WSS (`api.walkingtogether.ir`, LiveKit):**
+  - **Personal info:** Name/display name, username, email address, backend user UUID, optional bio. (Purpose: Account management, app functionality, social discovery.)
   - **Location:** Precise and approximate GPS location *only during active race tracking*. (Purpose: Distance/pace measurement, anti-cheat verification, route display.)
   - **Health & fitness:** Step count, distance, elapsed duration, estimated calories, user-entered weight & daily goal. (Purpose: Core fitness tracking, leveling, leaderboards.)
   - **Messages:** Direct and group chat messages (encrypted in transit). (Purpose: App functionality.)
   - **Audio / Video:** Live call media streams via LiveKit (not recorded by the app). (Purpose: Real-time calling.)
-  - **App info & device IDs:** FCM push notification token and device model name. (Purpose: Push notifications.)
-- **Data sharing with third parties:** None for advertising/marketing. Infrastructure processors used strictly to operate the app: Google Firebase (Auth, Firestore, FCM), LiveKit Cloud (real-time A/V transport), and the app owner's PostgreSQL/Redis VPS backend.
+- **Data sharing with third parties:** None for advertising/marketing. Infrastructure processors used strictly to operate the app: LiveKit Cloud (real-time A/V transport) and the app owner's PostgreSQL/Redis VPS backend.
 - **Encryption in transit:** Yes (HTTPS/WSS enforced in release builds).
-- **Account deletion:** Supported inside the app (`Profile → Account & Security → Delete Account`), deleting backend data, Firestore profile, and Firebase Auth account (requires recent sign-in).
+- **Account deletion:** Supported inside the app (`Profile → Account & Security → Delete Account`), deleting the backend account and associated records.
 
 ---
 

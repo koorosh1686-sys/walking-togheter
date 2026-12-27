@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -106,6 +107,53 @@ fun TopographicBackground(modifier: Modifier = Modifier) {
                 path = path,
                 color = lineColor,
                 style = Stroke(width = 1.6f)
+            )
+        }
+    }
+}
+
+@Composable
+fun UserAvatar(
+    displayName: String,
+    size: Dp = 44.dp,
+    isOnline: Boolean? = null,
+    borderColor: Color = LimeAccent.copy(alpha = 0.65f),
+    modifier: Modifier = Modifier
+) {
+    val initials = displayName
+        .trim()
+        .split(Regex("\\s+"))
+        .filter { it.isNotBlank() }
+        .take(2)
+        .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+        .joinToString("")
+        .ifBlank { "R" }
+
+    Box(modifier = modifier.size(size)) {
+        Surface(
+            shape = CircleShape,
+            color = CharcoalElevated,
+            border = BorderStroke(1.5.dp, borderColor),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                Text(
+                    text = initials,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = LimeAccent
+                )
+            }
+        }
+        if (isOnline == true) {
+            Box(
+                modifier = Modifier
+                    .size((size * 0.28f).coerceIn(10.dp, 16.dp))
+                    .align(Alignment.BottomEnd)
+                    .clip(CircleShape)
+                    .background(DeepForestBackground)
+                    .padding(2.dp)
+                    .clip(CircleShape)
+                    .background(StatusValid)
             )
         }
     }
@@ -218,18 +266,15 @@ fun WalkingTogetherTopBar(
                 onClick = onAvatarClick,
                 shape = CircleShape,
                 color = CharcoalElevated,
-                border = BorderStroke(1.5.dp, LimeAccent),
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("top_profile_avatar")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = userInitials,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = LimeAccent
-                    )
-                }
+                UserAvatar(
+                    displayName = userInitials,
+                    size = 48.dp,
+                    borderColor = LimeAccent
+                )
             }
         }
     }

@@ -159,4 +159,103 @@ interface WalkingTogetherApi {
 
     @POST("calls/{callId}/end")
     suspend fun endCall(@Path("callId") callId: String): ApiEnvelope<Map<String, Any>>
+
+    // User Search & Public Profiles
+    @GET("users/search")
+    suspend fun searchDirectoryUsers(@Query("q") query: String): ApiEnvelope<List<PublicUserProfileDto>>
+
+    @GET("users/{userId}/profile")
+    suspend fun getPublicProfile(@Path("userId") userId: String): ApiEnvelope<PublicUserProfileDto>
+
+    // Friends & Blocks
+    @GET("friends")
+    suspend fun listFriends(@Query("filter") filter: String = "all"): ApiEnvelope<List<FriendItemDto>>
+
+    @GET("friends/requests/pending")
+    suspend fun listPendingFriendRequests(): ApiEnvelope<PendingFriendRequestsDto>
+
+    @POST("friends/requests")
+    suspend fun sendFriendRequest(@Body request: SendFriendRequestDto): ApiEnvelope<Map<String, Any>>
+
+    @POST("friends/requests/{requestId}/accept")
+    suspend fun acceptFriendRequest(@Path("requestId") requestId: String): ApiEnvelope<Map<String, Any>>
+
+    @POST("friends/requests/{requestId}/reject")
+    suspend fun rejectFriendRequest(@Path("requestId") requestId: String): ApiEnvelope<Map<String, Any>>
+
+    @POST("friends/requests/{requestId}/cancel")
+    suspend fun cancelFriendRequest(@Path("requestId") requestId: String): ApiEnvelope<Map<String, Any>>
+
+    @DELETE("friends/{friendUserId}")
+    suspend fun removeFriend(@Path("friendUserId") friendUserId: String): ApiEnvelope<Map<String, Any>>
+
+    @GET("friends/blocked")
+    suspend fun listBlockedUsers(): ApiEnvelope<List<BlockedUserItemDto>>
+
+    @POST("friends/block/{userId}")
+    suspend fun blockUser(@Path("userId") userId: String): ApiEnvelope<Map<String, Any>>
+
+    @DELETE("friends/block/{userId}")
+    suspend fun unblockUser(@Path("userId") userId: String): ApiEnvelope<Map<String, Any>>
+
+    // Multiplayer Race Rooms (2-4 Players)
+    @GET("race-rooms")
+    suspend fun listRaceRooms(): ApiEnvelope<List<RaceRoomDto>>
+
+    @GET("race-rooms/my")
+    suspend fun listMyRaceRooms(): ApiEnvelope<List<RaceRoomDto>>
+
+    @GET("race-rooms/{roomId}")
+    suspend fun getRaceRoom(@Path("roomId") roomId: String): ApiEnvelope<RaceRoomDto>
+
+    @POST("race-rooms")
+    suspend fun createRaceRoom(@Body request: CreateRaceRoomRequest): ApiEnvelope<RaceRoomDto>
+
+    @POST("race-rooms/join-by-code")
+    suspend fun joinRaceRoomByCode(@Body request: JoinRoomByCodeRequest): ApiEnvelope<RaceRoomDto>
+
+    @POST("race-rooms/{roomId}/join")
+    suspend fun joinRaceRoom(@Path("roomId") roomId: String): ApiEnvelope<RaceRoomDto>
+
+    @POST("race-rooms/{roomId}/leave")
+    suspend fun leaveRaceRoom(@Path("roomId") roomId: String): ApiEnvelope<RaceRoomDto>
+
+    @POST("race-rooms/{roomId}/ready")
+    suspend fun setRaceRoomReady(
+        @Path("roomId") roomId: String,
+        @Body request: SetRoomReadyRequest
+    ): ApiEnvelope<RaceRoomDto>
+
+    @POST("race-rooms/{roomId}/start")
+    suspend fun startRaceRoomEarly(@Path("roomId") roomId: String): ApiEnvelope<RaceRoomDto>
+
+    @POST("race-rooms/{roomId}/cancel")
+    suspend fun cancelRaceRoom(@Path("roomId") roomId: String): ApiEnvelope<RaceRoomDto>
+
+    @POST("race-rooms/{roomId}/invitations")
+    suspend fun sendRoomInvitations(
+        @Path("roomId") roomId: String,
+        @Body request: CreateRoomInvitationsRequest
+    ): ApiEnvelope<Map<String, Any>>
+
+    @GET("race-invitations/pending")
+    suspend fun listPendingRaceInvitations(): ApiEnvelope<List<RaceInvitationDto>>
+
+    @POST("race-invitations/{invitationId}/accept")
+    suspend fun acceptRaceInvitation(@Path("invitationId") invitationId: String): ApiEnvelope<RespondInvitationResponseDto>
+
+    @POST("race-invitations/{invitationId}/decline")
+    suspend fun declineRaceInvitation(@Path("invitationId") invitationId: String): ApiEnvelope<Map<String, Any>>
+
+    @POST("race-rooms/{roomId}/samples")
+    suspend fun submitRoomSamples(
+        @Path("roomId") roomId: String,
+        @Body request: SubmitRoomSamplesRequest
+    ): ApiEnvelope<SubmitSamplesResponseDto>
+
+    @POST("race-rooms/{roomId}/finish")
+    suspend fun finishRaceRoom(@Path("roomId") roomId: String): ApiEnvelope<RaceRoomResultsDto>
+
+    @GET("race-rooms/{roomId}/results")
+    suspend fun getRaceRoomResults(@Path("roomId") roomId: String): ApiEnvelope<RaceRoomResultsDto>
 }

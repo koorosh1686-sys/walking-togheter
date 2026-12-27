@@ -40,6 +40,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
         displayName: true,
         isGuest: true,
         tokenVersion: true,
+        role: true,
+        username: true,
       },
     });
 
@@ -57,6 +59,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       email: user.email,
       displayName: user.displayName,
       isGuest: user.isGuest,
+      role: user.role,
+      username: user.username,
     };
   }
 }

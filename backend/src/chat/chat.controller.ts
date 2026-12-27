@@ -81,7 +81,7 @@ export class ChatController {
   }
 
   @Patch('groups/:conversationId')
-  @ApiOperation({ summary: 'Edit group title, description, or avatar (admin/owner only)' })
+  @ApiOperation({ summary: 'Edit group title or description (admin/owner only)' })
   async updateGroup(
     @CurrentUser() user: AuthenticatedUser,
     @Param('conversationId', ParseUUIDPipe) conversationId: string,

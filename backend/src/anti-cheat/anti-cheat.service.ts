@@ -1,9 +1,15 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { AntiCheatDecision, RaceType } from '@prisma/client';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  AntiCheatDecision,
+  AntiCheatRiskLevel,
+  RaceType,
+} from '@prisma/client';
 import { haversineMeters } from '../common/utils/geo.util';
 import {
   AntiCheatEvaluationResult,
   EvaluateRaceOptions,
+  MultiplayerAntiCheatResult,
   RawTelemetryPoint,
   SuspicionEvent,
 } from './anti-cheat.types';
@@ -33,6 +39,20 @@ export class AntiCheatService {
   static readonly SHAKE_FREQ_HZ = 3.5;
   static readonly HIGH_ACCEL_MAGNITUDE = 20.0;
   static readonly POOR_ACCURACY_METERS = 100;
+  static readonly FUTURE_SKEW_MS = 120_000;
+
+  private readonly suspiciousThreshold: number;
+  private readonly reviewThreshold: number;
+  private readonly disqualifyThreshold: number;
+
+  constructor(@Optional() config?: ConfigService) {
+    this.suspiciousThreshold =
+      config?.get<number>('ANTI_CHEAT_SUSPICIOUS_THRESHOLD') ?? 35;
+    this.reviewThreshold =
+      config?.get<number>('ANTI_CHEAT_REVIEW_THRESHOLD') ?? 70;
+    this.disqualifyThreshold =
+      config?.get<number>('ANTI_CHEAT_DISQUALIFY_THRESHOLD') ?? 100;
+  }
 
   /**
    * Maps a cumulative suspicion score (+ mock location flag) to a final decision.
@@ -41,16 +61,32 @@ export class AntiCheatService {
     totalScore: number,
     mockLocationDetected: boolean,
   ): AntiCheatDecision {
-    if (mockLocationDetected || totalScore >= 100) {
+    if (mockLocationDetected || totalScore >= this.disqualifyThreshold) {
       return AntiCheatDecision.INVALIDATED;
     }
-    if (totalScore >= 70) {
+    if (totalScore >= this.reviewThreshold) {
       return AntiCheatDecision.NEEDS_REVIEW;
     }
-    if (totalScore >= 35) {
+    if (totalScore >= this.suspiciousThreshold) {
       return AntiCheatDecision.VALID_BUT_FLAGGED;
     }
     return AntiCheatDecision.VALID;
+  }
+
+  decideRiskLevel(
+    totalScore: number,
+    mockLocationDetected: boolean,
+  ): AntiCheatRiskLevel {
+    if (mockLocationDetected || totalScore >= this.disqualifyThreshold) {
+      return AntiCheatRiskLevel.DISQUALIFIED;
+    }
+    if (totalScore >= this.reviewThreshold) {
+      return AntiCheatRiskLevel.UNDER_REVIEW;
+    }
+    if (totalScore >= this.suspiciousThreshold) {
+      return AntiCheatRiskLevel.SUSPICIOUS;
+    }
+    return AntiCheatRiskLevel.NORMAL;
   }
 
   /**
@@ -62,6 +98,29 @@ export class AntiCheatService {
     current: RawTelemetryPoint,
   ): { valid: boolean; reason?: string; quickEvents: SuspicionEvent[] } {
     const quickEvents: SuspicionEvent[] = [];
+
+    if (
+      !Number.isFinite(current.latitude) ||
+      !Number.isFinite(current.longitude) ||
+      current.latitude < -90 ||
+      current.latitude > 90 ||
+      current.longitude < -180 ||
+      current.longitude > 180
+    ) {
+      return {
+        valid: false,
+        reason: 'GPS coordinates are out of valid geographic bounds.',
+        quickEvents,
+      };
+    }
+
+    if (current.recordedAt.getTime() > Date.now() + AntiCheatService.FUTURE_SKEW_MS) {
+      return {
+        valid: false,
+        reason: 'Telemetry timestamp is too far in the future.',
+        quickEvents,
+      };
+    }
 
     if (previous) {
       if (current.recordedAt.getTime() < previous.recordedAt.getTime()) {
@@ -112,6 +171,7 @@ export class AntiCheatService {
 
     const events: SuspicionEvent[] = [];
     let mockLocationDetected = false;
+    let gpsJumpCount = 0;
     let speedWarnCount = 0;
     let speedExtremeCount = 0;
     let shakeFreqFlagged = false;
@@ -179,12 +239,14 @@ export class AntiCheatService {
       const stepDelta = Math.max(0, curr.steps - prev.steps);
       const reportedDistDelta = Math.max(0, curr.distanceMeters - prev.distanceMeters);
 
-      // 2. GPS Jump Detection: > 40 meters in less than 3 seconds -> +25 per jump
+      // 2. GPS Jump Detection: > 40 meters in less than 3 seconds -> +25 per jump (capped at 3)
       if (
+        gpsJumpCount < 3 &&
         timeDiffSec > 0 &&
         timeDiffSec < AntiCheatService.GPS_JUMP_MAX_SECONDS &&
         geoDeltaMeters > AntiCheatService.GPS_JUMP_DISTANCE_METERS
       ) {
+        gpsJumpCount++;
         events.push({
           code: 'GPS_JUMP',
           points: 25,
@@ -294,9 +356,11 @@ export class AntiCheatService {
       ? lastPoint.calories
       : (options.fallbackCalories ?? 0);
 
-    // 4. Step-to-Distance Mismatch (> 40% -> +30)
+    // 4. Step-to-Distance Mismatch (> 40% -> +30), skipped when device lacks step sensor
+    const deviceHasStepSensor =
+      points.length === 0 || !points.every((p) => p.hasStepSensor === false);
     const expectedDistance = verifiedSteps * AntiCheatService.AVG_STEP_LENGTH_METERS;
-    if (verifiedDistanceMeters >= 100) {
+    if (deviceHasStepSensor && verifiedDistanceMeters >= 100) {
       const mismatchRatio =
         Math.abs(verifiedDistanceMeters - expectedDistance) / verifiedDistanceMeters;
       if (mismatchRatio > AntiCheatService.MAX_STEP_MISMATCH_RATIO) {
@@ -312,7 +376,7 @@ export class AntiCheatService {
           },
         });
       }
-    } else if (verifiedSteps >= 400 && verifiedDistanceMeters < 50) {
+    } else if (deviceHasStepSensor && verifiedSteps >= 400 && verifiedDistanceMeters < 50) {
       events.push({
         code: 'STEP_DISTANCE_MISMATCH',
         points: 30,
@@ -360,6 +424,178 @@ export class AntiCheatService {
       verifiedDistanceMeters,
       verifiedSteps,
       verifiedCalories,
+    };
+  }
+
+  /**
+   * Advanced multi-signal anti-cheat evaluation for multiplayer race rooms.
+   * Combines GPS physics, sensor consistency (accelerometer + gyroscope + step counter),
+   * slow-vehicle cadence heuristics, stationary oscillation patterns, and replay checks.
+   * Always degrades conservatively when a device lacks gyroscope or hardware step sensors.
+   */
+  evaluateMultiplayerTelemetry(
+    rawPoints: RawTelemetryPoint[],
+    options: EvaluateRaceOptions,
+  ): MultiplayerAntiCheatResult {
+    const base = this.evaluateParticipant(rawPoints, options);
+    const points = [...rawPoints].sort(
+      (a, b) => a.recordedAt.getTime() - b.recordedAt.getTime(),
+    );
+    const extraEvents: SuspicionEvent[] = [];
+
+    let vehicleIntervals = 0;
+    let repeatedPatternCount = 0;
+    let gyroMismatchCount = 0;
+    let poorAccuracyCount = 0;
+    const seenHashes = new Set<string>();
+    let duplicateCount = 0;
+    let lastDeltaDist = -1;
+    let lastDeltaTime = -1;
+
+    for (let i = 0; i < points.length; i++) {
+      const curr = points[i];
+      if (curr.accuracy > AntiCheatService.POOR_ACCURACY_METERS) {
+        poorAccuracyCount++;
+      }
+      if (curr.sampleHash) {
+        if (seenHashes.has(curr.sampleHash)) {
+          duplicateCount++;
+        } else {
+          seenHashes.add(curr.sampleHash);
+        }
+      }
+      if (i === 0) continue;
+
+      const prev = points[i - 1];
+      const dtSec = (curr.recordedAt.getTime() - prev.recordedAt.getTime()) / 1000;
+      const geoDelta = haversineMeters(
+        prev.latitude,
+        prev.longitude,
+        curr.latitude,
+        curr.longitude,
+      );
+      const stepDelta = Math.max(0, curr.steps - prev.steps);
+      const computedSpeedKmh = dtSec >= 1 ? (geoDelta / dtSec) * 3.6 : 0;
+      const speed = Math.max(computedSpeedKmh, curr.speedKmh || 0);
+
+      // Slow-vehicle / bike / scooter heuristic:
+      // Moving steadily > 14 km/h for >= 4s with near-zero steps AND device reports step sensor present
+      if (
+        curr.hasStepSensor !== false &&
+        dtSec >= 4 &&
+        geoDelta >= 15 &&
+        speed >= 14 &&
+        stepDelta <= 1
+      ) {
+        vehicleIntervals++;
+      }
+
+      // Stationary shaking / synthetic gyroscope vs step inconsistency
+      if (
+        curr.hasGyroSensor === true &&
+        typeof curr.gyroMagnitude === 'number' &&
+        curr.gyroMagnitude > 4.5 &&
+        curr.accelerationMagnitude > 14 &&
+        geoDelta < 2 &&
+        stepDelta >= 10
+      ) {
+        gyroMismatchCount++;
+      }
+
+      // Artificial repeated delta pattern detection (identical distance & dt repeated)
+      if (
+        dtSec >= 1 &&
+        geoDelta > 5 &&
+        Math.abs(geoDelta - lastDeltaDist) < 0.05 &&
+        Math.abs(dtSec - lastDeltaTime) < 0.05
+      ) {
+        repeatedPatternCount++;
+      }
+      lastDeltaDist = geoDelta;
+      lastDeltaTime = dtSec;
+    }
+
+    const lastTs = (points[points.length - 1]?.recordedAt ?? new Date()).toISOString();
+
+    if (vehicleIntervals >= 2) {
+      extraEvents.push({
+        code: 'VEHICLE_MOTION_PATTERN',
+        points: 35,
+        timestamp: lastTs,
+        message: 'Sustained speed with minimal step cadence suggests assisted or vehicle movement.',
+        metadata: { intervals: vehicleIntervals },
+      });
+    }
+
+    if (gyroMismatchCount >= 2) {
+      extraEvents.push({
+        code: 'GYRO_CADENCE_MISMATCH',
+        points: 25,
+        timestamp: lastTs,
+        message: 'High rotational/accelerometer activity without geographic displacement.',
+        metadata: { occurrences: gyroMismatchCount },
+      });
+    }
+
+    if (repeatedPatternCount >= 4) {
+      extraEvents.push({
+        code: 'REPEATED_PATTERN_DETECTED',
+        points: 30,
+        timestamp: lastTs,
+        message: 'Repeated synthetic movement intervals detected across telemetry samples.',
+        metadata: { repeats: repeatedPatternCount },
+      });
+    }
+
+    if (duplicateCount >= 2) {
+      extraEvents.push({
+        code: 'REPLAY_SUSPECTED',
+        points: 25,
+        timestamp: lastTs,
+        message: 'Duplicate replayed telemetry samples detected.',
+        metadata: { duplicates: duplicateCount },
+      });
+    }
+
+    const allEvents = [...base.events, ...extraEvents];
+    const totalScore = allEvents.reduce((sum, e) => sum + e.points, 0);
+    const riskLevel = this.decideRiskLevel(totalScore, base.mockLocationDetected);
+    const decision = this.decideStatus(totalScore, base.mockLocationDetected);
+    const disqualified = riskLevel === AntiCheatRiskLevel.DISQUALIFIED;
+    const shouldCountTowardStats =
+      riskLevel === AntiCheatRiskLevel.NORMAL ||
+      riskLevel === AntiCheatRiskLevel.SUSPICIOUS;
+
+    const qualityPenalty =
+      points.length > 0 ? Math.min(60, (poorAccuracyCount / points.length) * 60) : 20;
+    const trackingQuality = Number(Math.max(10, 100 - qualityPenalty).toFixed(1));
+    const confidence = Number(
+      Math.min(0.99, Math.max(0.2, points.length / 20)).toFixed(2),
+    );
+
+    const disqualificationReason = disqualified
+      ? base.mockLocationDetected
+        ? 'Simulated location signal detected during the race.'
+        : 'Movement telemetry failed fair-play verification checks.'
+      : null;
+
+    const evidenceSummary =
+      allEvents.length === 0
+        ? 'All movement and GPS signals are consistent with natural walking or running.'
+        : `${allEvents.map((e) => e.code).join(', ')} (score=${totalScore}, samples=${points.length})`;
+
+    return {
+      ...base,
+      suspicionScore: totalScore,
+      decision,
+      riskLevel,
+      confidence,
+      disqualified,
+      disqualificationReason,
+      shouldCountTowardStats,
+      events: allEvents,
+      trackingQuality,
+      evidenceSummary,
     };
   }
 }

@@ -834,7 +834,11 @@ class SocialViewModel(
             }
 
             is RealtimeEvent.CallAccepted,
-            is RealtimeEvent.CallRejected -> Unit
+            is RealtimeEvent.CallRejected,
+            is RealtimeEvent.FriendRequestUpdated,
+            is RealtimeEvent.RaceInvitationReceived,
+            is RealtimeEvent.RacePortalChanged,
+            is RealtimeEvent.RaceRoomChanged -> Unit
         }
     }
 

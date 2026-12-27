@@ -703,7 +703,6 @@ export class RacesService {
           {
             user_id: r.creatorId,
             display_name: r.creator.displayName,
-            avatar_url: r.creator.avatarUrl,
             distance_meters: Number(r.creatorDistanceMeters.toFixed(1)),
             steps: r.creatorSteps,
             calories: Number(r.creatorCalories.toFixed(1)),
@@ -713,7 +712,6 @@ export class RacesService {
                 {
                   user_id: r.opponent.id,
                   display_name: r.opponent.displayName,
-                  avatar_url: r.opponent.avatarUrl,
                   distance_meters: Number(r.opponentDistanceMeters.toFixed(1)),
                   steps: r.opponentSteps,
                   calories: Number(r.opponentCalories.toFixed(1)),

@@ -2,6 +2,7 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { json, urlencoded } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 
@@ -12,7 +13,12 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
   const port = configService.get<number>('PORT') ?? 3000;
   const apiPrefix = configService.get<string>('API_PREFIX') ?? 'api/v1';
+  const nodeEnv = configService.get<string>('NODE_ENV') ?? 'development';
+  const isProd = nodeEnv === 'production';
   const rawOrigins = configService.get<string>('CORS_ORIGINS') ?? 'http://localhost:3000';
+  if (isProd && rawOrigins.includes('localhost')) {
+    logger.warn('CORS_ORIGINS contains localhost in production; configure explicit production origins.');
+  }
   const allowedOrigins = rawOrigins
     .split(',')
     .map((o) => o.trim())
@@ -20,6 +26,8 @@ async function bootstrap() {
 
   // Security headers
   app.use(helmet());
+  app.use(json({ limit: '1mb' }));
+  app.use(urlencoded({ extended: true, limit: '1mb' }));
 
   // Strict CORS origin allowlist (never wildcard * with credentials)
   app.enableCors({
@@ -61,6 +69,8 @@ async function bootstrap() {
     .addTag('Users')
     .addTag('Friends')
     .addTag('Races')
+    .addTag('Race Rooms')
+    .addTag('Anti-Cheat Review')
     .addTag('Chat & Groups')
     .addTag('Calls (LiveKit)')
     .addTag('Notifications')
@@ -68,15 +78,20 @@ async function bootstrap() {
     .addTag('Training Plan')
     .build();
 
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup(`${apiPrefix}/docs`, app, document, {
-    swaggerOptions: { persistAuthorization: true },
-  });
+  const swaggerEnabled = !isProd || configService.get<string>('SWAGGER_ENABLED') === 'true';
+  if (swaggerEnabled) {
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup(`${apiPrefix}/docs`, app, document, {
+      swaggerOptions: { persistAuthorization: true },
+    });
+  }
 
   app.enableShutdownHooks();
   await app.listen(port);
   logger.log(`Walking Together API running at http://localhost:${port}/${apiPrefix}`);
-  logger.log(`Swagger docs available at http://localhost:${port}/${apiPrefix}/docs`);
+  if (swaggerEnabled) {
+    logger.log(`Swagger docs available at http://localhost:${port}/${apiPrefix}/docs`);
+  }
 }
 
 bootstrap();

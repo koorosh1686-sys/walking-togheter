@@ -10,7 +10,7 @@ Production-ready backend for the **Walking Together** Android fitness competitio
   - Email + password registration with `bcrypt` hashing (cost 12)
   - Login with JWT access + refresh tokens (SHA-256 hashed refresh tokens with rotation & timing-safe comparison)
   - Limited **Guest Mode** (can run Solo/Friendly sessions and view public leaderboards/training plan; blocked from friend management and ranked Sprint/Endurance races)
-  - Profile view/update (`display_name`, `avatar_url`, `weight_kg`, `daily_goal_km`) and personal stats
+  - Profile view/update (`display_name`, `username`, `bio`, `weight_kg`, `daily_goal_km`) and personal stats
 - **Friends System**
   - Send friend request by `user_id` or unique `friend_code` (e.g., `WT-DAN01`)
   - Accept / reject requests, list friends, list incoming/outgoing pending requests, remove friend
@@ -107,7 +107,7 @@ npm test
 | `POST` | `/auth/refresh` | Public | Rotate JWT access & refresh tokens |
 | `POST` | `/auth/logout` | Bearer | Revoke refresh token |
 | `GET` | `/users/me` | Bearer | Current user profile |
-| `PATCH` | `/users/me` | Bearer | Update display name, avatar URL, weight, daily goal |
+| `PATCH` | `/users/me` | Bearer | Update display name, username, bio, privacy settings, weight, daily goal |
 | `GET` | `/users/me/stats` | Bearer | Personal stats and 10 km level progress |
 | `GET` | `/friends` | Bearer (non-guest) | List accepted friends |
 | `GET` | `/friends/requests/pending` | Bearer (non-guest) | Incoming & outgoing pending requests |

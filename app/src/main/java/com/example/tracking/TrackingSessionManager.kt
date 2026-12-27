@@ -35,6 +35,8 @@ data class LiveTrackingState(
     val distanceMeters: Double = 0.0,
     val steps: Int = 0,
     val hasStepSensor: Boolean = true,
+    val hasGyroscope: Boolean = false,
+    val lastGyroMagnitudeRadPerSec: Float = 0f,
     val caloriesBurned: Double = 0.0,
     val currentPaceSecPerKm: Int = 0,
     val currentGpsAccuracyMeters: Float? = null,
@@ -280,6 +282,15 @@ class TrackingSessionManager(
                 steps = it.steps + stepDelta,
                 caloriesBurned = it.caloriesBurned + stepCalorieBoost
             )
+        }
+    }
+
+    fun onGyroscopeSample(x: Float, y: Float, z: Float) {
+        val current = _state.value
+        if (current.lifecycle != TrackingLifecycleState.ACTIVE) return
+        val mag = kotlin.math.sqrt((x * x + y * y + z * z).toDouble()).toFloat()
+        if (!current.hasGyroscope || kotlin.math.abs(mag - current.lastGyroMagnitudeRadPerSec) > 0.15f) {
+            _state.update { it.copy(hasGyroscope = true, lastGyroMagnitudeRadPerSec = mag) }
         }
     }
 

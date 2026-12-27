@@ -15,7 +15,6 @@ export interface LeaderboardRow {
   rank: number;
   user_id: string;
   display_name: string;
-  avatar_url: string | null;
   total_distance_meters: number;
   total_distance_km: number;
   total_wins: number;
@@ -69,7 +68,6 @@ export class LeaderboardsService {
         select: {
           id: true,
           displayName: true,
-          avatarUrl: true,
           totalDistanceMeters: true,
           totalWins: true,
           level: true,
@@ -85,7 +83,6 @@ export class LeaderboardsService {
       rank: skip + idx + 1,
       user_id: u.id,
       display_name: u.displayName,
-      avatar_url: u.avatarUrl,
       total_distance_meters: Number(u.totalDistanceMeters.toFixed(1)),
       total_distance_km: Number((u.totalDistanceMeters / 1000).toFixed(2)),
       total_wins: u.totalWins,
@@ -126,10 +123,10 @@ export class LeaderboardsService {
       },
       include: {
         creator: {
-          select: { id: true, displayName: true, avatarUrl: true, isGuest: true, level: true },
+          select: { id: true, displayName: true, isGuest: true, level: true },
         },
         opponent: {
-          select: { id: true, displayName: true, avatarUrl: true, isGuest: true, level: true },
+          select: { id: true, displayName: true, isGuest: true, level: true },
         },
       },
     });
@@ -139,7 +136,6 @@ export class LeaderboardsService {
       {
         userId: string;
         displayName: string;
-        avatarUrl: string | null;
         distanceMeters: number;
         wins: number;
         level: number;
@@ -155,7 +151,6 @@ export class LeaderboardsService {
         const entry = statsMap.get(race.creatorId) ?? {
           userId: race.creatorId,
           displayName: race.creator.displayName,
-          avatarUrl: race.creator.avatarUrl,
           distanceMeters: 0,
           wins: 0,
           level: race.creator.level,
@@ -174,7 +169,6 @@ export class LeaderboardsService {
         const entry = statsMap.get(race.opponent.id) ?? {
           userId: race.opponent.id,
           displayName: race.opponent.displayName,
-          avatarUrl: race.opponent.avatarUrl,
           distanceMeters: 0,
           wins: 0,
           level: race.opponent.level,
@@ -203,7 +197,6 @@ export class LeaderboardsService {
       rank: skip + idx + 1,
       user_id: u.userId,
       display_name: u.displayName,
-      avatar_url: u.avatarUrl,
       total_distance_meters: Number(u.distanceMeters.toFixed(1)),
       total_distance_km: Number((u.distanceMeters / 1000).toFixed(2)),
       total_wins: u.wins,

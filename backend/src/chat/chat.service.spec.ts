@@ -30,7 +30,7 @@ describe('ChatService', () => {
     );
   });
 
-  it('delivers message, broadcasts via Socket.IO, and triggers FCM push notification', async () => {
+  it('delivers message, broadcasts via Socket.IO, and triggers push notification', async () => {
     const emitToConversation = jest.fn();
     const notifyUsers = jest.fn().mockResolvedValue(undefined);
     const now = new Date();
@@ -46,8 +46,12 @@ describe('ChatService', () => {
             title: null,
           },
         }),
+        findFirst: jest.fn().mockResolvedValue({ userId: 'u2' }),
         update: jest.fn().mockResolvedValue({}),
         findMany: jest.fn().mockResolvedValue([{ userId: 'u2' }]),
+      },
+      userBlock: {
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       message: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -59,7 +63,7 @@ describe('ChatService', () => {
           body: 'Ready for a 5K?',
           clientMsgId: 'c1',
           createdAt: now,
-          sender: { id: 'u1', displayName: 'Alex', avatarUrl: null },
+          sender: { id: 'u1', displayName: 'Alex' },
           receipts: [],
         }),
       },
@@ -89,5 +93,34 @@ describe('ChatService', () => {
     expect(notifyUsers).toHaveBeenCalledWith(
       expect.objectContaining({ userIds: ['u2'] }),
     );
+  });
+
+  it('rejects sending direct messages when a block exists between participants', async () => {
+    const prismaMock = {
+      conversationMember: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'mem-1',
+          userId: 'u1',
+          role: ConversationRole.MEMBER,
+          conversation: {
+            id: 'conv-1',
+            type: ConversationType.DIRECT,
+            title: null,
+          },
+        }),
+        findFirst: jest.fn().mockResolvedValue({ userId: 'u2' }),
+      },
+      userBlock: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'blk-1' }),
+      },
+    };
+    const service = new ChatService(
+      prismaMock as any,
+      { emitToConversation: jest.fn() } as any,
+      { notifyUsers: jest.fn() } as any,
+    );
+    await expect(
+      service.sendMessage('u1', 'conv-1', { body: 'Hi', client_msg_id: 'c2' }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

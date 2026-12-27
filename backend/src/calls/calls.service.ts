@@ -67,6 +67,21 @@ export class CallsService {
       .map((m) => m.userId)
       .filter((id) => id !== userId);
 
+    if (!isGroup && inviteeIds.length > 0) {
+      const blocked = await this.prisma.userBlock.findFirst({
+        where: {
+          OR: [
+            { blockerId: userId, blockedId: { in: inviteeIds } },
+            { blockerId: { in: inviteeIds }, blockedId: userId },
+          ],
+        },
+        select: { id: true },
+      });
+      if (blocked) {
+        throw new ForbiddenException('You cannot call this user.');
+      }
+    }
+
     const session = await this.prisma.callSession.create({
       data: {
         conversationId: dto.conversation_id,
@@ -92,7 +107,7 @@ export class CallsService {
       include: {
         participants: {
           include: {
-            user: { select: { id: true, displayName: true, avatarUrl: true } },
+            user: { select: { id: true, displayName: true } },
           },
         },
       },
@@ -215,7 +230,7 @@ export class CallsService {
       include: {
         participants: {
           include: {
-            user: { select: { id: true, displayName: true, avatarUrl: true } },
+            user: { select: { id: true, displayName: true } },
           },
         },
       },
@@ -346,7 +361,7 @@ export class CallsService {
       include: {
         participants: {
           include: {
-            user: { select: { id: true, displayName: true, avatarUrl: true } },
+            user: { select: { id: true, displayName: true } },
           },
         },
       },
@@ -402,7 +417,6 @@ export class CallsService {
       participants: (call.participants ?? []).map((p: any) => ({
         user_id: p.userId,
         display_name: p.user?.displayName ?? 'Runner',
-        avatar_url: p.user?.avatarUrl ?? null,
         status: p.status,
       })),
     };

@@ -57,6 +57,7 @@ class TrackingForegroundService : Service(), SensorEventListener {
     private var stepCounterSensor: Sensor? = null
     private var stepDetectorSensor: Sensor? = null
     private var accelerometerSensor: Sensor? = null
+    private var gyroscopeSensor: Sensor? = null
     private var isLocationRegistered = false
 
     private val locationCallback = object : LocationCallback() {
@@ -85,6 +86,7 @@ class TrackingForegroundService : Service(), SensorEventListener {
         stepCounterSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
         stepDetectorSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
         accelerometerSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        gyroscopeSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
 
         createNotificationChannel()
     }
@@ -196,6 +198,9 @@ class TrackingForegroundService : Service(), SensorEventListener {
         accelerometerSensor?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
+        gyroscopeSensor?.let {
+            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+        }
     }
 
     private fun registerLocationUpdates() {
@@ -269,6 +274,15 @@ class TrackingForegroundService : Service(), SensorEventListener {
                         y = event.values[1],
                         z = event.values[2],
                         timestampMs = System.currentTimeMillis()
+                    )
+                }
+            }
+            Sensor.TYPE_GYROSCOPE -> {
+                if (event.values.size >= 3) {
+                    sessionManager.onGyroscopeSample(
+                        x = event.values[0],
+                        y = event.values[1],
+                        z = event.values[2]
                     )
                 }
             }

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CallEnd
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -62,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -83,10 +86,14 @@ import com.example.ui.screens.CallScreen
 import com.example.ui.screens.ChatListScreen
 import com.example.ui.screens.ConversationScreen
 import com.example.ui.screens.CreateRaceScreen
+import com.example.ui.screens.FriendsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.IntroScreen
 import com.example.ui.screens.LeaderboardScreen
 import com.example.ui.screens.ProfileStatsScreen
+import com.example.ui.screens.PublicProfileScreen
+import com.example.ui.screens.RaceLobbyScreen
+import com.example.ui.screens.RacePortalScreen
 import com.example.ui.screens.SignUpScreen
 import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.LimeAccent
@@ -98,7 +105,10 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.viewmodel.ActiveTrackingViewModel
+import com.example.ui.viewmodel.FriendsViewModel
 import com.example.ui.viewmodel.MainAppViewModel
+import com.example.ui.viewmodel.PublicProfileViewModel
+import com.example.ui.viewmodel.RacePortalViewModel
 import com.example.ui.viewmodel.SocialViewModel
 
 data class DeepLinkPayload(
@@ -114,7 +124,13 @@ object AppRoutes {
     const val HOME = "home"
     const val CREATE_RACE = "create_race"
     const val CREATE_RACE_WITH_ARG = "create_race?mode={mode}"
+    const val RACE_PORTAL = "race_portal"
+    const val RACE_LOBBY = "race_lobby"
+    const val RACE_LOBBY_WITH_ARG = "race_lobby/{roomId}"
     const val ACTIVE_TRACKING = "active_tracking"
+    const val FRIENDS = "friends"
+    const val PUBLIC_PROFILE = "public_profile"
+    const val PUBLIC_PROFILE_WITH_ARG = "public_profile/{userId}"
     const val CHAT = "chat"
     const val CONVERSATION = "conversation"
     const val CONVERSATION_WITH_ARG = "conversation/{conversationId}"
@@ -123,6 +139,8 @@ object AppRoutes {
     const val PROFILE = "profile"
 
     fun createRaceRoute(mode: RaceMode = RaceMode.SPRINT): String = "$CREATE_RACE?mode=${mode.name}"
+    fun raceLobbyRoute(roomId: String): String = "$RACE_LOBBY/${Uri.encode(roomId)}"
+    fun publicProfileRoute(userId: String): String = "$PUBLIC_PROFILE/${Uri.encode(userId)}"
     fun signUpRoute(signIn: Boolean = false): String = "$SIGN_UP?signIn=$signIn"
     fun conversationRoute(conversationId: String): String = "$CONVERSATION/${Uri.encode(conversationId)}"
 }
@@ -141,6 +159,9 @@ fun WalkingTogetherRoot(
     mainViewModel: MainAppViewModel,
     trackingViewModel: ActiveTrackingViewModel,
     socialViewModel: SocialViewModel,
+    racePortalViewModel: RacePortalViewModel,
+    friendsViewModel: FriendsViewModel,
+    publicProfileViewModel: PublicProfileViewModel,
     deepLinkPayload: DeepLinkPayload? = null,
     onConsumeDeepLink: () -> Unit = {}
 ) {
@@ -168,6 +189,9 @@ fun WalkingTogetherRoot(
     val trackingState by trackingViewModel.trackingState.collectAsStateWithLifecycle()
     val socialState by socialViewModel.uiState.collectAsStateWithLifecycle()
     val liveCallState by socialViewModel.liveCallState.collectAsStateWithLifecycle()
+    val portalState by racePortalViewModel.uiState.collectAsStateWithLifecycle()
+    val friendsState by friendsViewModel.uiState.collectAsStateWithLifecycle()
+    val publicProfileState by publicProfileViewModel.uiState.collectAsStateWithLifecycle()
 
     var lastHandledCompletedId by rememberSaveable { mutableStateOf<Long?>(null) }
 
@@ -194,6 +218,12 @@ fun WalkingTogetherRoot(
                 }
             }
             payload.screen == "chat" -> navController.navigate(AppRoutes.CHAT) {
+                launchSingleTop = true
+            }
+            payload.screen == "friends" -> navController.navigate(AppRoutes.FRIENDS) {
+                launchSingleTop = true
+            }
+            payload.screen == "race_portal" -> navController.navigate(AppRoutes.RACE_PORTAL) {
                 launchSingleTop = true
             }
             payload.screen == "leaderboard" -> navController.navigate(AppRoutes.LEADERBOARD) {
@@ -245,11 +275,14 @@ fun WalkingTogetherRoot(
     }
 
     val totalUnread = socialState.conversations.sumOf { it.unreadCount }
+    val friendsBadge = friendsState.incomingRequests.size + friendsState.raceInvitations.size
+    val isSignedInBackend = userProfile.backendUserId.isNotBlank()
 
     ProvideAppLanguage(language = currentLanguage) {
         val navItems = listOf(
             TopLevelNavItem(AppRoutes.HOME, stringResource(R.string.nav_home), Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
             TopLevelNavItem(AppRoutes.CREATE_RACE_WITH_ARG, stringResource(R.string.nav_create), Icons.Rounded.Flag, Icons.Outlined.Flag, "nav_create_race"),
+            TopLevelNavItem(AppRoutes.FRIENDS, stringResource(R.string.nav_friends), Icons.Rounded.People, Icons.Outlined.PeopleOutline, "nav_friends", friendsBadge),
             TopLevelNavItem(AppRoutes.CHAT, stringResource(R.string.nav_chat), Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline, "nav_chat", totalUnread),
             TopLevelNavItem(AppRoutes.LEADERBOARD, stringResource(R.string.nav_leaderboard), Icons.Rounded.EmojiEvents, Icons.Outlined.EmojiEvents, "nav_leaderboard"),
             TopLevelNavItem(AppRoutes.PROFILE, stringResource(R.string.nav_profile), Icons.Rounded.Person, Icons.Outlined.Person, "nav_profile")
@@ -277,7 +310,9 @@ fun WalkingTogetherRoot(
                 currentRoute != AppRoutes.INTRO &&
                 currentRoute != AppRoutes.CALL &&
                 !currentRoute.startsWith(AppRoutes.CONVERSATION) &&
-                !currentRoute.startsWith(AppRoutes.SIGN_UP)
+                !currentRoute.startsWith(AppRoutes.SIGN_UP) &&
+                !currentRoute.startsWith(AppRoutes.RACE_LOBBY) &&
+                !currentRoute.startsWith(AppRoutes.PUBLIC_PROFILE)
 
             fun navigateTopLevel(targetRoute: String) {
                 val actualRoute = if (targetRoute == AppRoutes.CREATE_RACE_WITH_ARG) {
@@ -342,7 +377,13 @@ fun WalkingTogetherRoot(
                                             }
                                         },
                                         label = {
-                                            Text(text = item.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            Text(
+                                                text = item.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         },
                                         colors = NavigationBarItemDefaults.colors(
                                             selectedIconColor = LimeAccent,
@@ -391,7 +432,15 @@ fun WalkingTogetherRoot(
                                             )
                                         }
                                     },
-                                    label = { Text(item.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                                    label = {
+                                        Text(
+                                            item.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     colors = NavigationRailItemDefaults.colors(
                                         selectedIconColor = LimeAccent,
                                         selectedTextColor = LimeAccent,
@@ -478,7 +527,8 @@ fun WalkingTogetherRoot(
                                 onResumeActiveRace = { navController.navigate(AppRoutes.ACTIVE_TRACKING) },
                                 onNavigateToLeaderboard = { navigateTopLevel(AppRoutes.LEADERBOARD) },
                                 onNavigateToProfile = { navigateTopLevel(AppRoutes.PROFILE) },
-                                onToggleTrainingDay = { day, completed -> mainViewModel.toggleTrainingDay(day, completed) }
+                                onToggleTrainingDay = { day, completed -> mainViewModel.toggleTrainingDay(day, completed) },
+                                onOpenRacePortal = { navController.navigate(AppRoutes.RACE_PORTAL) }
                             )
                         }
 
@@ -496,6 +546,164 @@ fun WalkingTogetherRoot(
                                 onStartRace = { config ->
                                     trackingViewModel.startRace(context, config, userProfile.weightKg)
                                     navController.navigate(AppRoutes.ACTIVE_TRACKING)
+                                },
+                                onOpenRacePortal = { navController.navigate(AppRoutes.RACE_PORTAL) }
+                            )
+                        }
+
+                        composable(AppRoutes.RACE_PORTAL) {
+                            RacePortalScreen(
+                                uiState = portalState,
+                                currentUserId = userProfile.backendUserId,
+                                onBack = { navController.popBackStack() },
+                                onStartWatching = { racePortalViewModel.startWatchingPortal() },
+                                onStopWatching = { racePortalViewModel.stopWatchingPortal() },
+                                onRefresh = {
+                                    racePortalViewModel.refreshPortal()
+                                    racePortalViewModel.refreshInvitations()
+                                },
+                                onCreateRoom = { name, raceType, durationMinutes, capacity, visibility ->
+                                    racePortalViewModel.createRoom(name, raceType, durationMinutes, capacity, visibility) { room ->
+                                        navController.navigate(AppRoutes.raceLobbyRoute(room.id))
+                                    }
+                                },
+                                onJoinRoom = { roomId ->
+                                    racePortalViewModel.joinRoom(roomId) { room ->
+                                        navController.navigate(AppRoutes.raceLobbyRoute(room.id))
+                                    }
+                                },
+                                onJoinByCode = { code ->
+                                    racePortalViewModel.joinByCode(code) { room ->
+                                        navController.navigate(AppRoutes.raceLobbyRoute(room.id))
+                                    }
+                                },
+                                onOpenRoom = { roomId ->
+                                    navController.navigate(AppRoutes.raceLobbyRoute(roomId))
+                                },
+                                onOpenProfile = { targetId ->
+                                    if (targetId.isNotBlank() && targetId != userProfile.backendUserId) {
+                                        navController.navigate(AppRoutes.publicProfileRoute(targetId))
+                                    } else {
+                                        navigateTopLevel(AppRoutes.PROFILE)
+                                    }
+                                },
+                                onAcceptInvitation = { invitationId ->
+                                    racePortalViewModel.acceptInvitation(invitationId) { room ->
+                                        navController.navigate(AppRoutes.raceLobbyRoute(room.id))
+                                    }
+                                },
+                                onDeclineInvitation = { invitationId ->
+                                    racePortalViewModel.declineInvitation(invitationId)
+                                }
+                            )
+                        }
+
+                        composable(
+                            route = AppRoutes.RACE_LOBBY_WITH_ARG,
+                            arguments = listOf(navArgument("roomId") { type = NavType.StringType })
+                        ) { backStackEntry ->
+                            val rawRoomId = backStackEntry.arguments?.getString("roomId").orEmpty()
+                            val roomId = runCatching { Uri.decode(rawRoomId) }.getOrDefault(rawRoomId)
+                            RaceLobbyScreen(
+                                roomId = roomId,
+                                currentUserId = userProfile.backendUserId,
+                                uiState = portalState,
+                                friends = friendsState.friends,
+                                onBack = { navController.popBackStack() },
+                                onLoadRoom = {
+                                    friendsViewModel.refreshAll()
+                                    racePortalViewModel.loadRoom(it)
+                                },
+                                onLeaveSubscription = { racePortalViewModel.leaveRoomSubscription(it) },
+                                onToggleReady = { id, ready -> racePortalViewModel.toggleReady(id, ready) },
+                                onStartEarly = { id -> racePortalViewModel.startCountdownEarly(id) },
+                                onLeaveRoom = { id ->
+                                    racePortalViewModel.leaveRoom(id) { navController.popBackStack() }
+                                },
+                                onCancelRoom = { id ->
+                                    racePortalViewModel.cancelRoom(id) { navController.popBackStack() }
+                                },
+                                onInviteFriends = { id, userIds ->
+                                    racePortalViewModel.inviteUsersToRoom(id, userIds)
+                                },
+                                onOpenProfile = { targetId ->
+                                    if (targetId.isNotBlank() && targetId != userProfile.backendUserId) {
+                                        navController.navigate(AppRoutes.publicProfileRoute(targetId))
+                                    } else {
+                                        navigateTopLevel(AppRoutes.PROFILE)
+                                    }
+                                }
+                            )
+                        }
+
+                        composable(AppRoutes.FRIENDS) {
+                            FriendsScreen(
+                                uiState = friendsState,
+                                isSignedIn = isSignedInBackend,
+                                onRefresh = { friendsViewModel.refreshAll() },
+                                onSearch = { friendsViewModel.searchUsers(it) },
+                                onSendRequest = { userId, friendCode, username ->
+                                    friendsViewModel.sendFriendRequest(userId = userId, friendCode = friendCode, username = username)
+                                },
+                                onAcceptRequest = { friendsViewModel.acceptRequest(it) },
+                                onRejectRequest = { friendsViewModel.rejectRequest(it) },
+                                onCancelOutgoing = { friendsViewModel.cancelOutgoingRequest(it) },
+                                onRemoveFriend = { friendsViewModel.removeFriend(it) },
+                                onUnblock = { friendsViewModel.unblockUser(it) },
+                                onAcceptRaceInvite = { inviteId ->
+                                    racePortalViewModel.acceptInvitation(inviteId) { room ->
+                                        friendsViewModel.refreshRaceInvitations()
+                                        navController.navigate(AppRoutes.raceLobbyRoute(room.id))
+                                    }
+                                },
+                                onDeclineRaceInvite = { inviteId ->
+                                    racePortalViewModel.declineInvitation(inviteId)
+                                    friendsViewModel.refreshRaceInvitations()
+                                },
+                                onMessageUser = { targetId ->
+                                    socialViewModel.createDirectChat(targetId) { convId ->
+                                        navController.navigate(AppRoutes.conversationRoute(convId))
+                                    }
+                                },
+                                onOpenProfile = { targetId ->
+                                    if (targetId.isNotBlank() && targetId != userProfile.backendUserId) {
+                                        navController.navigate(AppRoutes.publicProfileRoute(targetId))
+                                    } else {
+                                        navigateTopLevel(AppRoutes.PROFILE)
+                                    }
+                                },
+                                onNavigateToSignIn = { navController.navigate(AppRoutes.signUpRoute(signIn = true)) }
+                            )
+                        }
+
+                        composable(
+                            route = AppRoutes.PUBLIC_PROFILE_WITH_ARG,
+                            arguments = listOf(navArgument("userId") { type = NavType.StringType })
+                        ) { backStackEntry ->
+                            val rawUserId = backStackEntry.arguments?.getString("userId").orEmpty()
+                            val targetUserId = runCatching { Uri.decode(rawUserId) }.getOrDefault(rawUserId)
+                            PublicProfileScreen(
+                                targetUserId = targetUserId,
+                                uiState = publicProfileState,
+                                onBack = { navController.popBackStack() },
+                                onLoadProfile = { publicProfileViewModel.loadProfile(it) },
+                                onSendFriendRequest = { publicProfileViewModel.sendFriendRequest(it) },
+                                onAcceptFriendRequest = { reqId, uid -> publicProfileViewModel.acceptFriendRequest(reqId, uid) },
+                                onRemoveFriend = { publicProfileViewModel.removeFriend(it) },
+                                onBlockUser = { publicProfileViewModel.blockUser(it) },
+                                onUnblockUser = { publicProfileViewModel.unblockUser(it) },
+                                onMessageUser = { uid ->
+                                    socialViewModel.createDirectChat(uid) { convId ->
+                                        navController.navigate(AppRoutes.conversationRoute(convId))
+                                    }
+                                },
+                                onInviteExistingRoom = { roomId, uid ->
+                                    publicProfileViewModel.inviteToExistingRoom(roomId, uid)
+                                },
+                                onCreateRoomAndInvite = { uid, name, capacity, duration ->
+                                    publicProfileViewModel.createRoomAndInvite(uid, name, capacity, duration) { room ->
+                                        navController.navigate(AppRoutes.raceLobbyRoute(room.id))
+                                    }
                                 }
                             )
                         }
@@ -544,7 +752,15 @@ fun WalkingTogetherRoot(
                                         navController.navigate(AppRoutes.conversationRoute(id))
                                     }
                                 },
-                                onNavigateToSignIn = { navController.navigate(AppRoutes.signUpRoute(signIn = true)) }
+                                onNavigateToSignIn = { navController.navigate(AppRoutes.signUpRoute(signIn = true)) },
+                                currentUserBackendId = userProfile.backendUserId,
+                                onOpenProfile = { targetId ->
+                                    if (targetId.isNotBlank() && targetId != userProfile.backendUserId) {
+                                        navController.navigate(AppRoutes.publicProfileRoute(targetId))
+                                    } else {
+                                        navigateTopLevel(AppRoutes.PROFILE)
+                                    }
+                                }
                             )
                         }
 
@@ -600,6 +816,11 @@ fun WalkingTogetherRoot(
                                             navController.popBackStack()
                                         }
                                     }
+                                },
+                                onOpenProfile = { targetId ->
+                                    if (targetId.isNotBlank() && targetId != userProfile.backendUserId) {
+                                        navController.navigate(AppRoutes.publicProfileRoute(targetId))
+                                    }
                                 }
                             )
                         }
@@ -654,6 +875,17 @@ fun WalkingTogetherRoot(
                                 onOpenRaceResult = { mainViewModel.openRaceResult(it) },
                                 onUpdateProfile = { name, weight, goal, bio ->
                                     mainViewModel.updateProfile(name, weight, goal, bio)
+                                },
+                                onUpdateProfileExtended = { name, weight, goal, bio, username, showOnline, showLastSeen ->
+                                    mainViewModel.updateProfile(
+                                        displayName = name,
+                                        weightKg = weight,
+                                        dailyGoalKm = goal,
+                                        bio = bio,
+                                        username = username,
+                                        showOnlineStatus = showOnline,
+                                        showLastSeen = showLastSeen
+                                    )
                                 },
                                 onNavigateToSignIn = { navController.navigate(AppRoutes.signUpRoute(signIn = true)) },
                                 onSendVerificationEmail = { mainViewModel.sendEmailVerification() },

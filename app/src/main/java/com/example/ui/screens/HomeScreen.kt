@@ -103,6 +103,7 @@ fun HomeScreen(
     onNavigateToLeaderboard: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onToggleTrainingDay: (Int, Boolean) -> Unit,
+    onOpenRacePortal: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val language = LocalAppLanguage.current
@@ -215,6 +216,56 @@ fun HomeScreen(
                 HeroBanner(
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
+            }
+
+            // Multiplayer Race Portal CTA (2-4 Players)
+            item {
+                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    FitnessPanelCard(
+                        onClick = onOpenRacePortal,
+                        borderColor = LimeAccent.copy(alpha = 0.65f),
+                        backgroundColor = LimeAccentMuted.copy(alpha = 0.35f),
+                        modifier = Modifier.testTag("home_race_portal_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(LimeAccent),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Groups,
+                                    contentDescription = null,
+                                    tint = OnLimeDark,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.portal_title),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = stringResource(R.string.portal_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = stringResource(R.string.portal_title),
+                                tint = LimeAccent
+                            )
+                        }
+                    }
+                }
             }
 
             // Core Race Mode Cards

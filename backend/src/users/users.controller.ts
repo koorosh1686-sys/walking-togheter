@@ -1,10 +1,22 @@
-import { Body, Controller, Delete, Get, Patch } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Query,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import {
   AuthenticatedUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
-import { UpdateLocaleDto, UpdateProfileDto } from './dto/users.dto';
+import {
+  UpdateLocaleDto,
+  UpdateProfileDto,
+} from './dto/users.dto';
 import { UsersService } from './users.service';
 
 @ApiTags('Users')
@@ -21,7 +33,9 @@ export class UsersController {
   }
 
   @Patch('me')
-  @ApiOperation({ summary: 'Update display name, avatar URL, bio, weight, daily goal, or locale' })
+  @ApiOperation({
+    summary: 'Update display name, username, bio, privacy settings, weight, daily goal, or locale',
+  })
   async updateMe(
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: UpdateProfileDto,
@@ -48,7 +62,9 @@ export class UsersController {
   }
 
   @Delete('me')
-  @ApiOperation({ summary: 'Permanently delete the authenticated user account and associated data' })
+  @ApiOperation({
+    summary: 'Permanently delete the authenticated user account and associated data',
+  })
   async deleteMe(@CurrentUser() user: AuthenticatedUser) {
     const data = await this.usersService.deleteMe(user.id);
     return { success: true, data, message: 'Account deleted' };
@@ -58,6 +74,27 @@ export class UsersController {
   @ApiOperation({ summary: 'Get personal statistics and 10km level progress' })
   async getMyStats(@CurrentUser() user: AuthenticatedUser) {
     const data = await this.usersService.getUserStats(user.id);
+    return { success: true, data };
+  }
+
+  @Get('search')
+  @ApiOperation({ summary: 'Search users by username, friend code, or display name' })
+  @ApiQuery({ name: 'q', required: true })
+  async searchUsers(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('q') query = '',
+  ) {
+    const data = await this.usersService.searchUsers(user.id, query);
+    return { success: true, data };
+  }
+
+  @Get(':userId/profile')
+  @ApiOperation({ summary: 'Get another user public profile with relationship and presence status' })
+  async getPublicProfile(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('userId', ParseUUIDPipe) targetUserId: string,
+  ) {
+    const data = await this.usersService.getPublicProfile(user.id, targetUserId);
     return { success: true, data };
   }
 }

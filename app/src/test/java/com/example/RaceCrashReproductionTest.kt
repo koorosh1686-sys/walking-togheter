@@ -25,7 +25,10 @@ import com.example.tracking.TrackingSessionManager
 import com.example.ui.navigation.WalkingTogetherRoot
 import com.example.ui.theme.WalkingTogetherTheme
 import com.example.ui.viewmodel.ActiveTrackingViewModel
+import com.example.ui.viewmodel.FriendsViewModel
 import com.example.ui.viewmodel.MainAppViewModel
+import com.example.ui.viewmodel.PublicProfileViewModel
+import com.example.ui.viewmodel.RacePortalViewModel
 import com.example.ui.viewmodel.SocialViewModel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +48,15 @@ class RaceCrashReproductionTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private data class TestStack(
+        val mainVm: MainAppViewModel,
+        val trackingVm: ActiveTrackingViewModel,
+        val socialVm: SocialViewModel,
+        val racePortalVm: RacePortalViewModel,
+        val friendsVm: FriendsViewModel,
+        val publicProfileVm: PublicProfileViewModel
+    )
+
     private fun createStack(
         initialProfile: UserProfile = UserProfile(
             id = "guest_1",
@@ -56,29 +68,37 @@ class RaceCrashReproductionTest {
             preferredLocale = "en"
         ),
         inviteResult: Result<String> = Result.failure(IllegalStateException("Backend server URL is not configured."))
-    ): Triple<MainAppViewModel, ActiveTrackingViewModel, SocialViewModel> {
+    ): TestStack {
         val fakeRaceRepo = FakeRaceRepo(inviteResult = inviteResult)
         val fakeUserRepo = FakeUserRepo(initialProfile)
         val context = RuntimeEnvironment.getApplication()
+        val networkClient = NetworkClient()
+        val socketClient = RealtimeSocketClient()
         val mainVm = MainAppViewModel(fakeRaceRepo, fakeUserRepo)
         val trackingVm = ActiveTrackingViewModel(TrackingSessionManager(fakeRaceRepo))
         val socialVm = SocialViewModel(
-            networkClient = NetworkClient(),
-            socketClient = RealtimeSocketClient(),
+            networkClient = networkClient,
+            socketClient = socketClient,
             callManager = CallManager(context)
         )
-        return Triple(mainVm, trackingVm, socialVm)
+        val racePortalVm = RacePortalViewModel(networkClient, socketClient)
+        val friendsVm = FriendsViewModel(networkClient, socketClient)
+        val publicProfileVm = PublicProfileViewModel(networkClient)
+        return TestStack(mainVm, trackingVm, socialVm, racePortalVm, friendsVm, publicProfileVm)
     }
 
     @Test
     fun tapRaceTab_repeatedly_and_switchModes() {
-        val (mainVm, trackingVm, socialVm) = createStack()
+        val stack = createStack()
         composeRule.setContent {
             WalkingTogetherTheme {
                 WalkingTogetherRoot(
-                    mainViewModel = mainVm,
-                    trackingViewModel = trackingVm,
-                    socialViewModel = socialVm
+                    mainViewModel = stack.mainVm,
+                    trackingViewModel = stack.trackingVm,
+                    socialViewModel = stack.socialVm,
+                    racePortalViewModel = stack.racePortalVm,
+                    friendsViewModel = stack.friendsVm,
+                    publicProfileViewModel = stack.publicProfileVm
                 )
             }
         }
@@ -134,15 +154,18 @@ class RaceCrashReproductionTest {
 
     @Test
     fun tapRaceTab_withRealInviteCode_thenShareInvite() {
-        val (mainVm, trackingVm, socialVm) = createStack(
+        val stack = createStack(
             inviteResult = Result.success("WT-ABC123")
         )
         composeRule.setContent {
             WalkingTogetherTheme {
                 WalkingTogetherRoot(
-                    mainViewModel = mainVm,
-                    trackingViewModel = trackingVm,
-                    socialViewModel = socialVm
+                    mainViewModel = stack.mainVm,
+                    trackingViewModel = stack.trackingVm,
+                    socialViewModel = stack.socialVm,
+                    racePortalViewModel = stack.racePortalVm,
+                    friendsViewModel = stack.friendsVm,
+                    publicProfileViewModel = stack.publicProfileVm
                 )
             }
         }
@@ -158,15 +181,18 @@ class RaceCrashReproductionTest {
 
     @Test
     fun guestOnboarding_thenTapRaceTab() {
-        val (mainVm, trackingVm, socialVm) = createStack(
+        val stack = createStack(
             initialProfile = UserProfile(hasCompletedOnboarding = false, preferredLocale = "en")
         )
         composeRule.setContent {
             WalkingTogetherTheme {
                 WalkingTogetherRoot(
-                    mainViewModel = mainVm,
-                    trackingViewModel = trackingVm,
-                    socialViewModel = socialVm
+                    mainViewModel = stack.mainVm,
+                    trackingViewModel = stack.trackingVm,
+                    socialViewModel = stack.socialVm,
+                    racePortalViewModel = stack.racePortalVm,
+                    friendsViewModel = stack.friendsVm,
+                    publicProfileViewModel = stack.publicProfileVm
                 )
             }
         }
@@ -184,7 +210,7 @@ class RaceCrashReproductionTest {
 
     @Test
     fun persianRtl_tapRaceTab() {
-        val (mainVm, trackingVm, socialVm) = createStack(
+        val stack = createStack(
             initialProfile = UserProfile(
                 hasCompletedOnboarding = true,
                 preferredLocale = "fa",
@@ -194,9 +220,12 @@ class RaceCrashReproductionTest {
         composeRule.setContent {
             WalkingTogetherTheme {
                 WalkingTogetherRoot(
-                    mainViewModel = mainVm,
-                    trackingViewModel = trackingVm,
-                    socialViewModel = socialVm
+                    mainViewModel = stack.mainVm,
+                    trackingViewModel = stack.trackingVm,
+                    socialViewModel = stack.socialVm,
+                    racePortalViewModel = stack.racePortalVm,
+                    friendsViewModel = stack.friendsVm,
+                    publicProfileViewModel = stack.publicProfileVm
                 )
             }
         }
@@ -249,8 +278,24 @@ class RaceCrashReproductionTest {
         override val userProfile: Flow<UserProfile> = _profile
         override val currentUserId: String? = null
         override suspend fun restoreSession() = Unit
-        override suspend fun updateProfile(displayName: String, weightKg: Float, dailyGoalKm: Float, bio: String?): Result<Unit> {
-            _profile.value = _profile.value.copy(displayName = displayName, weightKg = weightKg, dailyGoalKm = dailyGoalKm, bio = bio)
+        override suspend fun updateProfile(
+            displayName: String,
+            weightKg: Float,
+            dailyGoalKm: Float,
+            bio: String?,
+            username: String?,
+            showOnlineStatus: Boolean?,
+            showLastSeen: Boolean?
+        ): Result<Unit> {
+            _profile.value = _profile.value.copy(
+                displayName = displayName,
+                weightKg = weightKg,
+                dailyGoalKm = dailyGoalKm,
+                bio = bio,
+                username = username ?: _profile.value.username,
+                showOnlineStatus = showOnlineStatus ?: _profile.value.showOnlineStatus,
+                showLastSeen = showLastSeen ?: _profile.value.showLastSeen
+            )
             return Result.success(Unit)
         }
         override suspend fun signInWithEmail(email: String, password: String): Result<UserProfile> =

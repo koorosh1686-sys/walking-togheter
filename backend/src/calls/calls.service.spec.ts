@@ -85,8 +85,8 @@ describe('CallsService (LiveKit)', () => {
           answeredAt: null,
           endedAt: null,
           participants: [
-            { userId: 'user-1', status: CallParticipantStatus.JOINED, user: { displayName: 'Alex', avatarUrl: null } },
-            { userId: 'user-2', status: CallParticipantStatus.INVITED, user: { displayName: 'Sam', avatarUrl: null } },
+            { userId: 'user-1', status: CallParticipantStatus.JOINED, user: { displayName: 'Alex' } },
+            { userId: 'user-2', status: CallParticipantStatus.INVITED, user: { displayName: 'Sam' } },
           ],
         })),
       },

@@ -97,6 +97,7 @@ fun CreateRaceScreen(
     initialMode: RaceMode,
     onGenerateInviteCode: suspend (RaceMode, Int) -> Result<String>,
     onStartRace: (RaceConfiguration) -> Unit,
+    onOpenRacePortal: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -237,6 +238,32 @@ fun CreateRaceScreen(
                         text = stringResource(R.string.create_race_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
+                    )
+                }
+            }
+
+            // Multiplayer Race Portal Banner (2-4 Players)
+            item {
+                OutlinedButton(
+                    onClick = onOpenRacePortal,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, LimeAccent.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("create_race_open_portal_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Groups,
+                        contentDescription = null,
+                        tint = LimeAccent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.portal_title),
+                        color = LimeAccent,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }

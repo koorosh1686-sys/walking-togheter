@@ -32,16 +32,26 @@ export class ChatService {
 
   async searchUsers(currentUserId: string, query: string) {
     const trimmed = query.trim();
+    const blocks = await this.prisma.userBlock.findMany({
+      where: {
+        OR: [{ blockerId: currentUserId }, { blockedId: currentUserId }],
+      },
+      select: { blockerId: true, blockedId: true },
+    });
+    const blockedIds = blocks.map((b) =>
+      b.blockerId === currentUserId ? b.blockedId : b.blockerId,
+    );
+
     const users = await this.prisma.user.findMany({
       where: {
-        id: { not: currentUserId },
+        id: { notIn: [currentUserId, ...blockedIds] },
         isGuest: false,
         ...(trimmed.length > 0
           ? {
               OR: [
                 { displayName: { contains: trimmed, mode: 'insensitive' } },
+                { username: { contains: trimmed.replace(/^@/, ''), mode: 'insensitive' } },
                 { friendCode: { contains: trimmed, mode: 'insensitive' } },
-                { email: { contains: trimmed, mode: 'insensitive' } },
               ],
             }
           : {}),
@@ -49,11 +59,13 @@ export class ChatService {
       select: {
         id: true,
         displayName: true,
-        avatarUrl: true,
+        username: true,
         friendCode: true,
         level: true,
         totalDistanceMeters: true,
         lastSeenAt: true,
+        showOnlineStatus: true,
+        showLastSeen: true,
       },
       orderBy: { displayName: 'asc' },
       take: 25,
@@ -62,11 +74,12 @@ export class ChatService {
     return users.map((u) => ({
       id: u.id,
       display_name: u.displayName,
-      avatar_url: u.avatarUrl,
+      username: u.username ?? null,
       friend_code: u.friendCode,
       level: u.level,
       total_distance_km: Number((u.totalDistanceMeters / 1000).toFixed(2)),
-      last_seen_at: u.lastSeenAt?.toISOString() ?? null,
+      online: u.showOnlineStatus ? this.realtime.isUserOnline(u.id) : false,
+      last_seen_at: u.showLastSeen ? (u.lastSeenAt?.toISOString() ?? null) : null,
     }));
   }
 
@@ -82,9 +95,11 @@ export class ChatService {
                   select: {
                     id: true,
                     displayName: true,
-                    avatarUrl: true,
+                    username: true,
                     level: true,
                     lastSeenAt: true,
+                    showOnlineStatus: true,
+                    showLastSeen: true,
                   },
                 },
               },
@@ -143,6 +158,19 @@ export class ChatService {
       throw new NotFoundException('Target user not found.');
     }
 
+    const block = await this.prisma.userBlock.findFirst({
+      where: {
+        OR: [
+          { blockerId: currentUserId, blockedId: dto.target_user_id },
+          { blockerId: dto.target_user_id, blockedId: currentUserId },
+        ],
+      },
+      select: { id: true },
+    });
+    if (block) {
+      throw new ForbiddenException('You cannot start a conversation with this user.');
+    }
+
     const sorted = [currentUserId, dto.target_user_id].sort();
     const directKey = `dm:${sorted[0]}:${sorted[1]}`;
 
@@ -152,20 +180,35 @@ export class ChatService {
     });
 
     if (!conv) {
-      conv = await this.prisma.conversation.create({
-        data: {
-          type: ConversationType.DIRECT,
-          directKey,
-          creatorId: currentUserId,
-          members: {
-            create: [
-              { userId: currentUserId, role: ConversationRole.MEMBER },
-              { userId: dto.target_user_id, role: ConversationRole.MEMBER },
-            ],
+      try {
+        conv = await this.prisma.conversation.create({
+          data: {
+            type: ConversationType.DIRECT,
+            directKey,
+            creatorId: currentUserId,
+            members: {
+              create: [
+                { userId: currentUserId, role: ConversationRole.MEMBER },
+                { userId: dto.target_user_id, role: ConversationRole.MEMBER },
+              ],
+            },
           },
-        },
-        include: this.conversationInclude(),
-      });
+          include: this.conversationInclude(),
+        });
+      } catch (err: any) {
+        if (err?.code === 'P2002') {
+          conv = await this.prisma.conversation.findUnique({
+            where: { directKey },
+            include: this.conversationInclude(),
+          });
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    if (!conv) {
+      throw new NotFoundException('Conversation could not be created.');
     }
 
     return this.formatConversation(conv, currentUserId, 0);
@@ -188,7 +231,6 @@ export class ChatService {
         type: ConversationType.GROUP,
         title: dto.title.trim(),
         description: dto.description?.trim() || null,
-        avatarUrl: dto.avatar_url?.trim() || null,
         creatorId: currentUserId,
         lastMessageAt: new Date(),
         members: {
@@ -251,9 +293,6 @@ export class ChatService {
         ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
         ...(dto.description !== undefined
           ? { description: dto.description.trim() || null }
-          : {}),
-        ...(dto.avatar_url !== undefined
-          ? { avatarUrl: dto.avatar_url.trim() || null }
           : {}),
       },
       include: this.conversationInclude(),
@@ -358,7 +397,7 @@ export class ChatService {
           : {}),
       },
       include: {
-        sender: { select: { id: true, displayName: true, avatarUrl: true } },
+        sender: { select: { id: true, displayName: true } },
         receipts: { select: { userId: true, deliveredAt: true, readAt: true } },
       },
       orderBy: { createdAt: 'desc' },
@@ -378,6 +417,27 @@ export class ChatService {
   ) {
     const membership = await this.requireMembership(userId, conversationId);
 
+    if (membership.conversation.type === ConversationType.DIRECT) {
+      const otherMember = await this.prisma.conversationMember.findFirst({
+        where: { conversationId, userId: { not: userId } },
+        select: { userId: true },
+      });
+      if (otherMember) {
+        const block = await this.prisma.userBlock.findFirst({
+          where: {
+            OR: [
+              { blockerId: userId, blockedId: otherMember.userId },
+              { blockerId: otherMember.userId, blockedId: userId },
+            ],
+          },
+          select: { id: true },
+        });
+        if (block) {
+          throw new ForbiddenException('Cannot send messages to this user.');
+        }
+      }
+    }
+
     if (dto.client_msg_id) {
       const existing = await this.prisma.message.findUnique({
         where: {
@@ -387,7 +447,7 @@ export class ChatService {
           },
         },
         include: {
-          sender: { select: { id: true, displayName: true, avatarUrl: true } },
+          sender: { select: { id: true, displayName: true } },
           receipts: { select: { userId: true, deliveredAt: true, readAt: true } },
         },
       });
@@ -403,7 +463,7 @@ export class ChatService {
         clientMsgId: dto.client_msg_id ?? null,
       },
       include: {
-        sender: { select: { id: true, displayName: true, avatarUrl: true } },
+        sender: { select: { id: true, displayName: true } },
         receipts: { select: { userId: true, deliveredAt: true, readAt: true } },
       },
     });
@@ -538,9 +598,11 @@ export class ChatService {
             select: {
               id: true,
               displayName: true,
-              avatarUrl: true,
+              username: true,
               level: true,
               lastSeenAt: true,
+              showOnlineStatus: true,
+              showLastSeen: true,
             },
           },
         },
@@ -571,19 +633,20 @@ export class ChatService {
           ? conv.title ?? 'Group Chat'
           : otherMember?.displayName ?? 'Runner',
       description: conv.description ?? null,
-      avatar_url:
-        conv.type === ConversationType.GROUP
-          ? conv.avatarUrl ?? null
-          : otherMember?.avatarUrl ?? null,
       unread_count: unreadCount,
       member_count: conv.members.length,
       members: conv.members.map((m: any) => ({
         user_id: m.userId,
         display_name: m.user.displayName,
-        avatar_url: m.user.avatarUrl,
+        username: m.user.username ?? null,
         level: m.user.level,
         role: m.role,
-        last_seen_at: m.user.lastSeenAt?.toISOString() ?? null,
+        online: m.user.showOnlineStatus
+          ? this.realtime.isUserOnline(m.userId)
+          : false,
+        last_seen_at: m.user.showLastSeen
+          ? (m.user.lastSeenAt?.toISOString() ?? null)
+          : null,
       })),
       last_message: lastMessage
         ? {
@@ -614,7 +677,6 @@ export class ChatService {
       conversation_id: msg.conversationId,
       sender_id: msg.senderId,
       sender_name: msg.sender?.displayName ?? 'Runner',
-      sender_avatar_url: msg.sender?.avatarUrl ?? null,
       type: msg.type,
       body: msg.body,
       status,

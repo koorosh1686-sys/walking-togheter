@@ -56,6 +56,14 @@ export class AuthService {
 
     const passwordHash = await bcrypt.hash(dto.password, this.bcryptRounds);
     const friendCode = await this.generateUniqueFriendCode();
+    const baseUsername = (dto.display_name || normalizedEmail.split('@')[0] || 'runner')
+      .toLowerCase()
+      .replace(/[^a-z0-9._]/g, '_')
+      .replace(/_+/g, '_')
+      .replace(/^_|_$/g, '')
+      .slice(0, 20) || 'runner';
+    const usernameSuffix = friendCode.replace(/[^a-z0-9]/gi, '').toLowerCase().slice(-4);
+    const username = `${baseUsername.length >= 3 ? baseUsername : 'runner'}_${usernameSuffix}`;
     const verificationCode = this.generateVerificationCode();
     const verificationExpiresAt = new Date(Date.now() + VERIFICATION_CODE_TTL_MS);
 
@@ -65,6 +73,7 @@ export class AuthService {
         data: {
           email: normalizedEmail,
           passwordHash,
+          username,
           displayName: dto.display_name.trim(),
           friendCode,
           isGuest: false,

@@ -1,10 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsIn,
   IsNumber,
   IsOptional,
   IsString,
-  IsUrl,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -19,12 +20,6 @@ export class UpdateProfileDto {
   @MinLength(2)
   @MaxLength(80)
   display_name?: string;
-
-  @ApiPropertyOptional({ example: 'https://cdn.walkingtogether.app/avatars/alex.jpg' })
-  @IsOptional()
-  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
-  @MaxLength(512)
-  avatar_url?: string;
 
   @ApiPropertyOptional({ example: 70, minimum: 30, maximum: 250 })
   @IsOptional()
@@ -51,6 +46,24 @@ export class UpdateProfileDto {
   @IsString()
   @IsIn(SUPPORTED_LOCALES)
   preferred_locale?: string;
+
+  @ApiPropertyOptional({ example: 'alex_runner' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-zA-Z0-9._]{3,30}$/, {
+    message: 'Username must be 3-30 characters using letters, numbers, dots, or underscores.',
+  })
+  username?: string;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  show_online_status?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  show_last_seen?: boolean;
 }
 
 export class UpdateLocaleDto {

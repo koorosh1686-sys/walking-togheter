@@ -73,6 +73,7 @@ import com.example.data.remote.UserSearchDto
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocaleManager
 import com.example.ui.components.FitnessPanelCard
+import com.example.ui.components.UserAvatar
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.LimeAccent
@@ -96,6 +97,8 @@ fun ChatListScreen(
     onStartDirectChat: (String) -> Unit,
     onCreateGroup: (title: String, description: String?, memberIds: List<String>) -> Unit,
     onNavigateToSignIn: () -> Unit,
+    currentUserBackendId: String = "",
+    onOpenProfile: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = All, 1 = Direct, 2 = Groups
@@ -389,9 +392,20 @@ fun ChatListScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(filteredConversations, key = { it.id }) { conversation ->
+                                val otherMember = if (!conversation.type.equals("GROUP", ignoreCase = true)) {
+                                    conversation.members.firstOrNull { it.userId != currentUserBackendId }
+                                } else null
                                 ConversationListItem(
                                     conversation = conversation,
-                                    onClick = { onOpenConversation(conversation.id) }
+                                    otherOnline = otherMember?.online,
+                                    onClick = { onOpenConversation(conversation.id) },
+                                    onAvatarClick = {
+                                        if (otherMember != null && otherMember.userId.isNotBlank()) {
+                                            onOpenProfile(otherMember.userId)
+                                        } else {
+                                            onOpenConversation(conversation.id)
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -428,6 +442,11 @@ fun ChatListScreen(
                 showNewChatDialog = false
                 onStartDirectChat(user.id)
             },
+            onOpenProfile = { user ->
+                onClearSearch()
+                showNewChatDialog = false
+                onOpenProfile(user.id)
+            },
             onDismiss = {
                 onClearSearch()
                 showNewChatDialog = false
@@ -456,7 +475,9 @@ fun ChatListScreen(
 @Composable
 private fun ConversationListItem(
     conversation: ConversationDto,
-    onClick: () -> Unit
+    otherOnline: Boolean? = null,
+    onClick: () -> Unit,
+    onAvatarClick: () -> Unit = onClick
 ) {
     val language = LocalAppLanguage.current
     val isGroup = conversation.type.equals("GROUP", ignoreCase = true)
@@ -486,28 +507,31 @@ private fun ConversationListItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(if (isGroup) LimeAccentMuted else CharcoalElevated)
-                    .border(1.dp, LimeAccent.copy(alpha = 0.45f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isGroup) {
+            if (isGroup) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(LimeAccentMuted)
+                        .border(1.dp, LimeAccent.copy(alpha = 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Groups,
                         contentDescription = stringResource(R.string.chat_default_group),
                         tint = LimeAccent,
                         modifier = Modifier.size(24.dp)
                     )
-                } else {
-                    Text(
-                        text = initials,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = LimeAccent
-                    )
                 }
+            } else {
+                UserAvatar(
+                    displayName = conversation.title.ifBlank { initials },
+                    size = 48.dp,
+                    isOnline = otherOnline,
+                    modifier = Modifier
+                        .clickable(onClick = onAvatarClick)
+                        .testTag("conversation_avatar_${conversation.id}")
+                )
             }
 
             Column(
@@ -573,6 +597,7 @@ private fun NewDirectChatDialog(
     isSearching: Boolean,
     onSearch: (String) -> Unit,
     onSelectUser: (UserSearchDto) -> Unit,
+    onOpenProfile: (UserSearchDto) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val language = LocalAppLanguage.current
@@ -637,15 +662,25 @@ private fun NewDirectChatDialog(
                                     .fillMaxWidth()
                                     .padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                UserAvatar(
+                                    displayName = user.displayName,
+                                    size = 38.dp,
+                                    isOnline = user.online,
+                                    modifier = Modifier.clickable { onOpenProfile(user) }
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onOpenProfile(user) }
+                                ) {
                                     Text(user.displayName, color = TextPrimary, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        text = stringResource(
+                                        text = (user.username?.let { "@$it • " } ?: "") + stringResource(
                                             R.string.profile_level_badge,
                                             LocaleManager.formatInteger(user.level, language)
-                                        ) + (user.friendCode?.let { " • $it" } ?: ""),
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondary
                                     )

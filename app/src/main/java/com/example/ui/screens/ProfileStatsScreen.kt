@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Verified
@@ -48,6 +51,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,8 +64,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -78,6 +86,7 @@ import com.example.tracking.TrackingLifecycleState
 import com.example.ui.components.AntiCheatStatusBadge
 import com.example.ui.components.FitnessPanelCard
 import com.example.ui.components.LanguagePickerDialog
+import com.example.ui.components.UserAvatar
 import com.example.ui.components.WalkingTogetherTopBar
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
@@ -114,8 +123,11 @@ fun ProfileStatsScreen(
     onResumeActiveRace: () -> Unit,
     currentLanguage: AppLanguage = AppLanguage.ENGLISH,
     onSelectLanguage: (AppLanguage) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onUpdateProfileExtended: ((displayName: String, weightKg: Float, dailyGoalKm: Float, bio: String?, username: String?, showOnlineStatus: Boolean?, showLastSeen: Boolean?) -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val language = LocalAppLanguage.current
     val unitKm = stringResource(R.string.unit_km)
     val unitKcal = stringResource(R.string.unit_kcal)
@@ -169,20 +181,11 @@ fun ProfileStatsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(76.dp)
-                            .clip(CircleShape)
-                            .background(CharcoalElevated)
-                            .border(2.5.dp, LimeAccent, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = initials,
-                            style = MaterialTheme.typography.displaySmall,
-                            color = LimeAccent
-                        )
-                    }
+                    UserAvatar(
+                        displayName = userProfile.displayName,
+                        size = 76.dp,
+                        borderColor = LimeAccent
+                    )
 
                     Column(
                         modifier = Modifier.weight(1f),
@@ -207,6 +210,14 @@ fun ProfileStatsScreen(
                             }
                         }
 
+                        if (!userProfile.username.isNullOrBlank()) {
+                            Text(
+                                text = "@${userProfile.username}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LimeAccent
+                            )
+                        }
+
                         Text(
                             text = if (isSignedIn) {
                                 userProfile.email.orEmpty()
@@ -228,7 +239,10 @@ fun ProfileStatsScreen(
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = LimeAccentMuted,
@@ -257,17 +271,53 @@ fun ProfileStatsScreen(
                             }
 
                             if (!userProfile.friendCode.isNullOrBlank()) {
+                                val code = userProfile.friendCode
                                 Surface(
+                                    onClick = { clipboard.setText(AnnotatedString(code)) },
                                     shape = RoundedCornerShape(50),
                                     color = CharcoalElevated,
                                     border = BorderStroke(1.dp, PanelBorder)
                                 ) {
-                                    Text(
-                                        text = stringResource(R.string.profile_friend_code, userProfile.friendCode),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextSecondary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = code,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = stringResource(R.string.action_copy),
+                                            tint = LimeAccent,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = {
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, code)
+                                        }
+                                        runCatching {
+                                            context.startActivity(Intent.createChooser(share, code))
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    color = CharcoalElevated,
+                                    border = BorderStroke(1.dp, PanelBorder)
+                                ) {
+                                    Box(modifier = Modifier.padding(5.dp)) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Share,
+                                            contentDescription = stringResource(R.string.action_share),
+                                            tint = LimeAccent,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -687,9 +737,14 @@ fun ProfileStatsScreen(
     if (showEditProfileDialog) {
         EditProfileDialog(
             profile = userProfile,
+            isSignedIn = isSignedIn,
             onDismiss = { showEditProfileDialog = false },
-            onSave = { name, weight, goal, bio ->
-                onUpdateProfile(name, weight, goal, bio)
+            onSave = { name, weight, goal, bio, username, showOnline, showLastSeen ->
+                if (onUpdateProfileExtended != null) {
+                    onUpdateProfileExtended(name, weight, goal, bio, username, showOnline, showLastSeen)
+                } else {
+                    onUpdateProfile(name, weight, goal, bio)
+                }
                 showEditProfileDialog = false
             }
         )
@@ -789,13 +844,17 @@ private fun ProfileStatBox(
 @Composable
 private fun EditProfileDialog(
     profile: UserProfile,
+    isSignedIn: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, Float, Float, String?) -> Unit
+    onSave: (String, Float, Float, String?, String?, Boolean?, Boolean?) -> Unit
 ) {
     var name by remember { mutableStateOf(profile.displayName) }
+    var username by remember { mutableStateOf(profile.username.orEmpty()) }
     var bio by remember { mutableStateOf(profile.bio.orEmpty()) }
     var weightText by remember { mutableStateOf(profile.weightKg.toInt().toString()) }
     var goalText by remember { mutableStateOf(profile.dailyGoalKm.toInt().toString()) }
+    var showOnline by remember { mutableStateOf(profile.showOnlineStatus) }
+    var showLastSeen by remember { mutableStateOf(profile.showLastSeen) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = LimeAccent,
@@ -811,9 +870,47 @@ private fun EditProfileDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.profile_edit_display_name)) }, singleLine = true, colors = fieldColors)
+                if (isSignedIn) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { raw ->
+                            username = raw.lowercase().filter { it.isLetterOrDigit() || it == '_' || it == '.' }.take(30)
+                        },
+                        label = { Text(stringResource(R.string.profile_username_label)) },
+                        prefix = { Text("@", color = LimeAccent) },
+                        singleLine = true,
+                        colors = fieldColors
+                    )
+                }
                 OutlinedTextField(value = bio, onValueChange = { bio = it.take(160) }, label = { Text(stringResource(R.string.profile_edit_bio)) }, maxLines = 2, colors = fieldColors)
                 OutlinedTextField(value = weightText, onValueChange = { weightText = it.filter { ch -> ch.isDigit() } }, label = { Text(stringResource(R.string.profile_edit_weight)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors)
                 OutlinedTextField(value = goalText, onValueChange = { goalText = it.filter { ch -> ch.isDigit() } }, label = { Text(stringResource(R.string.profile_edit_daily_goal)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), colors = fieldColors)
+                if (isSignedIn) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(stringResource(R.string.profile_show_online), style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                        Switch(
+                            checked = showOnline,
+                            onCheckedChange = { showOnline = it },
+                            colors = SwitchDefaults.colors(checkedThumbColor = OnLimeDark, checkedTrackColor = LimeAccent)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(stringResource(R.string.profile_show_last_seen), style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                        Switch(
+                            checked = showLastSeen,
+                            onCheckedChange = { showLastSeen = it },
+                            colors = SwitchDefaults.colors(checkedThumbColor = OnLimeDark, checkedTrackColor = LimeAccent)
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -821,7 +918,15 @@ private fun EditProfileDialog(
                 onClick = {
                     val weight = weightText.toFloatOrNull()?.coerceIn(30f, 250f) ?: 70f
                     val goal = goalText.toFloatOrNull()?.coerceIn(1f, 50f) ?: 5f
-                    onSave(name, weight, goal, bio.trim().ifBlank { null })
+                    onSave(
+                        name,
+                        weight,
+                        goal,
+                        bio.trim().ifBlank { null },
+                        username.trim().ifBlank { null },
+                        if (isSignedIn) showOnline else null,
+                        if (isSignedIn) showLastSeen else null
+                    )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark)
             ) { Text(stringResource(R.string.action_save)) }

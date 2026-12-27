@@ -38,6 +38,11 @@ class UserPreferencesDataStore(private val context: Context) {
         val DAILY_GOAL_KM = floatPreferencesKey("daily_goal_km")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
         val PREFERRED_LOCALE = stringPreferencesKey("preferred_locale")
+        val USERNAME = stringPreferencesKey("username")
+        val LEGACY_AVATAR_URL = stringPreferencesKey("avatar_url")
+        val LEGACY_AVATAR_THUMB_URL = stringPreferencesKey("avatar_thumb_url")
+        val SHOW_ONLINE_STATUS = booleanPreferencesKey("show_online_status")
+        val SHOW_LAST_SEEN = booleanPreferencesKey("show_last_seen")
     }
 
     val preferredLocaleFlow: Flow<String> = context.userPrefsDataStore.data.map { prefs ->
@@ -56,6 +61,7 @@ class UserPreferencesDataStore(private val context: Context) {
         UserProfile(
             id = resolvedId,
             backendUserId = prefs[Keys.BACKEND_USER_ID] ?: resolvedId,
+            username = prefs[Keys.USERNAME],
             displayName = prefs[Keys.DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "Runner",
             email = prefs[Keys.EMAIL],
             emailVerified = prefs[Keys.EMAIL_VERIFIED] ?: false,
@@ -65,7 +71,9 @@ class UserPreferencesDataStore(private val context: Context) {
             weightKg = prefs[Keys.WEIGHT_KG] ?: 70f,
             dailyGoalKm = prefs[Keys.DAILY_GOAL_KM] ?: 5f,
             hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false,
-            preferredLocale = localeTag
+            preferredLocale = localeTag,
+            showOnlineStatus = prefs[Keys.SHOW_ONLINE_STATUS] ?: true,
+            showLastSeen = prefs[Keys.SHOW_LAST_SEEN] ?: true
         )
     }
 
@@ -77,6 +85,8 @@ class UserPreferencesDataStore(private val context: Context) {
             prefs.remove(Keys.LEGACY_PASSWORD_HASH)
             prefs.remove(Keys.LEGACY_UID)
             prefs.remove(Keys.LEGACY_PUSH_TOKEN)
+            prefs.remove(Keys.LEGACY_AVATAR_URL)
+            prefs.remove(Keys.LEGACY_AVATAR_THUMB_URL)
         }
     }
 
@@ -90,13 +100,18 @@ class UserPreferencesDataStore(private val context: Context) {
         bio: String? = null,
         friendCode: String? = null,
         backendUserId: String? = null,
-        preferredLocale: String? = null
+        preferredLocale: String? = null,
+        username: String? = null,
+        showOnlineStatus: Boolean? = null,
+        showLastSeen: Boolean? = null
     ) {
         val canonicalId = backendUserId?.takeIf { it.isNotBlank() } ?: uid
         context.userPrefsDataStore.edit { prefs ->
             prefs.remove(Keys.LEGACY_PASSWORD_HASH)
             prefs.remove(Keys.LEGACY_UID)
             prefs.remove(Keys.LEGACY_PUSH_TOKEN)
+            prefs.remove(Keys.LEGACY_AVATAR_URL)
+            prefs.remove(Keys.LEGACY_AVATAR_THUMB_URL)
             prefs[Keys.USER_ID] = canonicalId
             prefs[Keys.BACKEND_USER_ID] = canonicalId
             prefs[Keys.ACCOUNT_MODE] = AccountMode.EMAIL.name
@@ -107,6 +122,9 @@ class UserPreferencesDataStore(private val context: Context) {
             prefs[Keys.DAILY_GOAL_KM] = dailyGoalKm.coerceIn(1f, 50f)
             if (bio != null) prefs[Keys.BIO] = bio.trim()
             if (!friendCode.isNullOrBlank()) prefs[Keys.FRIEND_CODE] = friendCode
+            if (!username.isNullOrBlank()) prefs[Keys.USERNAME] = username.trim().lowercase()
+            if (showOnlineStatus != null) prefs[Keys.SHOW_ONLINE_STATUS] = showOnlineStatus
+            if (showLastSeen != null) prefs[Keys.SHOW_LAST_SEEN] = showLastSeen
             if (!preferredLocale.isNullOrBlank()) {
                 val normalized = com.example.i18n.AppLanguage.normalizeTagOrNull(preferredLocale)
                 if (normalized != null) {
@@ -169,6 +187,9 @@ class UserPreferencesDataStore(private val context: Context) {
             prefs.remove(Keys.EMAIL_VERIFIED)
             prefs.remove(Keys.FRIEND_CODE)
             prefs.remove(Keys.BIO)
+            prefs.remove(Keys.USERNAME)
+            prefs.remove(Keys.LEGACY_AVATAR_URL)
+            prefs.remove(Keys.LEGACY_AVATAR_THUMB_URL)
             prefs[Keys.ACCOUNT_MODE] = AccountMode.GUEST.name
         }
     }

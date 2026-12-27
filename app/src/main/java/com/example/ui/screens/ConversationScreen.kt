@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,7 @@ import com.example.data.remote.ConversationDto
 import com.example.data.remote.UserSearchDto
 import com.example.i18n.LocalAppLanguage
 import com.example.i18n.LocaleManager
+import com.example.ui.components.UserAvatar
 import com.example.ui.theme.CharcoalElevated
 import com.example.ui.theme.CharcoalPanel
 import com.example.ui.theme.LimeAccent
@@ -94,12 +96,16 @@ fun ConversationScreen(
     onUpdateGroup: (conversationId: String, title: String, description: String?) -> Unit,
     onAddMembers: (conversationId: String, memberIds: List<String>) -> Unit,
     onRemoveMember: (conversationId: String, targetUserId: String, leftSelf: Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenProfile: (String) -> Unit = {}
 ) {
     BackHandler { onBack() }
 
     val conversation = uiState.activeConversation
     val isGroup = conversation?.type?.equals("GROUP", ignoreCase = true) == true
+    val otherMember = if (!isGroup) {
+        conversation?.members?.firstOrNull { it.userId != currentUserBackendId && it.userId.isNotBlank() }
+    } else null
     var messageText by remember { mutableStateOf("") }
     var showGroupInfoDialog by remember { mutableStateOf(false) }
 
@@ -140,36 +146,56 @@ fun ConversationScreen(
                         )
                     }
 
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = otherMember != null) {
+                                otherMember?.userId?.let(onOpenProfile)
+                            }
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .testTag("conversation_header_profile_button"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            text = conversation?.title?.ifBlank {
-                                stringResource(if (isGroup) R.string.chat_default_group else R.string.chat_action_chat)
-                            } ?: stringResource(R.string.conv_default_title),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        val typingLabel = uiState.typingUserName?.let { rawName ->
-                            val resolvedName = rawName.ifBlank { stringResource(R.string.chat_someone) }
-                            stringResource(R.string.chat_typing_label, resolvedName)
-                        } ?: uiState.typingUserLabel
-                        val subtitle = typingLabel ?: if (isGroup) {
-                            pluralStringResource(R.plurals.plural_members, conversation.memberCount, conversation.memberCount)
-                        } else {
-                            stringResource(
-                                if (uiState.isSocketConnected) R.string.conv_realtime_connected else R.string.conv_offline_syncing
+                        if (!isGroup && conversation != null) {
+                            UserAvatar(
+                                displayName = conversation.title.ifBlank { "R" },
+                                size = 36.dp,
+                                isOnline = otherMember?.online
                             )
                         }
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (typingLabel != null) LimeAccent else TextSecondary,
-                            maxLines = 1
-                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = conversation?.title?.ifBlank {
+                                    stringResource(if (isGroup) R.string.chat_default_group else R.string.chat_action_chat)
+                                } ?: stringResource(R.string.conv_default_title),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val typingLabel = uiState.typingUserName?.let { rawName ->
+                                val resolvedName = rawName.ifBlank { stringResource(R.string.chat_someone) }
+                                stringResource(R.string.chat_typing_label, resolvedName)
+                            } ?: uiState.typingUserLabel
+                            val subtitle = typingLabel ?: if (isGroup) {
+                                pluralStringResource(R.plurals.plural_members, conversation.memberCount, conversation.memberCount)
+                            } else {
+                                stringResource(
+                                    if (uiState.isSocketConnected) R.string.conv_realtime_connected else R.string.conv_offline_syncing
+                                )
+                            }
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (typingLabel != null) LimeAccent else TextSecondary,
+                                maxLines = 1
+                            )
+                        }
                     }
 
                     if (conversation != null) {
@@ -261,7 +287,15 @@ fun ConversationScreen(
                 }
 
                 items(uiState.messages, key = { it.id }) { message ->
-                    MessageBubble(message = message, showSender = isGroup)
+                    MessageBubble(
+                        message = message,
+                        showSender = isGroup,
+                        onSenderClick = {
+                            if (!message.isMine && message.senderId.isNotBlank() && message.senderId != currentUserBackendId) {
+                                onOpenProfile(message.senderId)
+                            }
+                        }
+                    )
                 }
             }
 
@@ -360,7 +394,8 @@ fun ConversationScreen(
 @Composable
 private fun MessageBubble(
     message: ChatMessageDto,
-    showSender: Boolean
+    showSender: Boolean,
+    onSenderClick: () -> Unit = {}
 ) {
     val isMine = message.isMine
     Column(
@@ -389,7 +424,8 @@ private fun MessageBubble(
                     Text(
                         text = message.senderName,
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = LimeAccent
+                        color = LimeAccent,
+                        modifier = Modifier.clickable(onClick = onSenderClick)
                     )
                 }
                 Text(

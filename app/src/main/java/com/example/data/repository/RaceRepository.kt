@@ -164,7 +164,15 @@ interface UserRepository {
     val userProfile: Flow<UserProfile>
     val currentUserId: String?
     suspend fun restoreSession()
-    suspend fun updateProfile(displayName: String, weightKg: Float, dailyGoalKm: Float, bio: String? = null): Result<Unit>
+    suspend fun updateProfile(
+        displayName: String,
+        weightKg: Float,
+        dailyGoalKm: Float,
+        bio: String? = null,
+        username: String? = null,
+        showOnlineStatus: Boolean? = null,
+        showLastSeen: Boolean? = null
+    ): Result<Unit>
     suspend fun signInWithEmail(email: String, password: String): Result<UserProfile>
     suspend fun registerAccount(
         displayName: String,
@@ -231,7 +239,10 @@ class BackendUserRepository(
                     bio = backendMe.bio ?: existingLocal.bio,
                     friendCode = backendMe.friendCode ?: existingLocal.friendCode,
                     backendUserId = backendMe.id,
-                    preferredLocale = resolvedLocale
+                    preferredLocale = resolvedLocale,
+                    username = backendMe.username,
+                    showOnlineStatus = backendMe.showOnlineStatus,
+                    showLastSeen = backendMe.showLastSeen
                 )
             } else if (!networkClient.hasBackendSession()) {
                 cachedUserId = null
@@ -272,7 +283,10 @@ class BackendUserRepository(
             bio = user.bio,
             friendCode = user.friendCode,
             backendUserId = user.id,
-            preferredLocale = resolvedLocale
+            preferredLocale = resolvedLocale,
+            username = user.username,
+            showOnlineStatus = user.showOnlineStatus,
+            showLastSeen = user.showLastSeen
         )
         return Result.success(preferencesDataStore.userProfileFlow.first())
     }
@@ -313,7 +327,10 @@ class BackendUserRepository(
             bio = user.bio,
             friendCode = user.friendCode,
             backendUserId = user.id,
-            preferredLocale = localLocale
+            preferredLocale = localLocale,
+            username = user.username,
+            showOnlineStatus = user.showOnlineStatus,
+            showLastSeen = user.showLastSeen
         )
         return Result.success(preferencesDataStore.userProfileFlow.first())
     }
@@ -322,22 +339,47 @@ class BackendUserRepository(
         displayName: String,
         weightKg: Float,
         dailyGoalKm: Float,
-        bio: String?
+        bio: String?,
+        username: String?,
+        showOnlineStatus: Boolean?,
+        showLastSeen: Boolean?
     ): Result<Unit> {
         val safeName = displayName.trim().ifEmpty { "Runner" }
         preferencesDataStore.updateProfile(safeName, weightKg, dailyGoalKm, bio)
         if (networkClient.hasBackendSession()) {
             try {
-                networkClient.api?.updateMe(
+                val updated = networkClient.api?.updateMe(
                     UpdateProfileRequest(
                         displayName = safeName,
+                        username = username?.trim()?.removePrefix("@")?.takeIf { it.isNotBlank() },
                         bio = bio,
                         weightKg = weightKg,
-                        dailyGoalKm = dailyGoalKm
+                        dailyGoalKm = dailyGoalKm,
+                        showOnlineStatus = showOnlineStatus,
+                        showLastSeen = showLastSeen
                     )
-                )
+                )?.data
+                if (updated != null) {
+                    preferencesDataStore.cacheAuthenticatedProfile(
+                        uid = updated.id,
+                        email = updated.email,
+                        emailVerified = updated.emailVerified,
+                        displayName = updated.displayName,
+                        weightKg = updated.weightKg ?: weightKg,
+                        dailyGoalKm = updated.dailyGoalKm ?: dailyGoalKm,
+                        bio = updated.bio,
+                        friendCode = updated.friendCode,
+                        backendUserId = updated.id,
+                        preferredLocale = updated.preferredLocale,
+                        username = updated.username,
+                        showOnlineStatus = updated.showOnlineStatus,
+                        showLastSeen = updated.showLastSeen
+                    )
+                }
             } catch (ce: CancellationException) {
                 throw ce
+            } catch (e: HttpException) {
+                return Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
             } catch (e: Exception) {
                 Log.w(TAG, "Backend profile sync deferred after local save: ${e.message}")
             }

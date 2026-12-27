@@ -1,15 +1,34 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { RaceRoomsService } from './race-rooms.service';
 import { RacesService } from './races.service';
 
 @Injectable()
 export class RaceFinalizerScheduler {
   private readonly logger = new Logger(RaceFinalizerScheduler.name);
 
-  constructor(private readonly racesService: RacesService) {}
+  constructor(
+    private readonly racesService: RacesService,
+    private readonly raceRoomsService: RaceRoomsService,
+  ) {}
 
   /**
-   * Automatically finalizes expired Sprint and 24-hour Endurance races using UTC.
+   * Transitions multiplayer race room countdowns, finalizes elapsed rooms,
+   * and expires stale waiting rooms and invitations.
+   */
+  @Cron('*/3 * * * * *')
+  async handleRaceRoomLifecycle() {
+    const { startedCount, finalizedCount, expiredCount } =
+      await this.raceRoomsService.processLifecycleTick();
+    if (startedCount > 0 || finalizedCount > 0 || expiredCount > 0) {
+      this.logger.log(
+        `Race room tick: started=${startedCount}, finalized=${finalizedCount}, expired=${expiredCount}`,
+      );
+    }
+  }
+
+  /**
+   * Automatically finalizes expired legacy 1v1 Sprint and 24-hour Endurance races using UTC.
    */
   @Cron('*/15 * * * * *')
   async handleExpiredRaces() {

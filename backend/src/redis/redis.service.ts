@@ -129,4 +129,73 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       // Non-fatal pub/sub publish failure
     }
   }
+
+  private readonly fallbackSets = new Map<string, Set<string>>();
+
+  async sadd(key: string, member: string): Promise<number> {
+    if (this.client && this.isConnected) {
+      try {
+        return await this.client.sadd(key, member);
+      } catch {
+        // Fall through to in-memory fallback
+      }
+    }
+    let set = this.fallbackSets.get(key);
+    if (!set) {
+      set = new Set<string>();
+      this.fallbackSets.set(key, set);
+    }
+    const before = set.size;
+    set.add(member);
+    return set.size - before;
+  }
+
+  async srem(key: string, member: string): Promise<number> {
+    if (this.client && this.isConnected) {
+      try {
+        return await this.client.srem(key, member);
+      } catch {
+        // Fall through to in-memory fallback
+      }
+    }
+    const set = this.fallbackSets.get(key);
+    if (!set) return 0;
+    const removed = set.delete(member) ? 1 : 0;
+    if (set.size === 0) {
+      this.fallbackSets.delete(key);
+    }
+    return removed;
+  }
+
+  async scard(key: string): Promise<number> {
+    if (this.client && this.isConnected) {
+      try {
+        return await this.client.scard(key);
+      } catch {
+        // Fall through to in-memory fallback
+      }
+    }
+    return this.fallbackSets.get(key)?.size ?? 0;
+  }
+
+  async smembers(key: string): Promise<string[]> {
+    if (this.client && this.isConnected) {
+      try {
+        return await this.client.smembers(key);
+      } catch {
+        // Fall through to in-memory fallback
+      }
+    }
+    return Array.from(this.fallbackSets.get(key) ?? []);
+  }
+
+  async expire(key: string, ttlSeconds: number): Promise<void> {
+    if (this.client && this.isConnected) {
+      try {
+        await this.client.expire(key, ttlSeconds);
+      } catch {
+        // Non-fatal expire failure
+      }
+    }
+  }
 }

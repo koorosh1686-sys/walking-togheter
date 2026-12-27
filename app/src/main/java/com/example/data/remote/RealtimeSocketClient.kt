@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.net.URI
 
@@ -28,12 +30,17 @@ sealed class RealtimeEvent {
     data class CallAccepted(val callId: String, val userId: String) : RealtimeEvent()
     data class CallRejected(val callId: String, val userId: String) : RealtimeEvent()
     data class CallEnded(val callId: String, val sessionEnded: Boolean) : RealtimeEvent()
+    data class FriendRequestUpdated(val type: String, val requestId: String?) : RealtimeEvent()
+    data class RaceInvitationReceived(val invitationId: String, val roomId: String, val roomName: String, val inviterName: String) : RealtimeEvent()
+    data class RacePortalChanged(val eventName: String, val roomId: String?) : RealtimeEvent()
+    data class RaceRoomChanged(val eventName: String, val roomId: String?, val userId: String? = null, val disqualified: Boolean = false) : RealtimeEvent()
 }
 
 class RealtimeSocketClient(
     private val backendAccessTokenProvider: suspend (Boolean) -> String? = { null }
 ) {
     private val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val connectMutex = Mutex()
     private var tokenRefreshJob: Job? = null
     @Volatile
     private var lastTokenRefreshAttemptMs: Long = 0L
@@ -48,16 +55,17 @@ class RealtimeSocketClient(
     val events: SharedFlow<RealtimeEvent> = _events.asSharedFlow()
 
     suspend fun connect(forceTokenRefresh: Boolean = false) {
+        connectMutex.withLock {
         val baseUrl = BackendConfig.extractSocketOrigin(
             rawWsUrl = BackendConfig.wsBaseUrl,
             rawApiUrl = BackendConfig.apiBaseUrl
-        ) ?: return
+        ) ?: return@withLock
 
         val accessToken = runCatching {
             backendAccessTokenProvider(forceTokenRefresh)
-        }.getOrNull() ?: return
+        }.getOrNull() ?: return@withLock
 
-        disconnect(clearActiveConversation = false)
+        disconnect(clearActiveConversation = false, cancelRefreshJob = false)
 
         runCatching {
             val options = IO.Options.builder()
@@ -224,10 +232,93 @@ class RealtimeSocketClient(
                 )
             }
 
+            client.on("friend:request:updated") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                _events.tryEmit(
+                    RealtimeEvent.FriendRequestUpdated(
+                        type = root.optString("type", "updated"),
+                        requestId = root.optString("request_id").takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+
+            client.on("race:invitation:new") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                _events.tryEmit(
+                    RealtimeEvent.RaceInvitationReceived(
+                        invitationId = root.optString("id"),
+                        roomId = root.optString("room_id"),
+                        roomName = root.optString("room_name"),
+                        inviterName = root.optString("inviter_name", "Runner")
+                    )
+                )
+            }
+
+            val portalEvents = listOf(
+                "race:portal:snapshot",
+                "race:room:created",
+                "race:room:updated",
+                "race:finished",
+                "race:cancelled"
+            )
+            portalEvents.forEach { ev ->
+                client.on(ev) { args ->
+                    val root = args.firstOrNull() as? JSONObject
+                    val roomId = root?.optString("room_id")?.takeIf { it.isNotBlank() }
+                        ?: root?.optString("id")?.takeIf { it.isNotBlank() }
+                    _events.tryEmit(RealtimeEvent.RacePortalChanged(ev, roomId))
+                }
+            }
+
+            val roomEvents = listOf(
+                "race:room:joined",
+                "race:room:left",
+                "race:room:full",
+                "race:room:ready",
+                "race:countdown",
+                "race:started",
+                "race:participant:updated",
+                "race:participant:disconnected",
+                "race:participant:reconnected"
+            )
+            roomEvents.forEach { ev ->
+                client.on(ev) { args ->
+                    val root = args.firstOrNull() as? JSONObject
+                    val roomId = root?.optString("room_id")?.takeIf { it.isNotBlank() }
+                        ?: root?.optString("id")?.takeIf { it.isNotBlank() }
+                    val userId = root?.optString("user_id")?.takeIf { it.isNotBlank() }
+                    val dq = root?.optBoolean("disqualified", false) ?: false
+                    _events.tryEmit(RealtimeEvent.RaceRoomChanged(ev, roomId, userId, dq))
+                }
+            }
+
             client.connect()
             socket = client
         }.onFailure { err ->
             Log.w(TAG, "Failed to initialize WebSocket: ${err.message}")
+        }
+        }
+    }
+
+    fun subscribeRacePortal() {
+        runCatching { socket?.emit("race:portal:subscribe") }
+    }
+
+    fun unsubscribeRacePortal() {
+        runCatching { socket?.emit("race:portal:unsubscribe") }
+    }
+
+    fun subscribeRaceRoom(roomId: String) {
+        if (roomId.isBlank()) return
+        runCatching {
+            socket?.emit("race:room:subscribe", JSONObject().put("roomId", roomId))
+        }
+    }
+
+    fun unsubscribeRaceRoom(roomId: String) {
+        if (roomId.isBlank()) return
+        runCatching {
+            socket?.emit("race:room:unsubscribe", JSONObject().put("roomId", roomId))
         }
     }
 
@@ -257,9 +348,11 @@ class RealtimeSocketClient(
         }
     }
 
-    fun disconnect(clearActiveConversation: Boolean = true) {
-        tokenRefreshJob?.cancel()
-        tokenRefreshJob = null
+    fun disconnect(clearActiveConversation: Boolean = true, cancelRefreshJob: Boolean = true) {
+        if (cancelRefreshJob) {
+            tokenRefreshJob?.cancel()
+            tokenRefreshJob = null
+        }
         if (clearActiveConversation) {
             activeConversationId = null
         }

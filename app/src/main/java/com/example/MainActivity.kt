@@ -14,7 +14,10 @@ import com.example.ui.navigation.DeepLinkPayload
 import com.example.ui.navigation.WalkingTogetherRoot
 import com.example.ui.theme.WalkingTogetherTheme
 import com.example.ui.viewmodel.ActiveTrackingViewModel
+import com.example.ui.viewmodel.FriendsViewModel
 import com.example.ui.viewmodel.MainAppViewModel
+import com.example.ui.viewmodel.PublicProfileViewModel
+import com.example.ui.viewmodel.RacePortalViewModel
 import com.example.ui.viewmodel.SocialViewModel
 
 class MainActivity : ComponentActivity() {
@@ -52,11 +55,31 @@ class MainActivity : ComponentActivity() {
                         callManager = container.callManager
                     )
                 )
+                val racePortalViewModel: RacePortalViewModel = viewModel(
+                    factory = RacePortalViewModel.Factory(
+                        networkClient = container.networkClient,
+                        socketClient = container.realtimeSocketClient
+                    )
+                )
+                val friendsViewModel: FriendsViewModel = viewModel(
+                    factory = FriendsViewModel.Factory(
+                        networkClient = container.networkClient,
+                        socketClient = container.realtimeSocketClient
+                    )
+                )
+                val publicProfileViewModel: PublicProfileViewModel = viewModel(
+                    factory = PublicProfileViewModel.Factory(
+                        networkClient = container.networkClient
+                    )
+                )
 
                 WalkingTogetherRoot(
                     mainViewModel = mainViewModel,
                     trackingViewModel = trackingViewModel,
                     socialViewModel = socialViewModel,
+                    racePortalViewModel = racePortalViewModel,
+                    friendsViewModel = friendsViewModel,
+                    publicProfileViewModel = publicProfileViewModel,
                     deepLinkPayload = pendingDeepLink.value,
                     onConsumeDeepLink = { pendingDeepLink.value = null }
                 )

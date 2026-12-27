@@ -9,7 +9,6 @@ describe('UsersService locale & GlobalExceptionFilter', () => {
     emailVerified: true,
     passwordHash: null,
     displayName: 'Sara',
-    avatarUrl: null,
     bio: null,
     friendCode: 'WT1234',
     isGuest: false,

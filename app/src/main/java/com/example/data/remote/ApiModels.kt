@@ -12,8 +12,8 @@ data class ApiUserDto(
     val id: String = "",
     val email: String? = null,
     @Json(name = "email_verified") val emailVerified: Boolean = false,
+    val username: String? = null,
     @Json(name = "display_name") val displayName: String = "Runner",
-    @Json(name = "avatar_url") val avatarUrl: String? = null,
     val bio: String? = null,
     @Json(name = "friend_code") val friendCode: String? = null,
     @Json(name = "weight_kg") val weightKg: Float? = null,
@@ -23,15 +23,20 @@ data class ApiUserDto(
     val level: Int = 1,
     @Json(name = "total_calories") val totalCalories: Double = 0.0,
     @Json(name = "races_completed") val racesCompleted: Int = 0,
-    @Json(name = "preferred_locale") val preferredLocale: String? = null
+    @Json(name = "preferred_locale") val preferredLocale: String? = null,
+    @Json(name = "show_online_status") val showOnlineStatus: Boolean = true,
+    @Json(name = "show_last_seen") val showLastSeen: Boolean = true
 )
 
 data class UpdateProfileRequest(
     @Json(name = "display_name") val displayName: String? = null,
+    val username: String? = null,
     val bio: String? = null,
     @Json(name = "weight_kg") val weightKg: Float? = null,
     @Json(name = "daily_goal_km") val dailyGoalKm: Float? = null,
-    @Json(name = "preferred_locale") val preferredLocale: String? = null
+    @Json(name = "preferred_locale") val preferredLocale: String? = null,
+    @Json(name = "show_online_status") val showOnlineStatus: Boolean? = null,
+    @Json(name = "show_last_seen") val showLastSeen: Boolean? = null
 )
 
 data class UpdateLocaleRequest(
@@ -155,7 +160,6 @@ data class JoinRaceByCodeRequest(
 data class LiveRaceParticipantDto(
     @Json(name = "user_id") val userId: String = "",
     @Json(name = "display_name") val displayName: String = "Runner",
-    @Json(name = "avatar_url") val avatarUrl: String? = null,
     @Json(name = "distance_meters") val distanceMeters: Double = 0.0,
     val steps: Int = 0,
     val calories: Double = 0.0
@@ -179,17 +183,19 @@ data class ApiRaceDto(
 
 data class UserSearchDto(
     val id: String = "",
+    val username: String? = null,
     @Json(name = "display_name") val displayName: String = "Runner",
-    @Json(name = "avatar_url") val avatarUrl: String? = null,
     @Json(name = "friend_code") val friendCode: String? = null,
+    val online: Boolean = false,
     val level: Int = 1,
     @Json(name = "total_distance_km") val totalDistanceKm: Double = 0.0
 )
 
 data class ConversationMemberDto(
     @Json(name = "user_id") val userId: String = "",
+    val username: String? = null,
     @Json(name = "display_name") val displayName: String = "Runner",
-    @Json(name = "avatar_url") val avatarUrl: String? = null,
+    val online: Boolean = false,
     val level: Int = 1,
     val role: String = "MEMBER"
 )
@@ -208,7 +214,6 @@ data class ConversationDto(
     val type: String = "DIRECT",
     val title: String = "",
     val description: String? = null,
-    @Json(name = "avatar_url") val avatarUrl: String? = null,
     @Json(name = "unread_count") val unreadCount: Int = 0,
     @Json(name = "member_count") val memberCount: Int = 0,
     val members: List<ConversationMemberDto> = emptyList(),
@@ -295,4 +300,219 @@ data class IncomingCallEvent(
     val isGroup: Boolean,
     val initiatorName: String,
     val title: String
+)
+
+// Public Profile & Search
+data class PublicUserProfileDto(
+    val id: String = "",
+    val username: String? = null,
+    @Json(name = "display_name") val displayName: String = "Runner",
+    val bio: String? = null,
+    @Json(name = "friend_code") val friendCode: String? = null,
+    @Json(name = "total_distance_meters") val totalDistanceMeters: Double = 0.0,
+    @Json(name = "total_wins") val totalWins: Int = 0,
+    val level: Int = 1,
+    @Json(name = "total_calories") val totalCalories: Double = 0.0,
+    @Json(name = "races_completed") val racesCompleted: Int = 0,
+    val online: Boolean = false,
+    @Json(name = "last_seen_at") val lastSeenAt: String? = null,
+    @Json(name = "relationship_status") val relationshipStatus: String = "NONE",
+    @Json(name = "pending_request_id") val pendingRequestId: String? = null,
+    @Json(name = "is_blocked") val isBlocked: Boolean = false
+)
+
+// Friends & Blocks
+data class FriendItemDto(
+    @Json(name = "friendship_id") val friendshipId: String = "",
+    val since: String = "",
+    val online: Boolean = false,
+    @Json(name = "last_seen_at") val lastSeenAt: String? = null,
+    val friend: PublicUserProfileDto = PublicUserProfileDto()
+)
+
+data class PendingIncomingFriendDto(
+    val id: String = "",
+    val from: PublicUserProfileDto = PublicUserProfileDto(),
+    @Json(name = "created_at") val createdAt: String = ""
+)
+
+data class PendingOutgoingFriendDto(
+    val id: String = "",
+    val to: PublicUserProfileDto = PublicUserProfileDto(),
+    @Json(name = "created_at") val createdAt: String = ""
+)
+
+data class PendingFriendRequestsDto(
+    val incoming: List<PendingIncomingFriendDto> = emptyList(),
+    val outgoing: List<PendingOutgoingFriendDto> = emptyList()
+)
+
+data class SendFriendRequestDto(
+    @Json(name = "user_id") val userId: String? = null,
+    @Json(name = "friend_code") val friendCode: String? = null,
+    val username: String? = null
+)
+
+data class BlockedUserItemDto(
+    val id: String = "",
+    @Json(name = "blocked_at") val blockedAt: String = "",
+    val user: PublicUserProfileDto = PublicUserProfileDto()
+)
+
+// Multiplayer Race Rooms (2-4 players)
+data class RoomUserSummaryDto(
+    val id: String = "",
+    @Json(name = "display_name") val displayName: String = "Runner",
+    val username: String? = null,
+    val level: Int = 1,
+    val online: Boolean = false
+)
+
+data class RoomParticipantDto(
+    @Json(name = "user_id") val userId: String = "",
+    @Json(name = "display_name") val displayName: String = "Runner",
+    val username: String? = null,
+    val level: Int = 1,
+    val role: String = "PARTICIPANT",
+    @Json(name = "is_ready") val isReady: Boolean = false,
+    @Json(name = "is_connected") val isConnected: Boolean = true,
+    val online: Boolean = false,
+    @Json(name = "distance_meters") val distanceMeters: Double = 0.0,
+    val steps: Int = 0,
+    val calories: Double = 0.0,
+    @Json(name = "avg_speed_kmh") val avgSpeedKmh: Double = 0.0,
+    @Json(name = "tracking_quality") val trackingQuality: Double = 100.0,
+    @Json(name = "risk_level") val riskLevel: String = "NORMAL",
+    val disqualified: Boolean = false,
+    @Json(name = "disqualification_reason") val disqualificationReason: String? = null,
+    @Json(name = "final_position") val finalPosition: Int? = null,
+    @Json(name = "result_submitted") val resultSubmitted: Boolean = false
+)
+
+data class RaceRoomDto(
+    val id: String = "",
+    @Json(name = "room_name") val roomName: String = "",
+    @Json(name = "race_type") val raceType: String = "sprint",
+    @Json(name = "duration_minutes") val durationMinutes: Int = 15,
+    val capacity: Int = 2,
+    @Json(name = "participant_count") val participantCount: Int = 0,
+    val visibility: String = "PUBLIC",
+    @Json(name = "invite_only") val inviteOnly: Boolean = false,
+    val status: String = "WAITING_FOR_PLAYERS",
+    @Json(name = "invite_code") val inviteCode: String = "",
+    @Json(name = "countdown_seconds") val countdownSeconds: Int = 5,
+    @Json(name = "countdown_started_at") val countdownStartedAt: String? = null,
+    @Json(name = "started_at") val startedAt: String? = null,
+    @Json(name = "ended_at") val endedAt: String? = null,
+    @Json(name = "expires_at") val expiresAt: String = "",
+    @Json(name = "winner_id") val winnerId: String? = null,
+    val creator: RoomUserSummaryDto = RoomUserSummaryDto(),
+    val participants: List<RoomParticipantDto> = emptyList(),
+    @Json(name = "created_at") val createdAt: String = ""
+)
+
+data class CreateRaceRoomRequest(
+    @Json(name = "room_name") val roomName: String,
+    @Json(name = "race_type") val raceType: String = "sprint",
+    @Json(name = "duration_minutes") val durationMinutes: Int = 15,
+    val capacity: Int = 2,
+    val visibility: String = "PUBLIC",
+    @Json(name = "invite_only") val inviteOnly: Boolean = false
+)
+
+data class JoinRoomByCodeRequest(
+    @Json(name = "invite_code") val inviteCode: String
+)
+
+data class SetRoomReadyRequest(
+    @Json(name = "is_ready") val isReady: Boolean
+)
+
+data class CreateRoomInvitationsRequest(
+    @Json(name = "invitee_ids") val inviteeIds: List<String>,
+    val message: String? = null
+)
+
+data class RaceInvitationDto(
+    val id: String = "",
+    @Json(name = "room_id") val roomId: String = "",
+    @Json(name = "room_name") val roomName: String = "",
+    @Json(name = "race_type") val raceType: String = "sprint",
+    @Json(name = "duration_minutes") val durationMinutes: Int = 15,
+    val capacity: Int = 2,
+    @Json(name = "participant_count") val participantCount: Int = 1,
+    val status: String = "PENDING",
+    val message: String? = null,
+    val inviter: RoomUserSummaryDto = RoomUserSummaryDto(),
+    @Json(name = "expires_at") val expiresAt: String = "",
+    @Json(name = "created_at") val createdAt: String = ""
+)
+
+data class RespondInvitationResponseDto(
+    val accepted: Boolean = false,
+    @Json(name = "invitation_id") val invitationId: String = "",
+    val room: RaceRoomDto? = null
+)
+
+data class RaceRoomSampleRequest(
+    val sequence: Int,
+    @Json(name = "recorded_at") val recordedAt: String,
+    val latitude: Double,
+    val longitude: Double,
+    val accuracy: Double,
+    @Json(name = "distance_meters") val distanceMeters: Double,
+    val steps: Int,
+    val calories: Double,
+    @Json(name = "speed_kmh") val speedKmh: Double,
+    @Json(name = "acceleration_magnitude") val accelerationMagnitude: Double,
+    @Json(name = "accelerometer_freq_hz") val accelerometerFreqHz: Double? = null,
+    @Json(name = "gyro_magnitude") val gyroMagnitude: Double? = null,
+    @Json(name = "activity_type") val activityType: String? = null,
+    @Json(name = "has_step_sensor") val hasStepSensor: Boolean? = null,
+    @Json(name = "has_gyro_sensor") val hasGyroSensor: Boolean? = null,
+    @Json(name = "mock_location") val mockLocation: Boolean = false,
+    val provider: String = "gps",
+    @Json(name = "client_suspicion_score") val clientSuspicionScore: Int? = null,
+    @Json(name = "is_final") val isFinal: Boolean = false
+)
+
+data class SubmitRoomSamplesRequest(
+    val samples: List<RaceRoomSampleRequest>
+)
+
+data class SubmitSamplesResponseDto(
+    @Json(name = "accepted_count") val acceptedCount: Int = 0,
+    @Json(name = "rejected_count") val rejectedCount: Int = 0,
+    @Json(name = "validated_distance_meters") val validatedDistanceMeters: Double = 0.0,
+    val steps: Int = 0,
+    val calories: Double = 0.0,
+    @Json(name = "tracking_quality") val trackingQuality: Double = 100.0,
+    @Json(name = "risk_level") val riskLevel: String = "NORMAL",
+    val disqualified: Boolean = false,
+    @Json(name = "disqualification_reason") val disqualificationReason: String? = null
+)
+
+data class RaceResultRowDto(
+    @Json(name = "user_id") val userId: String = "",
+    @Json(name = "display_name") val displayName: String = "Runner",
+    val username: String? = null,
+    val level: Int = 1,
+    @Json(name = "final_position") val finalPosition: Int? = null,
+    @Json(name = "distance_meters") val distanceMeters: Double = 0.0,
+    val steps: Int = 0,
+    val calories: Double = 0.0,
+    @Json(name = "avg_speed_kmh") val avgSpeedKmh: Double = 0.0,
+    @Json(name = "duration_seconds") val durationSeconds: Int = 0,
+    @Json(name = "risk_level") val riskLevel: String = "NORMAL",
+    val disqualified: Boolean = false,
+    @Json(name = "disqualification_reason") val disqualificationReason: String? = null,
+    @Json(name = "counted_toward_stats") val countedTowardStats: Boolean = true
+)
+
+data class RaceRoomResultsDto(
+    @Json(name = "room_id") val roomId: String = "",
+    @Json(name = "room_name") val roomName: String = "",
+    val status: String = "",
+    @Json(name = "winner_id") val winnerId: String? = null,
+    val results: List<RaceResultRowDto> = emptyList()
 )

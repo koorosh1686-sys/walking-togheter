@@ -27,11 +27,6 @@ export class CreateGroupConversationDto {
   @MaxLength(400)
   description?: string;
 
-  @IsOptional()
-  @IsString()
-  @MaxLength(512)
-  avatar_url?: string;
-
   @IsArray()
   @ArrayMinSize(1)
   @IsUUID('4', { each: true })
@@ -50,10 +45,6 @@ export class UpdateGroupDto {
   @MaxLength(400)
   description?: string;
 
-  @IsOptional()
-  @IsString()
-  @MaxLength(512)
-  avatar_url?: string;
 }
 
 export class AddGroupMembersDto {

@@ -7,6 +7,11 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum UserRole {
+  USER
+  ADMIN
+}
+
 enum FriendshipStatus {
   PENDING
   ACCEPTED
@@ -28,11 +33,55 @@ enum RaceStatus {
   invalidated
 }
 
+enum RaceRoomStatus {
+  WAITING_FOR_PLAYERS
+  FULL
+  READY
+  COUNTDOWN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+enum RaceRoomVisibility {
+  PUBLIC
+  FRIENDS_ONLY
+  PRIVATE
+}
+
+enum RaceParticipantRole {
+  CREATOR
+  PARTICIPANT
+}
+
+enum RaceInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  CANCELLED
+}
+
 enum AntiCheatDecision {
   VALID
   VALID_BUT_FLAGGED
   NEEDS_REVIEW
   INVALIDATED
+}
+
+enum AntiCheatRiskLevel {
+  NORMAL
+  SUSPICIOUS
+  UNDER_REVIEW
+  DISQUALIFIED
+}
+
+enum EvidenceReviewStatus {
+  AUTO_FLAGGED
+  PENDING_REVIEW
+  CONFIRMED_DQ
+  CLEARED
 }
 
 enum ConversationType {
@@ -87,24 +136,31 @@ enum NotificationType {
 }
 
 model User {
-  id                  String   @id @default(uuid()) @db.Uuid
-  email               String?  @unique @db.VarChar(255)
-  emailVerified       Boolean  @default(false) @map("email_verified")
-  passwordHash        String?  @map("password_hash") @db.VarChar(255)
-  displayName         String   @map("display_name") @db.VarChar(80)
-  avatarUrl           String?  @map("avatar_url") @db.VarChar(512)
-  bio                 String?  @db.VarChar(300)
-  friendCode          String   @unique @map("friend_code") @db.VarChar(16)
-  isGuest             Boolean  @default(false) @map("is_guest")
-  weightKg            Float    @default(70) @map("weight_kg")
-  dailyGoalKm         Float    @default(5) @map("daily_goal_km")
-  preferredLocale     String   @default("en") @map("preferred_locale") @db.VarChar(16)
+  id                  String    @id @default(uuid()) @db.Uuid
+  email               String?   @unique @db.VarChar(255)
+  emailVerified       Boolean   @default(false) @map("email_verified")
+  passwordHash        String?   @map("password_hash") @db.VarChar(255)
+  username            String?   @unique @db.VarChar(40)
+  displayName         String    @map("display_name") @db.VarChar(80)
+  avatarUrl           String?   @map("avatar_url") @db.VarChar(512)
+  avatarThumbUrl      String?   @map("avatar_thumb_url") @db.VarChar(512)
+  avatarObjectKey     String?   @map("avatar_object_key") @db.VarChar(512)
+  avatarUpdatedAt     DateTime? @map("avatar_updated_at") @db.Timestamptz(3)
+  bio                 String?   @db.VarChar(300)
+  friendCode          String    @unique @map("friend_code") @db.VarChar(16)
+  role                UserRole  @default(USER)
+  showOnlineStatus    Boolean   @default(true) @map("show_online_status")
+  showLastSeen        Boolean   @default(true) @map("show_last_seen")
+  isGuest             Boolean   @default(false) @map("is_guest")
+  weightKg            Float     @default(70) @map("weight_kg")
+  dailyGoalKm         Float     @default(5) @map("daily_goal_km")
+  preferredLocale     String    @default("en") @map("preferred_locale") @db.VarChar(16)
 
-  totalDistanceMeters Float    @default(0) @map("total_distance_meters")
-  totalWins           Int      @default(0) @map("total_wins")
-  level               Int      @default(1)
-  totalCalories       Float    @default(0) @map("total_calories")
-  racesCompleted      Int      @default(0) @map("races_completed")
+  totalDistanceMeters Float     @default(0) @map("total_distance_meters")
+  totalWins           Int       @default(0) @map("total_wins")
+  level               Int       @default(1)
+  totalCalories       Float     @default(0) @map("total_calories")
+  racesCompleted      Int       @default(0) @map("races_completed")
 
   refreshTokenHash             String?   @map("refresh_token_hash") @db.VarChar(255)
   tokenVersion                 Int       @default(0) @map("token_version")
@@ -116,17 +172,28 @@ model User {
   createdAt                    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  sentFriendRequests     Friendship[]         @relation("FriendRequester")
-  receivedFriendRequests Friendship[]         @relation("FriendAddressee")
-  createdRaces           Race[]               @relation("RaceCreator")
-  opponentRaces          Race[]               @relation("RaceOpponent")
-  wonRaces               Race[]               @relation("RaceWinner")
+  sentFriendRequests     Friendship[]          @relation("FriendRequester")
+  receivedFriendRequests Friendship[]          @relation("FriendAddressee")
+  blocksInitiated        UserBlock[]           @relation("UserBlocker")
+  blocksReceived         UserBlock[]           @relation("UserBlocked")
+  profileMedia           ProfileMedia[]
+  createdRaces           Race[]                @relation("RaceCreator")
+  opponentRaces          Race[]                @relation("RaceOpponent")
+  wonRaces               Race[]                @relation("RaceWinner")
+  createdRaceRooms       RaceRoom[]            @relation("RaceRoomCreator")
+  wonRaceRooms           RaceRoom[]            @relation("RaceRoomWinner")
+  raceRoomParticipants   RaceRoomParticipant[]
+  sentRaceInvitations    RaceInvitation[]      @relation("RaceInviter")
+  receivedRaceInvites    RaceInvitation[]      @relation("RaceInvitee")
+  raceResults            RaceResult[]
+  antiCheatEvidence      AntiCheatEvidence[]   @relation("EvidenceSubject")
+  antiCheatReviews       AntiCheatEvidence[]   @relation("EvidenceReviewer")
   progressPoints         RaceProgressPoint[]
-  createdConversations   Conversation[]       @relation("ConversationCreator")
+  createdConversations   Conversation[]        @relation("ConversationCreator")
   conversationMembers    ConversationMember[]
   sentMessages           Message[]
   messageReceipts        MessageReceipt[]
-  initiatedCalls         CallSession[]        @relation("CallInitiator")
+  initiatedCalls         CallSession[]         @relation("CallInitiator")
   callParticipations     CallParticipant[]
   notifications          Notification[]
 
@@ -134,6 +201,7 @@ model User {
   @@index([totalWins(sort: Desc)])
   @@index([level(sort: Desc)])
   @@index([displayName])
+  @@index([username])
   @@map("users")
 }
 
@@ -198,7 +266,8 @@ model Race {
   creator        User                @relation("RaceCreator", fields: [creatorId], references: [id], onDelete: Cascade)
   opponent       User?               @relation("RaceOpponent", fields: [opponentId], references: [id], onDelete: SetNull)
   winner         User?               @relation("RaceWinner", fields: [winnerId], references: [id], onDelete: SetNull)
-  progressPoints RaceProgressPoint[]
+  progressPoints    RaceProgressPoint[]
+  antiCheatEvidence AntiCheatEvidence[]
 
   @@index([status, endTime])
   @@index([status, isPublic])
@@ -210,7 +279,8 @@ model Race {
 
 model RaceProgressPoint {
   id                    String   @id @default(uuid()) @db.Uuid
-  raceId                String   @map("race_id") @db.Uuid
+  raceId                String?  @map("race_id") @db.Uuid
+  roomId                String?  @map("room_id") @db.Uuid
   userId                String   @map("user_id") @db.Uuid
   recordedAt            DateTime @map("recorded_at") @db.Timestamptz(3)
   latitude              Float
@@ -222,6 +292,14 @@ model RaceProgressPoint {
   speedKmh              Float    @map("speed_kmh")
   accelerationMagnitude Float    @map("acceleration_magnitude")
   accelerometerFreqHz   Float?   @map("accelerometer_freq_hz")
+  gyroMagnitude         Float?   @map("gyro_magnitude")
+  activityType          String?  @map("activity_type") @db.VarChar(32)
+  sequence              Int?
+  sampleHash            String?  @unique @map("sample_hash") @db.VarChar(64)
+  validationStatus      String?  @map("validation_status") @db.VarChar(24)
+  rejectionReason       String?  @map("rejection_reason") @db.VarChar(160)
+  hasStepSensor         Boolean? @map("has_step_sensor")
+  hasGyroSensor         Boolean? @map("has_gyro_sensor")
   mockLocation          Boolean  @default(false) @map("mock_location")
   provider              String   @default("gps") @db.VarChar(32)
   clientSuspicionScore  Int?     @map("client_suspicion_score")
@@ -229,12 +307,192 @@ model RaceProgressPoint {
   expiresAt             DateTime @map("expires_at") @db.Timestamptz(3)
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  race Race @relation(fields: [raceId], references: [id], onDelete: Cascade)
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  race Race?     @relation(fields: [raceId], references: [id], onDelete: Cascade)
+  room RaceRoom? @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([raceId, userId, recordedAt(sort: Asc)])
+  @@index([roomId, userId, recordedAt(sort: Asc)])
   @@index([expiresAt])
   @@map("race_progress_points")
+}
+
+model UserBlock {
+  id        String   @id @default(uuid()) @db.Uuid
+  blockerId String   @map("blocker_id") @db.Uuid
+  blockedId String   @map("blocked_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  blocker User @relation("UserBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("UserBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+  @@map("user_blocks")
+}
+
+model ProfileMedia {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  objectKey      String   @map("object_key") @db.VarChar(512)
+  thumbObjectKey String?  @map("thumb_object_key") @db.VarChar(512)
+  publicUrl      String   @map("public_url") @db.VarChar(512)
+  thumbUrl       String?  @map("thumb_url") @db.VarChar(512)
+  mimeType       String   @map("mime_type") @db.VarChar(64)
+  sizeBytes      Int      @map("size_bytes")
+  width          Int?
+  height         Int?
+  isCurrent      Boolean  @default(true) @map("is_current")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isCurrent])
+  @@map("profile_media")
+}
+
+model RaceRoom {
+  id                 String             @id @default(uuid()) @db.Uuid
+  creatorId          String             @map("creator_id") @db.Uuid
+  roomName           String             @map("room_name") @db.VarChar(100)
+  raceType           RaceType           @default(sprint) @map("race_type")
+  durationMinutes    Int                @default(10) @map("duration_minutes")
+  capacity           Int                @default(2)
+  visibility         RaceRoomVisibility @default(PUBLIC)
+  inviteOnly         Boolean            @default(false) @map("invite_only")
+  status             RaceRoomStatus     @default(WAITING_FOR_PLAYERS)
+  inviteCode         String             @unique @map("invite_code") @db.VarChar(16)
+  countdownSeconds   Int                @default(5) @map("countdown_seconds")
+  countdownStartedAt DateTime?          @map("countdown_started_at") @db.Timestamptz(3)
+  startedAt          DateTime?          @map("started_at") @db.Timestamptz(3)
+  endedAt            DateTime?          @map("ended_at") @db.Timestamptz(3)
+  expiresAt          DateTime           @map("expires_at") @db.Timestamptz(3)
+  cancelledAt        DateTime?          @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason       String?            @map("cancel_reason") @db.VarChar(200)
+  statsApplied       Boolean            @default(false) @map("stats_applied")
+  winnerId           String?            @map("winner_id") @db.Uuid
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator           User                  @relation("RaceRoomCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  winner            User?                 @relation("RaceRoomWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+  participants      RaceRoomParticipant[]
+  invitations       RaceInvitation[]
+  results           RaceResult[]
+  progressPoints    RaceProgressPoint[]
+  antiCheatEvidence AntiCheatEvidence[]
+
+  @@index([status, visibility, createdAt(sort: Desc)])
+  @@index([creatorId, status])
+  @@index([expiresAt])
+  @@map("race_rooms")
+}
+
+model RaceRoomParticipant {
+  id                      String              @id @default(uuid()) @db.Uuid
+  roomId                  String              @map("room_id") @db.Uuid
+  userId                  String              @map("user_id") @db.Uuid
+  role                    RaceParticipantRole @default(PARTICIPANT)
+  isReady                 Boolean             @default(false) @map("is_ready")
+  isConnected             Boolean             @default(true) @map("is_connected")
+  disconnectedAt          DateTime?           @map("disconnected_at") @db.Timestamptz(3)
+  reconnectDeadlineAt     DateTime?           @map("reconnect_deadline_at") @db.Timestamptz(3)
+  joinedAt                DateTime            @default(now()) @map("joined_at") @db.Timestamptz(3)
+  leftAt                  DateTime?           @map("left_at") @db.Timestamptz(3)
+  finishedAt              DateTime?           @map("finished_at") @db.Timestamptz(3)
+  resultSubmitted         Boolean             @default(false) @map("result_submitted")
+  validatedDistanceMeters Float               @default(0) @map("validated_distance_meters")
+  steps                   Int                 @default(0)
+  calories                Float               @default(0)
+  avgSpeedKmh             Float               @default(0) @map("avg_speed_kmh")
+  trackingQuality         Float               @default(100) @map("tracking_quality")
+  suspicionScore          Int                 @default(0) @map("suspicion_score")
+  antiCheatRiskLevel      AntiCheatRiskLevel  @default(NORMAL) @map("anti_cheat_risk_level")
+  disqualified            Boolean             @default(false)
+  disqualificationReason  String?             @map("disqualification_reason") @db.VarChar(240)
+  finalPosition           Int?                @map("final_position")
+  lastSequence            Int                 @default(-1) @map("last_sequence")
+  lastSampleAt            DateTime?           @map("last_sample_at") @db.Timestamptz(3)
+  updatedAt               DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  room RaceRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([userId, leftAt])
+  @@map("race_room_participants")
+}
+
+model RaceInvitation {
+  id          String               @id @default(uuid()) @db.Uuid
+  roomId      String               @map("room_id") @db.Uuid
+  inviterId   String               @map("inviter_id") @db.Uuid
+  inviteeId   String               @map("invitee_id") @db.Uuid
+  status      RaceInvitationStatus @default(PENDING)
+  message     String?              @db.VarChar(200)
+  expiresAt   DateTime             @map("expires_at") @db.Timestamptz(3)
+  respondedAt DateTime?            @map("responded_at") @db.Timestamptz(3)
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  room    RaceRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  inviter User     @relation("RaceInviter", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee User     @relation("RaceInvitee", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@index([inviteeId, status, expiresAt])
+  @@index([roomId, status])
+  @@map("race_invitations")
+}
+
+model RaceResult {
+  id                     String             @id @default(uuid()) @db.Uuid
+  roomId                 String             @map("room_id") @db.Uuid
+  userId                 String             @map("user_id") @db.Uuid
+  finalPosition          Int?               @map("final_position")
+  distanceMeters         Float              @default(0) @map("distance_meters")
+  steps                  Int                @default(0)
+  calories               Float              @default(0)
+  avgSpeedKmh            Float              @default(0) @map("avg_speed_kmh")
+  durationSeconds        Int                @default(0) @map("duration_seconds")
+  antiCheatRiskLevel     AntiCheatRiskLevel @default(NORMAL) @map("anti_cheat_risk_level")
+  suspicionScore         Int                @default(0) @map("suspicion_score")
+  disqualified           Boolean            @default(false)
+  disqualificationReason String?            @map("disqualification_reason") @db.VarChar(240)
+  countedTowardStats     Boolean            @default(true) @map("counted_toward_stats")
+  completedAt            DateTime           @default(now()) @map("completed_at") @db.Timestamptz(3)
+
+  room RaceRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([userId, completedAt(sort: Desc)])
+  @@map("race_results")
+}
+
+model AntiCheatEvidence {
+  id              String               @id @default(uuid()) @db.Uuid
+  roomId          String?              @map("room_id") @db.Uuid
+  raceId          String?              @map("race_id") @db.Uuid
+  userId          String               @map("user_id") @db.Uuid
+  riskLevel       AntiCheatRiskLevel   @default(NORMAL) @map("risk_level")
+  suspicionScore  Int                  @default(0) @map("suspicion_score")
+  confidence      Float                @default(0)
+  signals         Json                 @default("[]")
+  evidenceSummary String               @map("evidence_summary") @db.VarChar(600)
+  reviewStatus    EvidenceReviewStatus @default(AUTO_FLAGGED) @map("review_status")
+  reviewedById    String?              @map("reviewed_by_id") @db.Uuid
+  reviewedAt      DateTime?            @map("reviewed_at") @db.Timestamptz(3)
+  reviewNote      String?              @map("review_note") @db.VarChar(400)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  room       RaceRoom? @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  race       Race?     @relation(fields: [raceId], references: [id], onDelete: SetNull)
+  user       User      @relation("EvidenceSubject", fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy User?     @relation("EvidenceReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([reviewStatus, createdAt(sort: Desc)])
+  @@index([roomId, userId])
+  @@map("anti_cheat_evidence")
 }
 
 model Conversation {

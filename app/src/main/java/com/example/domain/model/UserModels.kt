@@ -8,6 +8,7 @@ enum class AccountMode(val label: String) {
 data class UserProfile(
     val id: String = "",
     val backendUserId: String = "",
+    val username: String? = null,
     val displayName: String = "Runner",
     val email: String? = null,
     val emailVerified: Boolean = false,
@@ -17,7 +18,9 @@ data class UserProfile(
     val weightKg: Float = 70f,
     val dailyGoalKm: Float = 5f,
     val hasCompletedOnboarding: Boolean = false,
-    val preferredLocale: String = "en"
+    val preferredLocale: String = "en",
+    val showOnlineStatus: Boolean = true,
+    val showLastSeen: Boolean = true
 )
 
 data class UserAggregateStats(
