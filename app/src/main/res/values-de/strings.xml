@@ -106,7 +106,7 @@
     <string name="auth_guest_default_name">Gastläufer</string>
     <string name="auth_err_name_short">Bitte gib deinen Namen ein (mind. 2 Zeichen).</string>
     <string name="auth_err_email_invalid">Bitte gib eine gültige E-Mail-Adresse ein.</string>
-    <string name="auth_err_password_short">Das Passwort muss mind. 6 Zeichen lang sein.</string>
+    <string name="auth_err_password_short">Das Passwort muss mind. 8 Zeichen lang sein.</string>
     <string name="auth_reset_title">Passwort zurücksetzen</string>
     <string name="auth_reset_desc">Gib deine E-Mail-Adresse ein, um einen Reset-Link zu erhalten.</string>
     <string name="auth_reset_send">Link senden</string>
@@ -122,7 +122,7 @@
     <string name="auth_err_network">Keine Internetverbindung. Prüfe dein Netzwerk.</string>
     <string name="auth_err_invalid_creds">E-Mail oder Passwort falsch.</string>
     <string name="auth_err_email_in_use">Mit dieser E-Mail existiert bereits ein Konto.</string>
-    <string name="auth_err_weak_password">Bitte wähle ein stärkeres Passwort (6+ Zeichen).</string>
+    <string name="auth_err_weak_password">Bitte wähle ein stärkeres Passwort (8+ Zeichen).</string>
     <string name="auth_err_recent_login">Bitte melde dich vor dem Löschen erneut an.</string>
     <string name="auth_err_too_many_requests">Zu viele Versuche. Bitte kurz warten.</string>
     <string name="auth_err_generic">Authentifizierungsfehler.</string>
@@ -442,4 +442,10 @@
         <item quantity="one">%d ungelesene Nachricht</item>
         <item quantity="other">%d ungelesene Nachrichten</item>
     </plurals>
+    <string name="auth_reset_code_label">6-stelliger Code</string>
+    <string name="auth_reset_new_password">Neues Passwort (8+ Zeichen)</string>
+    <string name="auth_reset_confirm">Passwort zurücksetzen</string>
+    <string name="auth_reset_have_code">Code vorhanden?</string>
+    <string name="profile_verify_enter_code">Code eingeben</string>
+    <string name="profile_verify_code_title">E-Mail-Code bestätigen</string>
 </resources>

@@ -1,7 +1,6 @@
 package com.example.data.remote
 
 import android.util.Log
-import com.google.firebase.auth.FirebaseAuth
 import io.socket.client.IO
 import io.socket.client.Socket
 import kotlinx.coroutines.CoroutineScope
@@ -15,11 +14,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 import java.net.URI
 
 sealed class RealtimeEvent {
+    data class ConnectionReady(val userId: String, val unreadCount: Int) : RealtimeEvent()
+    data class NewNotification(val notification: NotificationItemDto) : RealtimeEvent()
+    data class Presence(val userId: String, val online: Boolean, val lastSeenAt: String?) : RealtimeEvent()
     data class NewMessage(val conversationId: String, val messageId: String, val senderId: String, val senderName: String, val body: String, val createdAt: String) : RealtimeEvent()
     data class ConversationRead(val conversationId: String, val userId: String, val readAt: String) : RealtimeEvent()
     data class Typing(val conversationId: String, val userId: String, val displayName: String, val isTyping: Boolean) : RealtimeEvent()
@@ -30,9 +31,7 @@ sealed class RealtimeEvent {
 }
 
 class RealtimeSocketClient(
-    private val firebaseAuthProvider: () -> FirebaseAuth? = {
-        runCatching { FirebaseAuth.getInstance() }.getOrNull()
-    }
+    private val backendAccessTokenProvider: suspend (Boolean) -> String? = { null }
 ) {
     private val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var tokenRefreshJob: Job? = null
@@ -54,16 +53,15 @@ class RealtimeSocketClient(
             rawApiUrl = BackendConfig.apiBaseUrl
         ) ?: return
 
-        val currentUser = runCatching { firebaseAuthProvider()?.currentUser }.getOrNull() ?: return
-        val idToken = runCatching {
-            currentUser.getIdToken(forceTokenRefresh).await().token
+        val accessToken = runCatching {
+            backendAccessTokenProvider(forceTokenRefresh)
         }.getOrNull() ?: return
 
         disconnect(clearActiveConversation = false)
 
         runCatching {
             val options = IO.Options.builder()
-                .setAuth(mapOf("token" to idToken))
+                .setAuth(mapOf("token" to accessToken))
                 .setReconnection(true)
                 .setReconnectionAttempts(Int.MAX_VALUE)
                 .setReconnectionDelay(1500)
@@ -90,6 +88,54 @@ class RealtimeSocketClient(
                         connect(forceTokenRefresh = true)
                     }
                 }
+            }
+
+            client.on("connection:ready") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                _events.tryEmit(
+                    RealtimeEvent.ConnectionReady(
+                        userId = root.optString("userId"),
+                        unreadCount = root.optInt("unreadCount", 0)
+                    )
+                )
+            }
+
+            client.on("notification:new") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                val dataObj = root.optJSONObject("data")
+                val dataMap = if (dataObj != null) {
+                    buildMap<String, Any?> {
+                        val keys = dataObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            put(k, dataObj.opt(k)?.takeIf { it != JSONObject.NULL })
+                        }
+                    }
+                } else null
+                _events.tryEmit(
+                    RealtimeEvent.NewNotification(
+                        NotificationItemDto(
+                            id = root.optString("id"),
+                            type = root.optString("type", "SYSTEM"),
+                            title = root.optString("title"),
+                            body = root.optString("body"),
+                            data = dataMap,
+                            isRead = root.optBoolean("is_read", false),
+                            createdAt = root.optString("created_at")
+                        )
+                    )
+                )
+            }
+
+            client.on("user:presence") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                _events.tryEmit(
+                    RealtimeEvent.Presence(
+                        userId = root.optString("userId"),
+                        online = root.optBoolean("online", false),
+                        lastSeenAt = root.optString("lastSeenAt").takeIf { it.isNotBlank() }
+                    )
+                )
             }
 
             client.on("message:new") { args ->

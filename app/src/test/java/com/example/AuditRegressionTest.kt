@@ -256,10 +256,9 @@ class AuditRegressionTest {
     fun socialViewModel_signedOutRefresh_clearsActiveSessionState() {
         val context = RuntimeEnvironment.getApplication()
         val vm = SocialViewModel(
-            networkClient = NetworkClient(firebaseAuthProvider = { null }),
-            socketClient = RealtimeSocketClient(firebaseAuthProvider = { null }),
-            callManager = CallManager(context),
-            firebaseAuthProvider = { null }
+            networkClient = NetworkClient(),
+            socketClient = RealtimeSocketClient(),
+            callManager = CallManager(context)
         )
         vm.openConversation("conv_123")
         assertEquals("conv_123", vm.uiState.value.activeConversationId)
@@ -308,19 +307,123 @@ class AuditRegressionTest {
 
     @Test
     fun mainAppViewModel_sanitizeDiagnosticMessage_redactsSecretsAndHtml() {
-        val sampleKey = "AIza" + "SyDummyTestKey1234567890"
         val sampleJwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature"
         val sanitized = com.example.ui.viewmodel.MainAppViewModel.sanitizeDiagnosticMessage(
-            "Auth 403 for user@example.com with key=$sampleKey and Bearer $sampleJwt"
+            "Auth 403 for user@example.com with Bearer $sampleJwt"
         )
-        assertFalse(sanitized.contains(sampleKey))
         assertFalse(sanitized.contains("user@example.com"))
         assertFalse(sanitized.contains(sampleJwt))
         assertTrue(sanitized.contains("403"))
         assertTrue(sanitized.contains("[redacted]"))
         assertEquals(
-            "Request blocked by server (HTTP 403).",
+            "Unexpected server response. Please try again.",
             com.example.ui.viewmodel.MainAppViewModel.sanitizeDiagnosticMessage("<!DOCTYPE html><html><title>403 Forbidden</title></html>")
+        )
+    }
+
+    @Test
+    fun backendAuthTokenStore_savesRestoresAndClearsSessions() = runBlocking {
+        val store = com.example.data.local.InMemoryBackendAuthTokenStore()
+        assertFalse(store.hasSession())
+        assertFalse(store.hasSessionFlow.value)
+
+        val futureExpSec = (System.currentTimeMillis() / 1000L) + 900L
+        val payloadB64 = android.util.Base64.encodeToString(
+            """{"sub":"u-1","exp":$futureExpSec}""".toByteArray(),
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+        )
+        val fakeJwt = "eyJhbGciOiJIUzI1NiJ9.$payloadB64.sig"
+
+        store.saveTokens(accessToken = fakeJwt, refreshToken = "refresh-tok-123", backendUserId = "u-1")
+        assertTrue(store.hasSession())
+        assertTrue(store.hasSessionFlow.value)
+        val restored = store.getTokens()
+        assertEquals("u-1", restored?.backendUserId)
+        assertEquals(futureExpSec * 1000L, restored?.accessTokenExpiresAtMs)
+
+        store.clear()
+        assertFalse(store.hasSession())
+        assertFalse(store.hasSessionFlow.value)
+        assertNull(store.getTokens())
+    }
+
+    @Test
+    fun socialViewModel_reflectsBackendJwtSessionState() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val tokenStore = com.example.data.local.InMemoryBackendAuthTokenStore()
+        val client = NetworkClient(backendTokenStore = tokenStore)
+        val vm = SocialViewModel(
+            networkClient = client,
+            socketClient = RealtimeSocketClient(),
+            callManager = CallManager(context)
+        )
+        assertFalse(vm.uiState.value.isSignedIn)
+
+        tokenStore.saveTokens("eyJhbGciOiJIUzI1NiJ9.e30.sig", "refresh-tok", "backend-u1")
+        vm.refreshAuthAndConversations()
+        assertTrue(vm.uiState.value.isSignedIn)
+
+        tokenStore.clear()
+        vm.refreshAuthAndConversations()
+        assertFalse(vm.uiState.value.isSignedIn)
+        assertTrue(vm.uiState.value.conversations.isEmpty())
+    }
+
+    @Test
+    fun authTokenInterceptor_skipsPublicAuthPathsAndAttachesBackendJwtToProtectedPaths() {
+        val interceptor = com.example.data.remote.BackendAuthTokenInterceptor(
+            backendAccessTokenProvider = { "backend-access-jwt-123" }
+        )
+
+        fun executePath(path: String): okhttp3.Request {
+            var captured: okhttp3.Request? = null
+            val client = okhttp3.OkHttpClient.Builder()
+                .addInterceptor(interceptor)
+                .addInterceptor { chain ->
+                    captured = chain.request()
+                    okhttp3.Response.Builder()
+                        .request(chain.request())
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(okhttp3.ResponseBody.create(null, "{}"))
+                        .build()
+                }
+                .build()
+            val req = okhttp3.Request.Builder().url("https://api.walkingtogether.ir$path").build()
+            client.newCall(req).execute().close()
+            return captured!!
+        }
+
+        assertNull(executePath("/api/v1/auth/register").header("Authorization"))
+        assertNull(executePath("/api/v1/auth/login").header("Authorization"))
+        assertNull(executePath("/api/v1/auth/guest").header("Authorization"))
+        assertNull(executePath("/api/v1/auth/refresh").header("Authorization"))
+        assertNull(executePath("/api/v1/auth/password-reset/request").header("Authorization"))
+        assertNull(executePath("/api/v1/auth/password-reset/confirm").header("Authorization"))
+        assertEquals(
+            "Bearer backend-access-jwt-123",
+            executePath("/api/v1/users/me").header("Authorization")
+        )
+        assertEquals(
+            "Bearer backend-access-jwt-123",
+            executePath("/api/v1/chat/conversations").header("Authorization")
+        )
+        assertEquals(
+            "Bearer backend-access-jwt-123",
+            executePath("/api/v1/notifications").header("Authorization")
+        )
+    }
+
+    @Test
+    fun backendConfig_extractsConflictAndAuthErrorMessages() {
+        assertEquals(
+            "An account with this email already exists.",
+            BackendConfig.parseErrorJsonMessage("""{"success":false,"data":null,"message":"An account with this email already exists."}""")
+        )
+        assertEquals(
+            "Invalid email or password.",
+            BackendConfig.parseErrorJsonMessage("""{"success":false,"data":null,"message":"Invalid email or password."}""")
         )
     }
 

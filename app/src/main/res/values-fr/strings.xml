@@ -106,7 +106,7 @@
     <string name="auth_guest_default_name">Coureur invité</string>
     <string name="auth_err_name_short">Veuillez saisir votre nom (au moins 2 caractères).</string>
     <string name="auth_err_email_invalid">Veuillez saisir une adresse e-mail valide.</string>
-    <string name="auth_err_password_short">Le mot de passe doit contenir au moins 6 caractères.</string>
+    <string name="auth_err_password_short">Le mot de passe doit contenir au moins 8 caractères.</string>
     <string name="auth_reset_title">Réinitialiser le mot de passe</string>
     <string name="auth_reset_desc">Entrez votre e-mail pour recevoir un lien de réinitialisation.</string>
     <string name="auth_reset_send">Envoyer le lien</string>
@@ -122,7 +122,7 @@
     <string name="auth_err_network">Pas de connexion Internet. Vérifiez votre réseau.</string>
     <string name="auth_err_invalid_creds">E-mail ou mot de passe incorrect.</string>
     <string name="auth_err_email_in_use">Un compte existe déjà avec cet e-mail.</string>
-    <string name="auth_err_weak_password">Choisissez un mot de passe plus fort (6+ caractères).</string>
+    <string name="auth_err_weak_password">Choisissez un mot de passe plus fort (8+ caractères).</string>
     <string name="auth_err_recent_login">Reconnectez-vous avant de supprimer votre compte.</string>
     <string name="auth_err_too_many_requests">Trop de tentatives. Patientez un instant.</string>
     <string name="auth_err_generic">Erreur d\'authentification.</string>
@@ -442,4 +442,10 @@
         <item quantity="one">%d message non lu</item>
         <item quantity="other">%d messages non lus</item>
     </plurals>
+    <string name="auth_reset_code_label">Code à 6 chiffres</string>
+    <string name="auth_reset_new_password">Nouveau mot de passe (8+ caractères)</string>
+    <string name="auth_reset_confirm">Réinitialiser</string>
+    <string name="auth_reset_have_code">Vous avez un code ?</string>
+    <string name="profile_verify_enter_code">Saisir le code</string>
+    <string name="profile_verify_code_title">Vérifier le code e-mail</string>
 </resources>

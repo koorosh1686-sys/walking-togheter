@@ -19,8 +19,6 @@ import com.example.domain.model.UserAggregateStats
 import com.example.domain.model.UserProfile
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocaleManager
-import com.google.firebase.FirebaseNetworkException
-import com.google.firebase.auth.FirebaseAuthException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -215,7 +213,7 @@ class MainAppViewModel(
         }
     }
 
-    fun sendPasswordReset(email: String) {
+    fun sendPasswordReset(email: String, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             _authActionState.value = AuthActionState(isLoading = true)
             userRepository.sendPasswordReset(email)
@@ -224,6 +222,28 @@ class MainAppViewModel(
                         infoResId = R.string.auth_msg_reset_sent,
                         messageArg = email.trim()
                     )
+                    onSuccess()
+                }
+                .onFailure { err ->
+                    _authActionState.value = formatAuthErrorState(err)
+                }
+        }
+    }
+
+    fun confirmPasswordReset(
+        email: String,
+        code: String,
+        newPassword: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _authActionState.value = AuthActionState(isLoading = true)
+            userRepository.confirmPasswordReset(email, code, newPassword)
+                .onSuccess {
+                    _authActionState.value = AuthActionState(
+                        infoMessage = "Password reset successfully. Please sign in with your new password."
+                    )
+                    onSuccess()
                 }
                 .onFailure { err ->
                     _authActionState.value = formatAuthErrorState(err)
@@ -237,6 +257,22 @@ class MainAppViewModel(
             userRepository.sendEmailVerification()
                 .onSuccess {
                     _authActionState.value = AuthActionState(infoResId = R.string.auth_msg_verification_sent)
+                }
+                .onFailure { err ->
+                    _authActionState.value = formatAuthErrorState(err)
+                }
+        }
+    }
+
+    fun confirmEmailVerification(code: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            _authActionState.value = AuthActionState(isLoading = true)
+            userRepository.confirmEmailVerification(code)
+                .onSuccess { verified ->
+                    _authActionState.value = AuthActionState(
+                        infoResId = if (verified) R.string.auth_msg_email_verified else R.string.auth_msg_email_not_verified
+                    )
+                    if (verified) onSuccess()
                 }
                 .onFailure { err ->
                     _authActionState.value = formatAuthErrorState(err)
@@ -327,50 +363,16 @@ class MainAppViewModel(
     }
 
     private fun formatAuthErrorState(err: Throwable): AuthActionState {
-        if (err is FirebaseAuthException) {
-            android.util.Log.w("MainAppViewModel", "Firebase auth error code=${err.errorCode}")
+        android.util.Log.w("MainAppViewModel", "Auth error type=${err::class.simpleName}")
+        val msg = sanitizeDiagnosticMessage(err.localizedMessage)
+        return if (msg.isNotEmpty()) {
+            AuthActionState(errorMessage = msg)
         } else {
-            android.util.Log.w("MainAppViewModel", "Auth error type=${err::class.simpleName}")
-        }
-        return when (err) {
-            is FirebaseNetworkException -> AuthActionState(errorResId = R.string.auth_err_network)
-            is FirebaseAuthException -> when (err.errorCode) {
-                "ERROR_INVALID_CREDENTIAL", "ERROR_WRONG_PASSWORD", "ERROR_USER_NOT_FOUND" ->
-                    AuthActionState(errorResId = R.string.auth_err_invalid_creds)
-                "ERROR_EMAIL_ALREADY_IN_USE" -> AuthActionState(errorResId = R.string.auth_err_email_in_use)
-                "ERROR_WEAK_PASSWORD" -> AuthActionState(errorResId = R.string.auth_err_weak_password)
-                "ERROR_INVALID_EMAIL" -> AuthActionState(errorResId = R.string.auth_err_email_invalid)
-                "ERROR_REQUIRES_RECENT_LOGIN" -> AuthActionState(errorResId = R.string.auth_err_recent_login)
-                "ERROR_TOO_MANY_REQUESTS" -> AuthActionState(errorResId = R.string.auth_err_too_many_requests)
-                else -> {
-                    val code = err.errorCode.takeIf { it.isNotBlank() }
-                    val detail = sanitizeDiagnosticMessage(err.localizedMessage)
-                    val combined = when {
-                        code != null && detail.isNotEmpty() && !detail.contains(code) -> "$detail ($code)"
-                        detail.isNotEmpty() -> detail
-                        code != null -> code
-                        else -> null
-                    }
-                    if (!combined.isNullOrBlank()) {
-                        AuthActionState(errorMessage = combined)
-                    } else {
-                        AuthActionState(errorResId = R.string.auth_err_generic)
-                    }
-                }
-            }
-            else -> {
-                val msg = sanitizeDiagnosticMessage(err.localizedMessage)
-                if (msg.isNotEmpty()) {
-                    AuthActionState(errorMessage = msg)
-                } else {
-                    AuthActionState(errorResId = R.string.err_something_wrong)
-                }
-            }
+            AuthActionState(errorResId = R.string.err_something_wrong)
         }
     }
 
     internal companion object {
-        private val API_KEY_PATTERN = Regex("""AIza[0-9A-Za-z_\-]{10,}""")
         private val BEARER_PATTERN = Regex("""Bearer\s+[A-Za-z0-9\-._~+/]+=*""", RegexOption.IGNORE_CASE)
         private val JWT_PATTERN = Regex("""eyJ[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]*""")
         private val EMAIL_PATTERN = Regex("""[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}""")
@@ -379,14 +381,9 @@ class MainAppViewModel(
             val trimmed = raw?.trim().orEmpty()
             if (trimmed.isEmpty()) return ""
             if (trimmed.contains("<html", ignoreCase = true) || trimmed.contains("<!doctype", ignoreCase = true)) {
-                return if (trimmed.contains("403")) {
-                    "Request blocked by server (HTTP 403)."
-                } else {
-                    "Unexpected server response."
-                }
+                return "Unexpected server response. Please try again."
             }
             return trimmed
-                .replace(API_KEY_PATTERN, "[redacted]")
                 .replace(BEARER_PATTERN, "Bearer [redacted]")
                 .replace(JWT_PATTERN, "[redacted]")
                 .replace(EMAIL_PATTERN, "[email]")

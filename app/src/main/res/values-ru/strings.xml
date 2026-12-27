@@ -113,7 +113,7 @@
     <string name="auth_guest_default_name">Гость</string>
     <string name="auth_err_name_short">Введите имя (минимум 2 символа).</string>
     <string name="auth_err_email_invalid">Введите корректный адрес электронной почты.</string>
-    <string name="auth_err_password_short">Пароль должен содержать минимум 6 символов.</string>
+    <string name="auth_err_password_short">Пароль должен содержать минимум 8 символов.</string>
     <string name="auth_reset_title">Сброс пароля</string>
     <string name="auth_reset_desc">Введите ваш email, и мы отправим ссылку для сброса пароля.</string>
     <string name="auth_reset_send">Отправить ссылку</string>
@@ -129,7 +129,7 @@
     <string name="auth_err_network">Нет подключения к интернету. Проверьте сеть и попробуйте снова.</string>
     <string name="auth_err_invalid_creds">Неверный email или пароль.</string>
     <string name="auth_err_email_in_use">Аккаунт с таким email уже существует.</string>
-    <string name="auth_err_weak_password">Выберите более надёжный пароль (от 6 символов).</string>
+    <string name="auth_err_weak_password">Выберите более надёжный пароль (от 8 символов).</string>
     <string name="auth_err_recent_login">Войдите заново перед удалением аккаунта.</string>
     <string name="auth_err_too_many_requests">Слишком много попыток. Подождите немного и повторите.</string>
     <string name="auth_err_generic">Ошибка аутентификации.</string>
@@ -467,4 +467,10 @@
         <item quantity="many">%d непрочитанных сообщений</item>
         <item quantity="other">%d непрочитанного сообщения</item>
     </plurals>
+    <string name="auth_reset_code_label">6-значный код</string>
+    <string name="auth_reset_new_password">Новый пароль (8+ символов)</string>
+    <string name="auth_reset_confirm">Сбросить пароль</string>
+    <string name="auth_reset_have_code">Есть код?</string>
+    <string name="profile_verify_enter_code">Ввести код</string>
+    <string name="profile_verify_code_title">Код подтверждения</string>
 </resources>

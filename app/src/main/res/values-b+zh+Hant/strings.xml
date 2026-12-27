@@ -106,7 +106,7 @@
     <string name="auth_guest_default_name">訪客跑者</string>
     <string name="auth_err_name_short">請輸入姓名（至少 2 個字元）。</string>
     <string name="auth_err_email_invalid">請輸入有效的電子郵件地址。</string>
-    <string name="auth_err_password_short">密碼至少需 6 個字元。</string>
+    <string name="auth_err_password_short">密碼至少需 8 個字元。</string>
     <string name="auth_reset_title">重設密碼</string>
     <string name="auth_reset_desc">輸入您的電子郵件，我們將寄送重設連結。</string>
     <string name="auth_reset_send">寄送連結</string>
@@ -122,7 +122,7 @@
     <string name="auth_err_network">無網路連線，請檢查網路後重試。</string>
     <string name="auth_err_invalid_creds">電子郵件或密碼錯誤。</string>
     <string name="auth_err_email_in_use">此電子郵件已註冊帳號。</string>
-    <string name="auth_err_weak_password">請選擇更強的密碼（至少 6 位）。</string>
+    <string name="auth_err_weak_password">請選擇更強的密碼（至少 8 位）。</string>
     <string name="auth_err_recent_login">刪除帳號前請重新登入。</string>
     <string name="auth_err_too_many_requests">嘗試次數過多，請稍後再試。</string>
     <string name="auth_err_generic">驗證錯誤。</string>
@@ -439,4 +439,10 @@
     <plurals name="plural_unread_messages">
         <item quantity="other">%d 則未讀訊息</item>
     </plurals>
+    <string name="auth_reset_code_label">6位驗證碼</string>
+    <string name="auth_reset_new_password">新密碼（至少8位）</string>
+    <string name="auth_reset_confirm">重設密碼</string>
+    <string name="auth_reset_have_code">已有驗證碼？</string>
+    <string name="profile_verify_enter_code">輸入驗證碼</string>
+    <string name="profile_verify_code_title">驗證電子郵件驗證碼</string>
 </resources>

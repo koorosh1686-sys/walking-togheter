@@ -106,7 +106,7 @@
     <string name="auth_guest_default_name">دونده مهمان</string>
     <string name="auth_err_name_short">لطفاً نام خود را وارد کنید (حداقل ۲ حرف).</string>
     <string name="auth_err_email_invalid">لطفاً یک نشانی ایمیل معتبر وارد کنید.</string>
-    <string name="auth_err_password_short">رمز عبور باید حداقل ۶ کاراکتر باشد.</string>
+    <string name="auth_err_password_short">رمز عبور باید حداقل ۸ کاراکتر باشد.</string>
     <string name="auth_reset_title">بازنشانی رمز عبور</string>
     <string name="auth_reset_desc">ایمیل خود را وارد کنید تا لینک بازنشانی رمز ارسال شود.</string>
     <string name="auth_reset_send">ارسال لینک</string>
@@ -122,7 +122,7 @@
     <string name="auth_err_network">اتصال اینترنت برقرار نیست. شبکه را بررسی کنید.</string>
     <string name="auth_err_invalid_creds">ایمیل یا رمز عبور اشتباه است.</string>
     <string name="auth_err_email_in_use">حسابی با این ایمیل از قبل وجود دارد.</string>
-    <string name="auth_err_weak_password">رمز عبور قوی‌تری انتخاب کنید (حداقل ۶ کاراکتر).</string>
+    <string name="auth_err_weak_password">رمز عبور قوی‌تری انتخاب کنید (حداقل ۸ کاراکتر).</string>
     <string name="auth_err_recent_login">پیش از حذف حساب لطفاً دوباره وارد شوید.</string>
     <string name="auth_err_too_many_requests">تلاش‌های بیش از حد. چند لحظه صبر کنید.</string>
     <string name="auth_err_generic">خطای احراز هویت.</string>
@@ -442,4 +442,10 @@
         <item quantity="one">%d پیام خوانده‌نشده</item>
         <item quantity="other">%d پیام خوانده‌نشده</item>
     </plurals>
+    <string name="auth_reset_code_label">کد ۶ رقمی</string>
+    <string name="auth_reset_new_password">رمز عبور جدید (حداقل ۸ نویسه)</string>
+    <string name="auth_reset_confirm">تغییر رمز عبور</string>
+    <string name="auth_reset_have_code">کد دارید؟</string>
+    <string name="profile_verify_enter_code">وارد کردن کد</string>
+    <string name="profile_verify_code_title">تایید کد ایمیل</string>
 </resources>

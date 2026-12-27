@@ -10,7 +10,6 @@ data class ApiEnvelope<T>(
 
 data class ApiUserDto(
     val id: String = "",
-    @Json(name = "firebase_uid") val firebaseUid: String? = null,
     val email: String? = null,
     @Json(name = "email_verified") val emailVerified: Boolean = false,
     @Json(name = "display_name") val displayName: String = "Runner",
@@ -39,14 +38,78 @@ data class UpdateLocaleRequest(
     @Json(name = "preferred_locale") val preferredLocale: String
 )
 
+data class BackendRegisterRequest(
+    val email: String,
+    val password: String,
+    @Json(name = "display_name") val displayName: String,
+    @Json(name = "weight_kg") val weightKg: Float? = null,
+    @Json(name = "daily_goal_km") val dailyGoalKm: Float? = null
+)
+
+data class BackendLoginRequest(
+    val email: String,
+    val password: String
+)
+
+data class BackendRefreshRequest(
+    @Json(name = "refresh_token") val refreshToken: String
+)
+
+data class BackendAuthResponseDto(
+    val user: ApiUserDto,
+    @Json(name = "access_token") val accessToken: String = "",
+    @Json(name = "refresh_token") val refreshToken: String = "",
+    @Json(name = "token_type") val tokenType: String = "Bearer",
+    @Json(name = "expires_in") val expiresIn: String = "15m"
+)
+
 data class LocalePreferenceDto(
     @Json(name = "preferred_locale") val preferredLocale: String = "en"
 )
 
-data class RegisterDeviceRequest(
-    val token: String,
-    val platform: String = "android",
-    @Json(name = "device_name") val deviceName: String? = null
+data class BackendGuestLoginRequest(
+    @Json(name = "display_name") val displayName: String? = null
+)
+
+data class PasswordResetRequest(
+    val email: String
+)
+
+data class PasswordResetConfirmRequest(
+    val email: String,
+    val code: String,
+    @Json(name = "new_password") val newPassword: String
+)
+
+data class EmailVerificationConfirmRequest(
+    val code: String
+)
+
+data class NotificationItemDto(
+    val id: String = "",
+    val type: String = "SYSTEM",
+    val title: String = "",
+    val body: String = "",
+    val data: Map<String, Any?>? = null,
+    @Json(name = "is_read") val isRead: Boolean = false,
+    @Json(name = "created_at") val createdAt: String = ""
+)
+
+data class NotificationsListDto(
+    val items: List<NotificationItemDto> = emptyList(),
+    @Json(name = "unread_count") val unreadCount: Int = 0,
+    val page: Int = 1,
+    val limit: Int = 30,
+    val total: Int = 0
+)
+
+data class NotificationReadResultDto(
+    val id: String = "",
+    @Json(name = "is_read") val isRead: Boolean = true
+)
+
+data class NotificationMarkAllResultDto(
+    @Json(name = "updated_count") val updatedCount: Int = 0
 )
 
 data class LeaderboardItemDto(

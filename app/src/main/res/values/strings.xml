@@ -113,7 +113,7 @@
     <string name="auth_guest_default_name">Guest Runner</string>
     <string name="auth_err_name_short">Please enter your name (at least 2 characters).</string>
     <string name="auth_err_email_invalid">Please enter a valid email address.</string>
-    <string name="auth_err_password_short">Password must be at least 6 characters.</string>
+    <string name="auth_err_password_short">Password must be at least 8 characters.</string>
     <string name="auth_reset_title">Reset Password</string>
     <string name="auth_reset_desc">Enter your email address and we\'ll send you a password reset link.</string>
     <string name="auth_reset_send">Send Link</string>
@@ -129,7 +129,7 @@
     <string name="auth_err_network">No internet connection. Please check your network and try again.</string>
     <string name="auth_err_invalid_creds">Incorrect email or password.</string>
     <string name="auth_err_email_in_use">An account already exists with that email.</string>
-    <string name="auth_err_weak_password">Please choose a stronger password (6+ characters).</string>
+    <string name="auth_err_weak_password">Please choose a stronger password (8+ characters).</string>
     <string name="auth_err_recent_login">Please sign in again before deleting your account.</string>
     <string name="auth_err_too_many_requests">Too many attempts. Please wait a moment and try again.</string>
     <string name="auth_err_generic">Authentication error.</string>
@@ -461,4 +461,10 @@
         <item quantity="one">%d unread message</item>
         <item quantity="other">%d unread messages</item>
     </plurals>
+    <string name="auth_reset_code_label">6-digit code</string>
+    <string name="auth_reset_new_password">New password (8+ chars)</string>
+    <string name="auth_reset_confirm">Reset Password</string>
+    <string name="auth_reset_have_code">Have a code?</string>
+    <string name="profile_verify_enter_code">Enter Code</string>
+    <string name="profile_verify_code_title">Verify Email Code</string>
 </resources>

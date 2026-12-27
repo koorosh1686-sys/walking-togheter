@@ -30,11 +30,6 @@ jobs:
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platforms;android-36.1" "build-tools;36.1.0"
 
-      - name: Configure Firebase Android resources
-        run: |
-          test -f public/assets/aistudio/google-services_7df57a88.json
-          cp public/assets/aistudio/google-services_7df57a88.json app/google-services.json
-
       - name: Restore upload keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

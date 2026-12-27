@@ -44,18 +44,6 @@
             android:name=".tracking.TrackingForegroundService"
             android:exported="false"
             android:foregroundServiceType="location" />
-
-        <service
-            android:name=".notifications.WalkingTogetherMessagingService"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.google.firebase.MESSAGING_EVENT" />
-            </intent-filter>
-        </service>
-
-        <meta-data
-            android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="walking_together_messages" />
     </application>
 
 </manifest>

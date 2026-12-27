@@ -4,6 +4,8 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Length,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -70,4 +72,38 @@ export class RefreshTokenDto {
   @IsString()
   @MinLength(20)
   refresh_token: string;
+}
+
+export class PasswordResetRequestDto {
+  @ApiProperty({ example: 'alex@walkingtogether.app' })
+  @IsEmail()
+  @MaxLength(255)
+  email: string;
+}
+
+export class PasswordResetConfirmDto {
+  @ApiProperty({ example: 'alex@walkingtogether.app' })
+  @IsEmail()
+  @MaxLength(255)
+  email: string;
+
+  @ApiProperty({ example: '482910', description: '6-digit verification code' })
+  @IsString()
+  @Length(6, 6)
+  @Matches(/^\d{6}$/, { message: 'code must be a 6-digit numeric code' })
+  code: string;
+
+  @ApiProperty({ minLength: 8, maxLength: 72, example: 'NewStrongPass123!' })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(72)
+  new_password: string;
+}
+
+export class EmailVerificationConfirmDto {
+  @ApiProperty({ example: '482910', description: '6-digit verification code' })
+  @IsString()
+  @Length(6, 6)
+  @Matches(/^\d{6}$/, { message: 'code must be a 6-digit numeric code' })
+  code: string;
 }

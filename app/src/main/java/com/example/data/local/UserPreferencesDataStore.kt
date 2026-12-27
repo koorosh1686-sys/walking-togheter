@@ -18,12 +18,12 @@ private val Context.userPrefsDataStore: DataStore<Preferences> by preferencesDat
 )
 
 /**
- * Local preferences cache ONLY. Never stores passwords or password hashes.
- * Authentication identity is managed strictly by Firebase Authentication.
+ * Local preferences cache ONLY. Never stores passwords, password hashes, or raw auth tokens.
+ * Session tokens are stored separately in [EncryptedBackendAuthTokenStore] using Android Keystore.
  */
 class UserPreferencesDataStore(private val context: Context) {
     private object Keys {
-        val UID = stringPreferencesKey("firebase_uid")
+        val USER_ID = stringPreferencesKey("user_id")
         val BACKEND_USER_ID = stringPreferencesKey("backend_user_id")
         val DISPLAY_NAME = stringPreferencesKey("display_name")
         val EMAIL = stringPreferencesKey("email")
@@ -31,11 +31,12 @@ class UserPreferencesDataStore(private val context: Context) {
         val BIO = stringPreferencesKey("bio")
         val FRIEND_CODE = stringPreferencesKey("friend_code")
         val LEGACY_PASSWORD_HASH = stringPreferencesKey("password_hash")
+        val LEGACY_UID = stringPreferencesKey("firebase_uid")
+        val LEGACY_PUSH_TOKEN = stringPreferencesKey("last_fcm_token")
         val ACCOUNT_MODE = stringPreferencesKey("account_mode")
         val WEIGHT_KG = floatPreferencesKey("weight_kg")
         val DAILY_GOAL_KM = floatPreferencesKey("daily_goal_km")
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
-        val LAST_FCM_TOKEN = stringPreferencesKey("last_fcm_token")
         val PREFERRED_LOCALE = stringPreferencesKey("preferred_locale")
     }
 
@@ -48,10 +49,13 @@ class UserPreferencesDataStore(private val context: Context) {
             AccountMode.valueOf(prefs[Keys.ACCOUNT_MODE] ?: AccountMode.GUEST.name)
         }.getOrDefault(AccountMode.GUEST)
         val localeTag = com.example.i18n.AppLanguage.fromTag(prefs[Keys.PREFERRED_LOCALE]).tag
+        val resolvedId = prefs[Keys.USER_ID]?.takeIf { it.isNotBlank() }
+            ?: prefs[Keys.BACKEND_USER_ID]?.takeIf { it.isNotBlank() }
+            ?: ""
 
         UserProfile(
-            id = prefs[Keys.UID]?.takeIf { it.isNotBlank() } ?: "",
-            backendUserId = prefs[Keys.BACKEND_USER_ID] ?: "",
+            id = resolvedId,
+            backendUserId = prefs[Keys.BACKEND_USER_ID] ?: resolvedId,
             displayName = prefs[Keys.DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "Runner",
             email = prefs[Keys.EMAIL],
             emailVerified = prefs[Keys.EMAIL_VERIFIED] ?: false,
@@ -66,11 +70,13 @@ class UserPreferencesDataStore(private val context: Context) {
     }
 
     /**
-     * Removes any insecure legacy password_hash saved by older builds.
+     * Removes any insecure or deprecated legacy keys saved by older builds.
      */
-    suspend fun purgeLegacyPasswordHash() {
+    suspend fun purgeLegacyKeys() {
         context.userPrefsDataStore.edit { prefs ->
             prefs.remove(Keys.LEGACY_PASSWORD_HASH)
+            prefs.remove(Keys.LEGACY_UID)
+            prefs.remove(Keys.LEGACY_PUSH_TOKEN)
         }
     }
 
@@ -86,9 +92,13 @@ class UserPreferencesDataStore(private val context: Context) {
         backendUserId: String? = null,
         preferredLocale: String? = null
     ) {
+        val canonicalId = backendUserId?.takeIf { it.isNotBlank() } ?: uid
         context.userPrefsDataStore.edit { prefs ->
             prefs.remove(Keys.LEGACY_PASSWORD_HASH)
-            prefs[Keys.UID] = uid
+            prefs.remove(Keys.LEGACY_UID)
+            prefs.remove(Keys.LEGACY_PUSH_TOKEN)
+            prefs[Keys.USER_ID] = canonicalId
+            prefs[Keys.BACKEND_USER_ID] = canonicalId
             prefs[Keys.ACCOUNT_MODE] = AccountMode.EMAIL.name
             if (!email.isNullOrBlank()) prefs[Keys.EMAIL] = email.trim()
             prefs[Keys.EMAIL_VERIFIED] = emailVerified
@@ -97,7 +107,6 @@ class UserPreferencesDataStore(private val context: Context) {
             prefs[Keys.DAILY_GOAL_KM] = dailyGoalKm.coerceIn(1f, 50f)
             if (bio != null) prefs[Keys.BIO] = bio.trim()
             if (!friendCode.isNullOrBlank()) prefs[Keys.FRIEND_CODE] = friendCode
-            if (!backendUserId.isNullOrBlank()) prefs[Keys.BACKEND_USER_ID] = backendUserId
             if (!preferredLocale.isNullOrBlank()) {
                 val normalized = com.example.i18n.AppLanguage.normalizeTagOrNull(preferredLocale)
                 if (normalized != null) {
@@ -123,6 +132,8 @@ class UserPreferencesDataStore(private val context: Context) {
     ) {
         context.userPrefsDataStore.edit { prefs ->
             prefs.remove(Keys.LEGACY_PASSWORD_HASH)
+            prefs.remove(Keys.LEGACY_UID)
+            prefs.remove(Keys.LEGACY_PUSH_TOKEN)
             prefs[Keys.DISPLAY_NAME] = displayName.trim().ifEmpty { "Runner" }
             prefs[Keys.WEIGHT_KG] = weightKg.coerceIn(30f, 250f)
             prefs[Keys.DAILY_GOAL_KM] = dailyGoalKm.coerceIn(1f, 50f)
@@ -133,7 +144,9 @@ class UserPreferencesDataStore(private val context: Context) {
     suspend fun continueAsGuest(displayName: String = "Guest Runner", weightKg: Float = 70f) {
         context.userPrefsDataStore.edit { prefs ->
             prefs.remove(Keys.LEGACY_PASSWORD_HASH)
-            prefs.remove(Keys.UID)
+            prefs.remove(Keys.LEGACY_UID)
+            prefs.remove(Keys.LEGACY_PUSH_TOKEN)
+            prefs.remove(Keys.USER_ID)
             prefs.remove(Keys.BACKEND_USER_ID)
             prefs.remove(Keys.EMAIL)
             prefs.remove(Keys.EMAIL_VERIFIED)
@@ -148,7 +161,9 @@ class UserPreferencesDataStore(private val context: Context) {
     suspend fun clearSessionToGuest() {
         context.userPrefsDataStore.edit { prefs ->
             prefs.remove(Keys.LEGACY_PASSWORD_HASH)
-            prefs.remove(Keys.UID)
+            prefs.remove(Keys.LEGACY_UID)
+            prefs.remove(Keys.LEGACY_PUSH_TOKEN)
+            prefs.remove(Keys.USER_ID)
             prefs.remove(Keys.BACKEND_USER_ID)
             prefs.remove(Keys.EMAIL)
             prefs.remove(Keys.EMAIL_VERIFIED)
@@ -161,13 +176,6 @@ class UserPreferencesDataStore(private val context: Context) {
     suspend fun setOnboardingCompleted(completed: Boolean) {
         context.userPrefsDataStore.edit { prefs ->
             prefs[Keys.HAS_COMPLETED_ONBOARDING] = completed
-        }
-    }
-
-    suspend fun saveLastFcmToken(token: String?) {
-        context.userPrefsDataStore.edit { prefs ->
-            if (token.isNullOrBlank()) prefs.remove(Keys.LAST_FCM_TOKEN)
-            else prefs[Keys.LAST_FCM_TOKEN] = token
         }
     }
 }

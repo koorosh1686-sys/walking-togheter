@@ -88,7 +88,6 @@ enum NotificationType {
 
 model User {
   id                  String   @id @default(uuid()) @db.Uuid
-  firebaseUid         String?  @unique @map("firebase_uid") @db.VarChar(128)
   email               String?  @unique @db.VarChar(255)
   emailVerified       Boolean  @default(false) @map("email_verified")
   passwordHash        String?  @map("password_hash") @db.VarChar(255)
@@ -107,10 +106,15 @@ model User {
   totalCalories       Float    @default(0) @map("total_calories")
   racesCompleted      Int      @default(0) @map("races_completed")
 
-  refreshTokenHash    String?  @map("refresh_token_hash") @db.VarChar(255)
-  lastSeenAt          DateTime? @map("last_seen_at") @db.Timestamptz(3)
-  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  refreshTokenHash             String?   @map("refresh_token_hash") @db.VarChar(255)
+  tokenVersion                 Int       @default(0) @map("token_version")
+  emailVerificationTokenHash   String?   @map("email_verification_token_hash") @db.VarChar(128)
+  emailVerificationExpiresAt   DateTime? @map("email_verification_expires_at") @db.Timestamptz(3)
+  passwordResetTokenHash       String?   @map("password_reset_token_hash") @db.VarChar(128)
+  passwordResetExpiresAt       DateTime? @map("password_reset_expires_at") @db.Timestamptz(3)
+  lastSeenAt                   DateTime? @map("last_seen_at") @db.Timestamptz(3)
+  createdAt                    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   sentFriendRequests     Friendship[]         @relation("FriendRequester")
   receivedFriendRequests Friendship[]         @relation("FriendAddressee")
@@ -118,7 +122,6 @@ model User {
   opponentRaces          Race[]               @relation("RaceOpponent")
   wonRaces               Race[]               @relation("RaceWinner")
   progressPoints         RaceProgressPoint[]
-  deviceTokens           DeviceToken[]
   createdConversations   Conversation[]       @relation("ConversationCreator")
   conversationMembers    ConversationMember[]
   sentMessages           Message[]
@@ -232,21 +235,6 @@ model RaceProgressPoint {
   @@index([raceId, userId, recordedAt(sort: Asc)])
   @@index([expiresAt])
   @@map("race_progress_points")
-}
-
-model DeviceToken {
-  id         String   @id @default(uuid()) @db.Uuid
-  userId     String   @map("user_id") @db.Uuid
-  token      String   @unique @db.VarChar(512)
-  platform   String   @default("android") @db.VarChar(32)
-  deviceName String?  @map("device_name") @db.VarChar(120)
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId])
-  @@map("device_tokens")
 }
 
 model Conversation {

@@ -106,7 +106,7 @@
     <string name="auth_guest_default_name">Corredor invitado</string>
     <string name="auth_err_name_short">Ingresa tu nombre (al menos 2 caracteres).</string>
     <string name="auth_err_email_invalid">Ingresa un correo electrónico válido.</string>
-    <string name="auth_err_password_short">La contraseña debe tener al menos 6 caracteres.</string>
+    <string name="auth_err_password_short">La contraseña debe tener al menos 8 caracteres.</string>
     <string name="auth_reset_title">Restablecer contraseña</string>
     <string name="auth_reset_desc">Ingresa tu correo y te enviaremos un enlace de restablecimiento.</string>
     <string name="auth_reset_send">Enviar enlace</string>
@@ -122,7 +122,7 @@
     <string name="auth_err_network">Sin conexión a Internet. Revisa tu red.</string>
     <string name="auth_err_invalid_creds">Correo o contraseña incorrectos.</string>
     <string name="auth_err_email_in_use">Ya existe una cuenta con ese correo.</string>
-    <string name="auth_err_weak_password">Elige una contraseña más fuerte (6+ caracteres).</string>
+    <string name="auth_err_weak_password">Elige una contraseña más fuerte (8+ caracteres).</string>
     <string name="auth_err_recent_login">Vuelve a iniciar sesión antes de eliminar tu cuenta.</string>
     <string name="auth_err_too_many_requests">Demasiados intentos. Espera un momento.</string>
     <string name="auth_err_generic">Error de autenticación.</string>
@@ -442,4 +442,10 @@
         <item quantity="one">%d mensaje sin leer</item>
         <item quantity="other">%d mensajes sin leer</item>
     </plurals>
+    <string name="auth_reset_code_label">Código de 6 dígitos</string>
+    <string name="auth_reset_new_password">Nueva contraseña (8+ caracteres)</string>
+    <string name="auth_reset_confirm">Restablecer contraseña</string>
+    <string name="auth_reset_have_code">¿Tienes un código?</string>
+    <string name="profile_verify_enter_code">Ingresar código</string>
+    <string name="profile_verify_code_title">Verificar código de correo</string>
 </resources>

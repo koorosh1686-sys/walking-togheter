@@ -113,7 +113,7 @@
     <string name="auth_guest_default_name">Misafir Koşucu</string>
     <string name="auth_err_name_short">Lütfen adınızı girin (en az 2 karakter).</string>
     <string name="auth_err_email_invalid">Lütfen geçerli bir e-posta adresi girin.</string>
-    <string name="auth_err_password_short">Şifre en az 6 karakter olmalıdır.</string>
+    <string name="auth_err_password_short">Şifre en az 8 karakter olmalıdır.</string>
     <string name="auth_reset_title">Şifre Sıfırla</string>
     <string name="auth_reset_desc">E-posta adresinizi girin, size şifre sıfırlama bağlantısı gönderelim.</string>
     <string name="auth_reset_send">Bağlantı Gönder</string>
@@ -129,7 +129,7 @@
     <string name="auth_err_network">İnternet bağlantısı yok. Lütfen ağınızı kontrol edip tekrar deneyin.</string>
     <string name="auth_err_invalid_creds">E-posta veya şifre hatalı.</string>
     <string name="auth_err_email_in_use">Bu e-posta ile kayıtlı bir hesap zaten var.</string>
-    <string name="auth_err_weak_password">Lütfen daha güçlü bir şifre seçin (6+ karakter).</string>
+    <string name="auth_err_weak_password">Lütfen daha güçlü bir şifre seçin (8+ karakter).</string>
     <string name="auth_err_recent_login">Hesabınızı silmeden önce lütfen yeniden giriş yapın.</string>
     <string name="auth_err_too_many_requests">Çok fazla deneme yapıldı. Lütfen biraz bekleyip tekrar deneyin.</string>
     <string name="auth_err_generic">Kimlik doğrulama hatası.</string>
@@ -461,4 +461,10 @@
         <item quantity="one">%d okunmamış mesaj</item>
         <item quantity="other">%d okunmamış mesaj</item>
     </plurals>
+    <string name="auth_reset_code_label">6 haneli kod</string>
+    <string name="auth_reset_new_password">Yeni şifre (8+ karakter)</string>
+    <string name="auth_reset_confirm">Şifreyi Sıfırla</string>
+    <string name="auth_reset_have_code">Kodun var mı?</string>
+    <string name="profile_verify_enter_code">Kodu Gir</string>
+    <string name="profile_verify_code_title">E-posta Kodunu Doğrula</string>
 </resources>

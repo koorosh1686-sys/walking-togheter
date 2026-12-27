@@ -1,6 +1,5 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { NotificationType, Prisma } from '@prisma/client';
-import { FirebaseAdminService } from '../firebase/firebase-admin.service';
 import {
   normalizeLocale,
   NotificationTemplateKey,
@@ -9,63 +8,33 @@ import {
 } from '../i18n/locales';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
-import { RegisterDeviceTokenDto } from './dto/notifications.dto';
 
 @Injectable()
 export class NotificationsService {
-  private readonly logger = new Logger(NotificationsService.name);
-
   constructor(
     private readonly prisma: PrismaService,
-    private readonly firebaseAdmin: FirebaseAdminService,
     private readonly realtime: RealtimeGateway,
   ) {}
 
-  async registerDevice(userId: string, dto: RegisterDeviceTokenDto) {
-    const token = dto.token.trim();
-    const record = await this.prisma.deviceToken.upsert({
-      where: { token },
-      update: {
-        userId,
-        platform: dto.platform ?? 'android',
-        deviceName: dto.device_name?.trim() || null,
-      },
-      create: {
-        userId,
-        token,
-        platform: dto.platform ?? 'android',
-        deviceName: dto.device_name?.trim() || null,
-      },
-    });
-    return {
-      id: record.id,
-      platform: record.platform,
-      device_name: record.deviceName,
-      updated_at: record.updatedAt.toISOString(),
-    };
-  }
+  async listNotifications(
+    userId: string,
+    page = 1,
+    limit = 30,
+    unreadOnly = false,
+  ) {
+    const safePage = Math.max(1, page);
+    const safeLimit = Math.min(Math.max(1, limit), 100);
+    const skip = (safePage - 1) * safeLimit;
+    const where = unreadOnly ? { userId, isRead: false } : { userId };
 
-  async unregisterDevice(userId: string, token: string) {
-    await this.prisma.deviceToken.deleteMany({
-      where: { userId, token: token.trim() },
-    });
-    return { removed: true };
-  }
-
-  async clearAllUserDevices(userId: string) {
-    await this.prisma.deviceToken.deleteMany({ where: { userId } });
-  }
-
-  async listNotifications(userId: string, page = 1, limit = 30) {
-    const skip = (page - 1) * limit;
     const [items, total, unreadCount] = await Promise.all([
       this.prisma.notification.findMany({
-        where: { userId },
+        where,
         orderBy: { createdAt: 'desc' },
         skip,
-        take: limit,
+        take: safeLimit,
       }),
-      this.prisma.notification.count({ where: { userId } }),
+      this.prisma.notification.count({ where }),
       this.prisma.notification.count({ where: { userId, isRead: false } }),
     ]);
 
@@ -80,10 +49,14 @@ export class NotificationsService {
         created_at: n.createdAt.toISOString(),
       })),
       unread_count: unreadCount,
-      page,
-      limit,
+      page: safePage,
+      limit: safeLimit,
       total,
     };
+  }
+
+  async listUnreadNotifications(userId: string, limit = 50) {
+    return this.listNotifications(userId, 1, limit, true);
   }
 
   async markRead(userId: string, notificationId: string) {
@@ -99,6 +72,14 @@ export class NotificationsService {
       data: { isRead: true },
     });
     return { id: notificationId, is_read: true };
+  }
+
+  async markAllRead(userId: string) {
+    const result = await this.prisma.notification.updateMany({
+      where: { userId, isRead: false },
+      data: { isRead: true },
+    });
+    return { updated_count: result.count };
   }
 
   async notifyUsers(params: {
@@ -141,89 +122,33 @@ export class NotificationsService {
       return { ...rendered, locale };
     };
 
-    const renderedByUser = new Map<
-      string,
-      { title: string; body: string; locale: SupportedLocale }
-    >();
-    for (const userId of uniqueUserIds) {
-      renderedByUser.set(userId, resolveContent(userId));
-    }
-
-    await this.prisma.notification.createMany({
-      data: uniqueUserIds.map((userId) => {
-        const content = renderedByUser.get(userId)!;
-        return {
-          userId,
-          type: params.type,
-          title: content.title.slice(0, 160),
-          body: content.body.slice(0, 500),
-          data: params.data as Prisma.InputJsonValue,
-        };
-      }),
-    });
-
-    for (const userId of uniqueUserIds) {
-      const content = renderedByUser.get(userId)!;
-      this.realtime.emitToUser(userId, 'notification:new', {
-        type: params.type,
-        title: content.title,
-        body: content.body,
-        data: params.data,
-      });
-    }
-
-    const tokenRows = await this.prisma.deviceToken.findMany({
-      where: { userId: { in: uniqueUserIds } },
-      select: { userId: true, token: true },
-    });
-    if (tokenRows.length === 0) return;
-
-    // Group tokens by recipient locale so each device gets its localized push copy.
-    const groups = new Map<
-      string,
-      { title: string; body: string; tokens: string[] }
-    >();
-    for (const row of tokenRows) {
-      const content = renderedByUser.get(row.userId) ?? {
-        title: params.title,
-        body: params.body,
-        locale: 'en' as SupportedLocale,
-      };
-      const groupKey = content.locale;
-      const existing = groups.get(groupKey);
-      if (existing) {
-        existing.tokens.push(row.token);
-      } else {
-        groups.set(groupKey, {
-          title: content.title,
-          body: content.body,
-          tokens: [row.token],
+    // Persist each notification in PostgreSQL and emit the saved record over Socket.IO.
+    await Promise.all(
+      uniqueUserIds.map(async (userId) => {
+        const content = resolveContent(userId);
+        const saved = await this.prisma.notification.create({
+          data: {
+            userId,
+            type: params.type,
+            title: content.title.slice(0, 160),
+            body: content.body.slice(0, 500),
+            data: {
+              ...params.data,
+              channelId: params.channelId,
+            } as Prisma.InputJsonValue,
+          },
         });
-      }
-    }
 
-    const invalidTokens: string[] = [];
-    for (const [, group] of groups) {
-      const result = await this.firebaseAdmin.sendMulticastPush({
-        tokens: group.tokens,
-        title: group.title,
-        body: group.body,
-        channelId: params.channelId,
-        data: {
-          ...params.data,
-          notificationType: params.type,
-        },
-        highPriority: params.highPriority,
-      });
-      invalidTokens.push(...result.invalidTokens);
-    }
-
-    if (invalidTokens.length > 0) {
-      await this.prisma.deviceToken
-        .deleteMany({
-          where: { token: { in: invalidTokens } },
-        })
-        .catch((err) => this.logger.warn(`Token cleanup failed: ${err.message}`));
-    }
+        this.realtime.emitToUser(userId, 'notification:new', {
+          id: saved.id,
+          type: saved.type,
+          title: saved.title,
+          body: saved.body,
+          data: saved.data,
+          is_read: saved.isRead,
+          created_at: saved.createdAt.toISOString(),
+        });
+      }),
+    );
   }
 }

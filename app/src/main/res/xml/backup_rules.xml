@@ -1,7 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Exclude local DataStore preferences/session cache and Firebase auth tokens from unencrypted backup -->
+    <!-- Exclude local DataStore preferences and encrypted JWT session store from unencrypted backup -->
     <exclude domain="file" path="datastore/" />
-    <exclude domain="sharedpref" path="com.google.firebase.auth.api.Store." />
-    <exclude domain="database" path="com.google.android.gms.measurement" />
 </full-backup-content>

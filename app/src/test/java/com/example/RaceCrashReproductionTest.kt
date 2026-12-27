@@ -63,10 +63,9 @@ class RaceCrashReproductionTest {
         val mainVm = MainAppViewModel(fakeRaceRepo, fakeUserRepo)
         val trackingVm = ActiveTrackingViewModel(TrackingSessionManager(fakeRaceRepo))
         val socialVm = SocialViewModel(
-            networkClient = NetworkClient(firebaseAuthProvider = { null }),
-            socketClient = RealtimeSocketClient(firebaseAuthProvider = { null }),
-            callManager = CallManager(context),
-            firebaseAuthProvider = { null }
+            networkClient = NetworkClient(),
+            socketClient = RealtimeSocketClient(),
+            callManager = CallManager(context)
         )
         return Triple(mainVm, trackingVm, socialVm)
     }
@@ -248,7 +247,7 @@ class RaceCrashReproductionTest {
     private class FakeUserRepo(initialProfile: UserProfile) : UserRepository {
         private val _profile = MutableStateFlow(initialProfile)
         override val userProfile: Flow<UserProfile> = _profile
-        override val currentFirebaseUid: String? = null
+        override val currentUserId: String? = null
         override suspend fun restoreSession() = Unit
         override suspend fun updateProfile(displayName: String, weightKg: Float, dailyGoalKm: Float, bio: String?): Result<Unit> {
             _profile.value = _profile.value.copy(displayName = displayName, weightKg = weightKg, dailyGoalKm = dailyGoalKm, bio = bio)
@@ -259,7 +258,9 @@ class RaceCrashReproductionTest {
         override suspend fun registerAccount(displayName: String, email: String, password: String, weightKg: Float, dailyGoalKm: Float): Result<UserProfile> =
             Result.failure(IllegalStateException("offline"))
         override suspend fun sendPasswordReset(email: String): Result<Unit> = Result.success(Unit)
+        override suspend fun confirmPasswordReset(email: String, code: String, newPassword: String): Result<Unit> = Result.success(Unit)
         override suspend fun sendEmailVerification(): Result<Unit> = Result.success(Unit)
+        override suspend fun confirmEmailVerification(code: String): Result<Boolean> = Result.success(true)
         override suspend fun refreshVerificationStatus(): Result<Boolean> = Result.success(false)
         override suspend fun continueAsGuest(displayName: String, weightKg: Float) {
             _profile.value = _profile.value.copy(
@@ -278,6 +279,5 @@ class RaceCrashReproductionTest {
             _profile.value = _profile.value.copy(preferredLocale = localeTag)
             return Result.success(Unit)
         }
-        override suspend fun registerFcmToken(token: String) = Unit
     }
 }

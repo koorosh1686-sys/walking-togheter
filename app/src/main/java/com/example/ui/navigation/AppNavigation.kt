@@ -203,6 +203,30 @@ fun WalkingTogetherRoot(
         onConsumeDeepLink()
     }
 
+    LaunchedEffect(socialState.latestLiveNotification?.id) {
+        val notification = socialState.latestLiveNotification ?: return@LaunchedEffect
+        val data = notification.data.orEmpty()
+        val channelId = (data["channelId"] as? String)
+            ?: when {
+                notification.type.contains("CALL", ignoreCase = true) -> com.example.notifications.NotificationHelper.CHANNEL_CALLS
+                notification.type.contains("RACE", ignoreCase = true) -> com.example.notifications.NotificationHelper.CHANNEL_RACES
+                else -> com.example.notifications.NotificationHelper.CHANNEL_MESSAGES
+            }
+        val extras = data.entries
+            .mapNotNull { (k, v) -> v?.toString()?.let { k to it } }
+            .toMap()
+        if (notification.title.isNotBlank() || notification.body.isNotBlank()) {
+            com.example.notifications.NotificationHelper.showNotification(
+                context = context,
+                channelId = channelId,
+                title = notification.title.ifBlank { context.getString(R.string.app_name) },
+                body = notification.body,
+                extras = extras
+            )
+        }
+        socialViewModel.consumeLatestLiveNotification()
+    }
+
     LaunchedEffect(trackingState.lifecycle, trackingState.lastCompletedRaceId) {
         val completedId = trackingState.lastCompletedRaceId
         if (trackingState.lifecycle == TrackingLifecycleState.COMPLETED &&
@@ -431,6 +455,9 @@ fun WalkingTogetherRoot(
                                 onSendPasswordReset = { email ->
                                     mainViewModel.sendPasswordReset(email)
                                 },
+                                onConfirmPasswordReset = { email, code, newPassword ->
+                                    mainViewModel.confirmPasswordReset(email, code, newPassword)
+                                },
                                 onContinueAsGuest = { guestName, weight ->
                                     mainViewModel.continueAsGuest(guestName, weight)
                                     navController.navigate(AppRoutes.HOME) {
@@ -630,6 +657,7 @@ fun WalkingTogetherRoot(
                                 },
                                 onNavigateToSignIn = { navController.navigate(AppRoutes.signUpRoute(signIn = true)) },
                                 onSendVerificationEmail = { mainViewModel.sendEmailVerification() },
+                                onConfirmVerificationCode = { code -> mainViewModel.confirmEmailVerification(code) },
                                 onRefreshVerificationStatus = { mainViewModel.refreshVerificationStatus() },
                                 onSendPasswordReset = { email -> mainViewModel.sendPasswordReset(email) },
                                 onSignOut = {

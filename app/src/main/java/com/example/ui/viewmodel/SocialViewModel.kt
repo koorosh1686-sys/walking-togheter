@@ -15,13 +15,13 @@ import com.example.data.remote.CreateDirectChatRequest
 import com.example.data.remote.CreateGroupRequest
 import com.example.data.remote.IncomingCallEvent
 import com.example.data.remote.NetworkClient
+import com.example.data.remote.NotificationItemDto
 import com.example.data.remote.RealtimeEvent
 import com.example.data.remote.RealtimeSocketClient
 import com.example.data.remote.SendMessageRequest
 import com.example.data.remote.StartCallRequest
 import com.example.data.remote.UpdateGroupRequest
 import com.example.data.remote.UserSearchDto
-import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -53,6 +53,10 @@ data class SocialUiState(
     val typingUserLabel: String? = null,
     val typingUserName: String? = null,
     val incomingCall: IncomingCallEvent? = null,
+    val notifications: List<NotificationItemDto> = emptyList(),
+    val unreadNotificationCount: Int = 0,
+    val latestLiveNotification: NotificationItemDto? = null,
+    val onlineUserIds: Set<String> = emptySet(),
     val actionFeedback: String? = null,
     @StringRes val actionFeedbackResId: Int? = null
 )
@@ -60,18 +64,15 @@ data class SocialUiState(
 class SocialViewModel(
     private val networkClient: NetworkClient,
     private val socketClient: RealtimeSocketClient,
-    val callManager: CallManager,
-    private val firebaseAuthProvider: () -> FirebaseAuth? = {
-        runCatching { FirebaseAuth.getInstance() }.getOrNull()
-    }
+    val callManager: CallManager
 ) : ViewModel() {
 
-    private val firebaseAuth: FirebaseAuth? get() = firebaseAuthProvider()
+    private fun isSignedIn(): Boolean = networkClient.hasBackendSession()
 
     private val _uiState = MutableStateFlow(
         SocialUiState(
             isBackendConfigured = BackendConfig.isConfigured,
-            isSignedIn = firebaseAuth?.currentUser != null
+            isSignedIn = isSignedIn()
         )
     )
     val uiState: StateFlow<SocialUiState> = _uiState.asStateFlow()
@@ -96,34 +97,12 @@ class SocialViewModel(
         }
     }
 
-    private val authListener = FirebaseAuth.AuthStateListener { auth ->
-        val signedIn = auth.currentUser != null
-        _uiState.update {
-            it.copy(
-                isSignedIn = signedIn,
-                isBackendConfigured = BackendConfig.isConfigured
-            )
-        }
-        if (signedIn && BackendConfig.isConfigured) {
-            connectRealtime()
-            loadConversations()
-        } else {
-            socketClient.disconnect()
-            _uiState.update {
-                it.copy(
-                    conversations = emptyList(),
-                    messages = emptyList(),
-                    activeConversationId = null,
-                    activeConversation = null,
-                    incomingCall = null,
-                    isSocketConnected = false
-                )
+    init {
+        viewModelScope.launch {
+            networkClient.hasBackendSessionFlow.collect {
+                refreshAuthAndConversations()
             }
         }
-    }
-
-    init {
-        firebaseAuth?.addAuthStateListener(authListener)
 
         viewModelScope.launch {
             socketClient.connected.collect { connected ->
@@ -137,22 +116,23 @@ class SocialViewModel(
             }
         }
 
-        if (firebaseAuth?.currentUser != null && BackendConfig.isConfigured) {
+        if (isSignedIn() && BackendConfig.isConfigured) {
             connectRealtime()
             loadConversations()
+            refreshNotifications()
         }
     }
 
     fun connectRealtime() {
         viewModelScope.launch {
-            if (firebaseAuth?.currentUser != null && BackendConfig.isConfigured) {
+            if (isSignedIn() && BackendConfig.isConfigured) {
                 socketClient.connect()
             }
         }
     }
 
     fun refreshAuthAndConversations() {
-        val signedIn = firebaseAuth?.currentUser != null
+        val signedIn = isSignedIn()
         _uiState.update {
             it.copy(
                 isSignedIn = signedIn,
@@ -162,6 +142,7 @@ class SocialViewModel(
         if (signedIn && BackendConfig.isConfigured) {
             connectRealtime()
             loadConversations()
+            refreshNotifications()
         } else {
             loadConversationsJob?.cancel()
             loadMessagesJob?.cancel()
@@ -174,6 +155,10 @@ class SocialViewModel(
                     activeConversationId = null,
                     activeConversation = null,
                     incomingCall = null,
+                    notifications = emptyList(),
+                    unreadNotificationCount = 0,
+                    latestLiveNotification = null,
+                    onlineUserIds = emptySet(),
                     searchResults = emptyList(),
                     isSocketConnected = false,
                     isLoadingConversations = false,
@@ -182,6 +167,60 @@ class SocialViewModel(
                 )
             }
         }
+    }
+
+    fun refreshNotifications() {
+        val api = networkClient.api ?: return
+        if (!isSignedIn()) return
+        viewModelScope.launch {
+            runSuspendCatching { api.getNotifications(page = 1, limit = 50, unreadOnly = false) }
+                .onSuccess { env ->
+                    val data = env.data ?: return@onSuccess
+                    _uiState.update {
+                        it.copy(
+                            notifications = data.items,
+                            unreadNotificationCount = data.unreadCount
+                        )
+                    }
+                }
+        }
+    }
+
+    fun markNotificationRead(notificationId: String) {
+        val api = networkClient.api ?: return
+        if (!isSignedIn() || notificationId.isBlank()) return
+        viewModelScope.launch {
+            runSuspendCatching { api.markNotificationRead(notificationId) }
+                .onSuccess {
+                    _uiState.update { state ->
+                        val updated = state.notifications.map { n ->
+                            if (n.id == notificationId) n.copy(isRead = true) else n
+                        }
+                        val nextUnread = updated.count { !it.isRead }
+                        state.copy(notifications = updated, unreadNotificationCount = nextUnread)
+                    }
+                }
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        val api = networkClient.api ?: return
+        if (!isSignedIn()) return
+        viewModelScope.launch {
+            runSuspendCatching { api.markAllNotificationsRead() }
+                .onSuccess {
+                    _uiState.update { state ->
+                        state.copy(
+                            notifications = state.notifications.map { it.copy(isRead = true) },
+                            unreadNotificationCount = 0
+                        )
+                    }
+                }
+        }
+    }
+
+    fun consumeLatestLiveNotification() {
+        _uiState.update { it.copy(latestLiveNotification = null) }
     }
 
     fun loadConversations() {
@@ -197,7 +236,7 @@ class SocialViewModel(
             }
             return
         }
-        if (firebaseAuth?.currentUser == null) {
+        if (!isSignedIn()) {
             _uiState.update {
                 it.copy(
                     isSignedIn = false,
@@ -767,13 +806,39 @@ class SocialViewModel(
                 }
             }
 
+            is RealtimeEvent.ConnectionReady -> {
+                _uiState.update { it.copy(unreadNotificationCount = event.unreadCount) }
+                refreshNotifications()
+            }
+
+            is RealtimeEvent.NewNotification -> {
+                _uiState.update { state ->
+                    val merged = listOf(event.notification) + state.notifications.filterNot { it.id == event.notification.id }
+                    state.copy(
+                        notifications = merged.take(100),
+                        unreadNotificationCount = merged.count { !it.isRead },
+                        latestLiveNotification = event.notification
+                    )
+                }
+            }
+
+            is RealtimeEvent.Presence -> {
+                _uiState.update { state ->
+                    val nextSet = if (event.online) {
+                        state.onlineUserIds + event.userId
+                    } else {
+                        state.onlineUserIds - event.userId
+                    }
+                    state.copy(onlineUserIds = nextSet)
+                }
+            }
+
             is RealtimeEvent.CallAccepted,
             is RealtimeEvent.CallRejected -> Unit
         }
     }
 
     override fun onCleared() {
-        firebaseAuth?.removeAuthStateListener(authListener)
         typingClearJob?.cancel()
         loadConversationsJob?.cancel()
         loadMessagesJob?.cancel()

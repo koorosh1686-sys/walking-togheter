@@ -113,7 +113,7 @@
     <string name="auth_guest_default_name">게스트 러너</string>
     <string name="auth_err_name_short">이름을 2자 이상 입력해 주세요.</string>
     <string name="auth_err_email_invalid">유효한 이메일 주소를 입력해 주세요.</string>
-    <string name="auth_err_password_short">비밀번호는 6자 이상이어야 합니다.</string>
+    <string name="auth_err_password_short">비밀번호는 8자 이상이어야 합니다.</string>
     <string name="auth_reset_title">비밀번호 재설정</string>
     <string name="auth_reset_desc">이메일 주소를 입력하시면 비밀번호 재설정 링크를 보내드립니다.</string>
     <string name="auth_reset_send">링크 보내기</string>
@@ -129,7 +129,7 @@
     <string name="auth_err_network">인터넷에 연결되어 있지 않습니다. 네트워크를 확인하고 다시 시도하세요.</string>
     <string name="auth_err_invalid_creds">이메일 또는 비밀번호가 올바르지 않습니다.</string>
     <string name="auth_err_email_in_use">해당 이메일로 이미 계정이 존재합니다.</string>
-    <string name="auth_err_weak_password">더 강력한 비밀번호(6자 이상)를 선택하세요.</string>
+    <string name="auth_err_weak_password">더 강력한 비밀번호(8자 이상)를 선택하세요.</string>
     <string name="auth_err_recent_login">계정을 삭제하기 전에 다시 로그인해 주세요.</string>
     <string name="auth_err_too_many_requests">시도 횟수가 너무 많습니다. 잠시 후 다시 시도하세요.</string>
     <string name="auth_err_generic">인증 오류가 발생했습니다.</string>
@@ -458,4 +458,10 @@
     <plurals name="plural_unread_messages">
         <item quantity="other">읽지 않은 메시지 %d개</item>
     </plurals>
+    <string name="auth_reset_code_label">6자리 코드</string>
+    <string name="auth_reset_new_password">새 비밀번호 (8자 이상)</string>
+    <string name="auth_reset_confirm">비밀번호 재설정</string>
+    <string name="auth_reset_have_code">코드가 있나요?</string>
+    <string name="profile_verify_enter_code">코드 입력</string>
+    <string name="profile_verify_code_title">이메일 코드 확인</string>
 </resources>

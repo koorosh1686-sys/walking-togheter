@@ -2,11 +2,8 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="datastore/" />
-        <exclude domain="sharedpref" path="com.google.firebase.auth.api.Store." />
-        <exclude domain="database" path="com.google.android.gms.measurement" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore/" />
-        <exclude domain="sharedpref" path="com.google.firebase.auth.api.Store." />
     </device-transfer>
 </data-extraction-rules>

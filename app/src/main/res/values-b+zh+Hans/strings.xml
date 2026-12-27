@@ -106,7 +106,7 @@
     <string name="auth_guest_default_name">游客跑者</string>
     <string name="auth_err_name_short">请输入姓名（至少 2 个字符）。</string>
     <string name="auth_err_email_invalid">请输入有效的电子邮箱地址。</string>
-    <string name="auth_err_password_short">密码长度至少为 6 个字符。</string>
+    <string name="auth_err_password_short">密码长度至少为 8 个字符。</string>
     <string name="auth_reset_title">重置密码</string>
     <string name="auth_reset_desc">输入您的邮箱，我们将发送密码重置链接。</string>
     <string name="auth_reset_send">发送链接</string>
@@ -122,7 +122,7 @@
     <string name="auth_err_network">无网络连接，请检查网络后重试。</string>
     <string name="auth_err_invalid_creds">邮箱或密码不正确。</string>
     <string name="auth_err_email_in_use">该邮箱已注册账号。</string>
-    <string name="auth_err_weak_password">请设置更强的密码（至少 6 位）。</string>
+    <string name="auth_err_weak_password">请设置更强的密码（至少 8 位）。</string>
     <string name="auth_err_recent_login">删除账号前请重新登录。</string>
     <string name="auth_err_too_many_requests">尝试次数过多，请稍后再试。</string>
     <string name="auth_err_generic">身份验证错误。</string>
@@ -439,4 +439,10 @@
     <plurals name="plural_unread_messages">
         <item quantity="other">%d 条未读消息</item>
     </plurals>
+    <string name="auth_reset_code_label">6位验证码</string>
+    <string name="auth_reset_new_password">新密码（至少8位）</string>
+    <string name="auth_reset_confirm">重置密码</string>
+    <string name="auth_reset_have_code">已有验证码？</string>
+    <string name="profile_verify_enter_code">输入验证码</string>
+    <string name="profile_verify_code_title">验证邮箱验证码</string>
 </resources>

@@ -105,6 +105,7 @@ fun ProfileStatsScreen(
     onUpdateProfile: (displayName: String, weightKg: Float, dailyGoalKm: Float, bio: String?) -> Unit,
     onNavigateToSignIn: () -> Unit,
     onSendVerificationEmail: () -> Unit,
+    onConfirmVerificationCode: (String) -> Unit = {},
     onRefreshVerificationStatus: () -> Unit,
     onSendPasswordReset: (String) -> Unit,
     onSignOut: () -> Unit,
@@ -122,6 +123,7 @@ fun ProfileStatsScreen(
     var showAccountSettingsDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showLanguagePickerDialog by remember { mutableStateOf(false) }
+    var showVerifyCodeDialog by remember { mutableStateOf(false) }
 
     val initials = userProfile.displayName
         .split(" ")
@@ -339,8 +341,11 @@ fun ProfileStatsScreen(
                                 ) {
                                     Text(stringResource(R.string.profile_resend_email), color = StatusWarning)
                                 }
+                                TextButton(onClick = { showVerifyCodeDialog = true }) {
+                                    Text(stringResource(R.string.profile_verify_enter_code), color = LimeAccent)
+                                }
                                 TextButton(onClick = onRefreshVerificationStatus) {
-                                    Text(stringResource(R.string.profile_i_verified), color = LimeAccent)
+                                    Text(stringResource(R.string.profile_i_verified), color = TextSecondary)
                                 }
                             }
                         }
@@ -635,6 +640,47 @@ fun ProfileStatsScreen(
             currentLanguage = currentLanguage,
             onSelectLanguage = onSelectLanguage,
             onDismiss = { showLanguagePickerDialog = false }
+        )
+    }
+
+    if (showVerifyCodeDialog) {
+        var code by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showVerifyCodeDialog = false },
+            containerColor = CharcoalPanel,
+            title = { Text(stringResource(R.string.profile_verify_code_title), color = TextPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                    label = { Text(stringResource(R.string.auth_reset_code_label)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = LimeAccent,
+                        unfocusedBorderColor = PanelBorder,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onConfirmVerificationCode(code.trim())
+                        showVerifyCodeDialog = false
+                    },
+                    enabled = code.trim().length == 6,
+                    colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark)
+                ) {
+                    Text(stringResource(R.string.action_save), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showVerifyCodeDialog = false }) {
+                    Text(stringResource(R.string.action_cancel), color = TextSecondary)
+                }
+            }
         )
     }
 

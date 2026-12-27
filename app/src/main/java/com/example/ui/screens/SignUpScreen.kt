@@ -96,6 +96,7 @@ fun SignUpScreen(
     ) -> Unit,
     onSignInAccount: (email: String, password: String) -> Unit,
     onSendPasswordReset: (email: String) -> Unit = {},
+    onConfirmPasswordReset: (email: String, code: String, newPassword: String) -> Unit = { _, _, _ -> },
     onContinueAsGuest: (displayName: String, weightKg: Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -135,7 +136,8 @@ fun SignUpScreen(
             localErrorResId = R.string.auth_err_email_invalid
             return
         }
-        if (password.length < 6) {
+        val minPasswordLen = if (isSignInMode) 6 else 8
+        if (password.length < minPasswordLen || password.length > 72) {
             localErrorResId = R.string.auth_err_password_short
             return
         }
@@ -546,6 +548,12 @@ fun SignUpScreen(
 
     if (showForgotPasswordDialog) {
         var resetEmail by rememberSaveable { mutableStateOf(email.trim()) }
+        var resetCode by rememberSaveable { mutableStateOf("") }
+        var newPassword by rememberSaveable { mutableStateOf("") }
+        var enterCodeStep by rememberSaveable { mutableStateOf(false) }
+        val emailValid = Patterns.EMAIL_ADDRESS.matcher(resetEmail.trim()).matches()
+        val confirmValid = emailValid && resetCode.trim().length == 6 && newPassword.length in 8..72
+
         AlertDialog(
             onDismissRequest = { showForgotPasswordDialog = false },
             containerColor = CharcoalPanel,
@@ -565,20 +573,49 @@ fun SignUpScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         colors = textFieldColors
                     )
+                    if (enterCodeStep) {
+                        OutlinedTextField(
+                            value = resetCode,
+                            onValueChange = { resetCode = it.filter(Char::isDigit).take(6) },
+                            label = { Text(stringResource(R.string.auth_reset_code_label)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = textFieldColors
+                        )
+                        OutlinedTextField(
+                            value = newPassword,
+                            onValueChange = { newPassword = it.take(72) },
+                            label = { Text(stringResource(R.string.auth_reset_new_password)) },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            colors = textFieldColors
+                        )
+                    } else {
+                        TextButton(onClick = { enterCodeStep = true }) {
+                            Text(stringResource(R.string.auth_reset_have_code), color = LimeAccent)
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        if (Patterns.EMAIL_ADDRESS.matcher(resetEmail.trim()).matches()) {
-                            onSendPasswordReset(resetEmail.trim())
+                        if (enterCodeStep && confirmValid) {
+                            onConfirmPasswordReset(resetEmail.trim(), resetCode.trim(), newPassword)
                             showForgotPasswordDialog = false
+                        } else if (!enterCodeStep && emailValid) {
+                            onSendPasswordReset(resetEmail.trim())
+                            enterCodeStep = true
                         }
                     },
-                    enabled = Patterns.EMAIL_ADDRESS.matcher(resetEmail.trim()).matches(),
+                    enabled = if (enterCodeStep) confirmValid else emailValid,
                     colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark)
                 ) {
-                    Text(stringResource(R.string.auth_reset_send), fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(if (enterCodeStep) R.string.auth_reset_confirm else R.string.auth_reset_send),
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {

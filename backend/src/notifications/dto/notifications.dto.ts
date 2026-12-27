@@ -1,17 +1,10 @@
-import { IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsOptional } from 'class-validator';
+import { PaginationQueryDto } from '../../common/dto/pagination.dto';
 
-export class RegisterDeviceTokenDto {
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(512)
-  token!: string;
-
+export class ListNotificationsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ enum: ['true', 'false'], default: 'false' })
   @IsOptional()
-  @IsIn(['android', 'ios', 'web'])
-  platform?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(120)
-  device_name?: string;
+  @IsIn(['true', 'false'])
+  unread_only?: 'true' | 'false';
 }

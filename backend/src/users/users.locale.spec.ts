@@ -5,7 +5,6 @@ import { UsersService } from './users.service';
 describe('UsersService locale & GlobalExceptionFilter', () => {
   const baseUser = {
     id: 'user-1',
-    firebaseUid: 'fb-1',
     email: 'runner@example.com',
     emailVerified: true,
     passwordHash: null,
@@ -38,8 +37,7 @@ describe('UsersService locale & GlobalExceptionFilter', () => {
         }),
       },
     } as any;
-    const firebaseAdmin = { deleteFirebaseUser: jest.fn() } as any;
-    const service = new UsersService(prisma, firebaseAdmin);
+    const service = new UsersService(prisma);
 
     await expect(service.getLocale('user-1')).resolves.toEqual({
       preferred_locale: 'fa',
@@ -65,7 +63,7 @@ describe('UsersService locale & GlobalExceptionFilter', () => {
         findUnique: jest.fn().mockResolvedValue(null),
       },
     } as any;
-    const service = new UsersService(prisma, {} as any);
+    const service = new UsersService(prisma);
     await expect(service.getLocale('missing')).rejects.toThrow(NotFoundException);
   });
 

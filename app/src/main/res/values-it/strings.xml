@@ -106,7 +106,7 @@
     <string name="auth_guest_default_name">Corridore ospite</string>
     <string name="auth_err_name_short">Inserisci il tuo nome (almeno 2 caratteri).</string>
     <string name="auth_err_email_invalid">Inserisci un indirizzo email valido.</string>
-    <string name="auth_err_password_short">La password deve avere almeno 6 caratteri.</string>
+    <string name="auth_err_password_short">La password deve avere almeno 8 caratteri.</string>
     <string name="auth_reset_title">Reimposta password</string>
     <string name="auth_reset_desc">Inserisci la tua email per ricevere il link di reimpostazione.</string>
     <string name="auth_reset_send">Invia link</string>
@@ -122,7 +122,7 @@
     <string name="auth_err_network">Nessuna connessione Internet. Controlla la rete.</string>
     <string name="auth_err_invalid_creds">Email o password errate.</string>
     <string name="auth_err_email_in_use">Esiste già un account con questa email.</string>
-    <string name="auth_err_weak_password">Scegli una password più sicura (6+ caratteri).</string>
+    <string name="auth_err_weak_password">Scegli una password più sicura (8+ caratteri).</string>
     <string name="auth_err_recent_login">Accedi nuovamente prima di eliminare l\'account.</string>
     <string name="auth_err_too_many_requests">Troppi tentativi. Attendi un momento.</string>
     <string name="auth_err_generic">Errore di autenticazione.</string>
@@ -442,4 +442,10 @@
         <item quantity="one">%d messaggio non letto</item>
         <item quantity="other">%d messaggi non letti</item>
     </plurals>
+    <string name="auth_reset_code_label">Codice a 6 cifre</string>
+    <string name="auth_reset_new_password">Nuova password (8+ caratteri)</string>
+    <string name="auth_reset_confirm">Reimposta password</string>
+    <string name="auth_reset_have_code">Hai un codice?</string>
+    <string name="profile_verify_enter_code">Inserisci codice</string>
+    <string name="profile_verify_code_title">Verifica codice email</string>
 </resources>

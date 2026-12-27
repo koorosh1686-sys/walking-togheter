@@ -11,7 +11,6 @@ import { GlobalExceptionFilter } from './common/filters/http-exception.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { ResponseEnvelopeInterceptor } from './common/interceptors/response-envelope.interceptor';
 import { validateEnv } from './config/env.validation';
-import { FirebaseModule } from './firebase/firebase.module';
 import { FriendsModule } from './friends/friends.module';
 import { HealthModule } from './health/health.module';
 import { LeaderboardsModule } from './leaderboards/leaderboards.module';
@@ -43,7 +42,6 @@ import { UsersModule } from './users/users.module';
     ScheduleModule.forRoot(),
     PrismaModule,
     RedisModule,
-    FirebaseModule,
     RealtimeModule,
     NotificationsModule,
     HealthModule,

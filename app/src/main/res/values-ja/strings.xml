@@ -113,7 +113,7 @@
     <string name="auth_guest_default_name">ゲストランナー</string>
     <string name="auth_err_name_short">名前を2文字以上で入力してください。</string>
     <string name="auth_err_email_invalid">有効なメールアドレスを入力してください。</string>
-    <string name="auth_err_password_short">パスワードは6文字以上にしてください。</string>
+    <string name="auth_err_password_short">パスワードは8文字以上にしてください。</string>
     <string name="auth_reset_title">パスワードの再設定</string>
     <string name="auth_reset_desc">メールアドレスを入力すると、パスワード再設定リンクをお送りします。</string>
     <string name="auth_reset_send">リンクを送信</string>
@@ -129,7 +129,7 @@
     <string name="auth_err_network">インターネットに接続されていません。通信状態を確認して再試行してください。</string>
     <string name="auth_err_invalid_creds">メールアドレスまたはパスワードが正しくありません。</string>
     <string name="auth_err_email_in_use">そのメールアドレスのアカウントはすでに存在します。</string>
-    <string name="auth_err_weak_password">より強力なパスワード（6文字以上）を設定してください。</string>
+    <string name="auth_err_weak_password">より強力なパスワード（8文字以上）を設定してください。</string>
     <string name="auth_err_recent_login">アカウントを削除する前に再度サインインしてください。</string>
     <string name="auth_err_too_many_requests">試行回数が多すぎます。しばらくしてから再試行してください。</string>
     <string name="auth_err_generic">認証エラーが発生しました。</string>
@@ -458,4 +458,10 @@
     <plurals name="plural_unread_messages">
         <item quantity="other">未読メッセージ %d 件</item>
     </plurals>
+    <string name="auth_reset_code_label">6桁のコード</string>
+    <string name="auth_reset_new_password">新しいパスワード（8文字以上）</string>
+    <string name="auth_reset_confirm">パスワードをリセット</string>
+    <string name="auth_reset_have_code">コードをお持ちですか？</string>
+    <string name="profile_verify_enter_code">コードを入力</string>
+    <string name="profile_verify_code_title">メールコード確認</string>
 </resources>

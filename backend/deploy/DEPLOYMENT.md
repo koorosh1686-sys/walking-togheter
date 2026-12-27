@@ -1,6 +1,6 @@
 # Walking Together — Production VPS Deployment Guide
 
-Deployment runbook for the existing Ubuntu 24.04 VPS (`195.248.242.204`) serving `https://api.walkingtogether.ir` with NestJS, PostgreSQL 16, Redis 7, Socket.IO (`/ws` over `/socket.io/`), Nginx, Let's Encrypt TLS, Firebase Admin SDK (`walking-togheter`), and LiveKit Cloud.
+Deployment runbook for the existing Ubuntu 24.04 VPS (`195.248.242.204`) serving `https://api.walkingtogether.ir` with NestJS, PostgreSQL 16, Redis 7, JWT authentication, Socket.IO (`/ws` over `/socket.io/`), Nginx, Let's Encrypt TLS, and LiveKit Cloud.
 
 ## 1. Prerequisites (Verified DNS)
 - `walkingtogether.ir` → `195.248.242.204`
@@ -27,8 +27,7 @@ Confirm these production values are set (without printing secrets to logs):
 - `CORS_ORIGINS=https://walkingtogether.ir,https://www.walkingtogether.ir,https://api.walkingtogether.ir`
 - `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (strong random password)
 - `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (distinct, min 32 chars; e.g., `openssl rand -hex 48`)
-- `FIREBASE_PROJECT_ID=walking-togheter`
-- `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` (or `GOOGLE_APPLICATION_CREDENTIALS`)
+- `EMAIL_WEBHOOK_URL`, `EMAIL_WEBHOOK_SECRET` (optional server-side webhook for delivering password reset and email verification codes)
 - `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (server-side only)
 
 ## 3. Initial TLS Certificate (Let's Encrypt) + Nginx
@@ -69,13 +68,7 @@ curl -sS -I https://api.walkingtogether.ir/api/v1/docs | head -n 5
 echo | openssl s_client -servername api.walkingtogether.ir -connect api.walkingtogether.ir:443 2>/dev/null | openssl x509 -noout -dates -subject
 ```
 
-## 6. Deploy Firestore Security Rules
-From an authenticated Firebase CLI environment:
-```bash
-firebase deploy --only firestore:rules --project walking-togheter
-```
-
-## 7. Daily PostgreSQL Backups
+## 6. Daily PostgreSQL Backups
 ```bash
 mkdir -p /backups
 docker exec walking-together-postgres pg_dump -U walking_together walking_together | gzip > /backups/wt_$(date +%F).sql.gz

@@ -5,7 +5,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { FriendshipStatus } from '@prisma/client';
+import { FriendshipStatus, NotificationType } from '@prisma/client';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from '../users/users.service';
 import { SendFriendRequestDto } from './dto/friends.dto';
@@ -15,6 +16,7 @@ export class FriendsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly usersService: UsersService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async sendRequest(requesterId: string, dto: SendFriendRequestDto) {
@@ -78,7 +80,20 @@ export class FriendsService {
         addresseeId: target.id,
         status: FriendshipStatus.PENDING,
       },
-      include: { addressee: true },
+      include: { requester: true, addressee: true },
+    });
+
+    await this.notifications.notifyUsers({
+      userIds: [target.id],
+      type: NotificationType.FRIEND_INVITE,
+      title: 'New friend request',
+      body: `${created.requester.displayName} sent you a friend request.`,
+      channelId: 'walking_together_races',
+      data: {
+        friendshipId: created.id,
+        fromUserId: requesterId,
+        screen: 'chat',
+      },
     });
 
     return {

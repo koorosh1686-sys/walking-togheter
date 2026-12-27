@@ -106,7 +106,7 @@
     <string name="auth_guest_default_name">عدّاء ضيف</string>
     <string name="auth_err_name_short">يرجى إدخال الاسم (حرفان على الأقل).</string>
     <string name="auth_err_email_invalid">يرجى إدخال بريد إلكتروني صحيح.</string>
-    <string name="auth_err_password_short">يجب أن تكون كلمة المرور ٦ أحرف على الأقل.</string>
+    <string name="auth_err_password_short">يجب أن تكون كلمة المرور ٨ أحرف على الأقل.</string>
     <string name="auth_reset_title">إعادة تعيين كلمة المرور</string>
     <string name="auth_reset_desc">أدخل بريدك الإلكتروني وسنرسل لك رابط إعادة التعيين.</string>
     <string name="auth_reset_send">إرسال الرابط</string>
@@ -122,7 +122,7 @@
     <string name="auth_err_network">لا يوجد اتصال بالإنترنت. تحقق من الشبكة.</string>
     <string name="auth_err_invalid_creds">البريد الإلكتروني أو كلمة المرور غير صحيحة.</string>
     <string name="auth_err_email_in_use">يوجد حساب مسجل بهذا البريد بالفعل.</string>
-    <string name="auth_err_weak_password">يرجى اختيار كلمة مرور أقوى (٦+ أحرف).</string>
+    <string name="auth_err_weak_password">يرجى اختيار كلمة مرور أقوى (٨+ أحرف).</string>
     <string name="auth_err_recent_login">يرجى تسجيل الدخول مجدداً قبل حذف الحساب.</string>
     <string name="auth_err_too_many_requests">محاولات كثيرة جداً. انتظر قليلاً وحاول مجدداً.</string>
     <string name="auth_err_generic">خطأ في المصادقة.</string>
@@ -454,4 +454,10 @@
         <item quantity="many">%d رسالة غير مقروءة</item>
         <item quantity="other">%d رسالة غير مقروءة</item>
     </plurals>
+    <string name="auth_reset_code_label">رمز من 6 أرقام</string>
+    <string name="auth_reset_new_password">كلمة مرور جديدة (8+ أحرف)</string>
+    <string name="auth_reset_confirm">إعادة تعيين كلمة المرور</string>
+    <string name="auth_reset_have_code">لديك رمز؟</string>
+    <string name="profile_verify_enter_code">إدخال الرمز</string>
+    <string name="profile_verify_code_title">التحقق من رمز البريد</string>
 </resources>

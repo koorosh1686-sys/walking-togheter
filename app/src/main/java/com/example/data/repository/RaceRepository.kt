@@ -5,10 +5,10 @@ import com.example.data.local.RaceDao
 import com.example.data.local.RaceResultMapper
 import com.example.data.local.TrainingProgressEntity
 import com.example.data.local.UserPreferencesDataStore
-import com.example.data.remote.FirestoreProfileRepository
+import com.example.data.remote.BackendConfig
 import com.example.data.remote.NetworkClient
-import com.example.data.remote.RegisterDeviceRequest
 import com.example.data.remote.RemoteRaceBackend
+import com.example.data.remote.UpdateLocaleRequest
 import com.example.data.remote.UpdateProfileRequest
 import com.example.domain.logic.LevelCalculator
 import com.example.domain.model.AntiCheatStatus
@@ -20,9 +20,8 @@ import com.example.domain.model.RaceResult
 import com.example.domain.model.TrainingPlanDay
 import com.example.domain.model.UserAggregateStats
 import com.example.domain.model.UserProfile
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.UserProfileChangeRequest
-import com.google.firebase.messaging.FirebaseMessaging
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocaleManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,7 +30,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
+import retrofit2.HttpException
 
 interface RaceRepository {
     val isBackendConfigured: Boolean
@@ -53,11 +52,10 @@ interface RaceRepository {
 class LocalRaceRepository(
     private val raceDao: RaceDao,
     private val remoteBackend: RemoteRaceBackend,
-    private val firebaseAuthProvider: () -> FirebaseAuth? = {
-        runCatching { FirebaseAuth.getInstance() }.getOrNull()
-    }
+    private val backendSessionProvider: () -> Boolean = { false },
+    private val backendUserIdProvider: suspend () -> String? = { null }
 ) : RaceRepository {
-    private val firebaseAuth: FirebaseAuth? get() = firebaseAuthProvider()
+    private fun isSignedIn(): Boolean = backendSessionProvider()
 
     override val isBackendConfigured: Boolean
         get() = remoteBackend.isBackendConfigured
@@ -99,7 +97,8 @@ class LocalRaceRepository(
 
     override suspend fun saveRaceResult(result: RaceResult, authenticatedUid: String): Long {
         val insertedId = raceDao.insertRace(RaceResultMapper.toEntity(result))
-        val uid = authenticatedUid.ifBlank { firebaseAuth?.currentUser?.uid.orEmpty() }
+        val uid = authenticatedUid
+            .ifBlank { backendUserIdProvider().orEmpty() }
         if (uid.isNotBlank() && remoteBackend.isBackendConfigured) {
             remoteBackend.syncRaceResult(uid, result.copy(id = insertedId))
                 .onFailure { Log.w(TAG, "Deferred backend race sync: ${it.message}") }
@@ -133,14 +132,14 @@ class LocalRaceRepository(
     }
 
     override suspend fun createFriendInviteCode(mode: RaceMode, durationMinutes: Int): Result<String> {
-        if (firebaseAuth?.currentUser == null) {
+        if (!isSignedIn()) {
             return Result.failure(IllegalStateException("Sign in with an email account to generate a live invite code."))
         }
         return remoteBackend.createServerRaceInviteCode(mode, durationMinutes)
     }
 
     override suspend fun joinRaceByInviteCode(code: String): Result<String> {
-        if (firebaseAuth?.currentUser == null) {
+        if (!isSignedIn()) {
             return Result.failure(IllegalStateException("Sign in with an email account to join a live race by invite code."))
         }
         return remoteBackend.joinRaceByInviteCode(code).map { it.id }
@@ -163,7 +162,7 @@ class LocalRaceRepository(
 
 interface UserRepository {
     val userProfile: Flow<UserProfile>
-    val currentFirebaseUid: String?
+    val currentUserId: String?
     suspend fun restoreSession()
     suspend fun updateProfile(displayName: String, weightKg: Float, dailyGoalKm: Float, bio: String? = null): Result<Unit>
     suspend fun signInWithEmail(email: String, password: String): Result<UserProfile>
@@ -175,131 +174,107 @@ interface UserRepository {
         dailyGoalKm: Float
     ): Result<UserProfile>
     suspend fun sendPasswordReset(email: String): Result<Unit>
+    suspend fun confirmPasswordReset(email: String, code: String, newPassword: String): Result<Unit>
     suspend fun sendEmailVerification(): Result<Unit>
+    suspend fun confirmEmailVerification(code: String): Result<Boolean>
     suspend fun refreshVerificationStatus(): Result<Boolean>
     suspend fun continueAsGuest(displayName: String = "Guest Runner", weightKg: Float = 70f)
     suspend fun signOut(): Result<Unit>
     suspend fun deleteAccount(): Result<Unit>
     suspend fun setOnboardingCompleted(completed: Boolean)
     suspend fun setPreferredLocale(localeTag: String): Result<Unit>
-    suspend fun registerFcmToken(token: String)
 }
 
-class FirebaseUserRepository(
+class BackendUserRepository(
     private val preferencesDataStore: UserPreferencesDataStore,
-    private val firestoreProfileRepo: FirestoreProfileRepository,
-    private val networkClient: NetworkClient,
-    private val firebaseAuthProvider: () -> FirebaseAuth? = {
-        runCatching { FirebaseAuth.getInstance() }.getOrNull()
-    }
+    private val networkClient: NetworkClient
 ) : UserRepository {
 
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val firebaseAuth: FirebaseAuth? get() = firebaseAuthProvider()
+    @Volatile
+    private var cachedUserId: String? = null
 
     override val userProfile: Flow<UserProfile> = preferencesDataStore.userProfileFlow
 
-    override val currentFirebaseUid: String?
-        get() = firebaseAuth?.currentUser?.uid
+    override val currentUserId: String?
+        get() = cachedUserId
 
     init {
         repoScope.launch {
-            preferencesDataStore.purgeLegacyPasswordHash()
+            preferencesDataStore.purgeLegacyKeys()
+            cachedUserId = networkClient.backendTokenStore.getTokens()?.backendUserId
         }
     }
 
     override suspend fun restoreSession() {
-        preferencesDataStore.purgeLegacyPasswordHash()
-        val user = firebaseAuth?.currentUser ?: return
+        preferencesDataStore.purgeLegacyKeys()
+        val backendTokens = networkClient.backendTokenStore.getTokens() ?: run {
+            cachedUserId = null
+            return
+        }
+        cachedUserId = backendTokens.backendUserId
         try {
             val existingLocal = preferencesDataStore.userProfileFlow.first()
-            val remoteProfile = firestoreProfileRepo.fetchProfile(user.uid).getOrNull()
-            val backendMe = runCatching { networkClient.api?.getMe()?.data }.getOrNull()
-
-            val resolvedLocale = com.example.i18n.AppLanguage.normalizeTagOrNull(backendMe?.preferredLocale)
-                ?: com.example.i18n.AppLanguage.normalizeTagOrNull(remoteProfile?.preferredLocale)
-                ?: existingLocal.preferredLocale
-            com.example.i18n.LocaleManager.currentLanguage = com.example.i18n.AppLanguage.fromTag(resolvedLocale)
-
-            preferencesDataStore.cacheAuthenticatedProfile(
-                uid = user.uid,
-                email = user.email,
-                emailVerified = user.isEmailVerified,
-                displayName = backendMe?.displayName
-                    ?: remoteProfile?.displayName
-                    ?: user.displayName
-                    ?: existingLocal.displayName,
-                weightKg = backendMe?.weightKg
-                    ?: remoteProfile?.weightKg?.toFloat()
-                    ?: existingLocal.weightKg,
-                dailyGoalKm = backendMe?.dailyGoalKm
-                    ?: remoteProfile?.dailyGoalKm?.toFloat()
-                    ?: existingLocal.dailyGoalKm,
-                bio = backendMe?.bio ?: remoteProfile?.bio,
-                friendCode = backendMe?.friendCode ?: remoteProfile?.friendCode,
-                backendUserId = backendMe?.id,
-                preferredLocale = resolvedLocale
-            )
-            syncCurrentFcmToken()
+            val backendMe = networkClient.api?.getMe()?.data
+            if (backendMe != null) {
+                cachedUserId = backendMe.id
+                val resolvedLocale = AppLanguage.normalizeTagOrNull(backendMe.preferredLocale)
+                    ?: existingLocal.preferredLocale
+                LocaleManager.currentLanguage = AppLanguage.fromTag(resolvedLocale)
+                preferencesDataStore.cacheAuthenticatedProfile(
+                    uid = backendMe.id,
+                    email = backendMe.email ?: existingLocal.email,
+                    emailVerified = backendMe.emailVerified,
+                    displayName = backendMe.displayName,
+                    weightKg = backendMe.weightKg ?: existingLocal.weightKg,
+                    dailyGoalKm = backendMe.dailyGoalKm ?: existingLocal.dailyGoalKm,
+                    bio = backendMe.bio ?: existingLocal.bio,
+                    friendCode = backendMe.friendCode ?: existingLocal.friendCode,
+                    backendUserId = backendMe.id,
+                    preferredLocale = resolvedLocale
+                )
+            } else if (!networkClient.hasBackendSession()) {
+                cachedUserId = null
+                preferencesDataStore.clearSessionToGuest()
+            }
         } catch (ce: CancellationException) {
             throw ce
+        } catch (e: HttpException) {
+            if (e.code() == 401) {
+                cachedUserId = null
+                networkClient.backendTokenStore.clear()
+                preferencesDataStore.clearSessionToGuest()
+            } else {
+                Log.w(TAG, "restoreSession backend check failed: HTTP ${e.code()}")
+            }
         } catch (e: Exception) {
-            Log.w("FirebaseUserRepo", "restoreSession failed: ${e.message}")
+            Log.w(TAG, "restoreSession backend check deferred (${backendTokens.backendUserId}): ${e.message}")
         }
     }
 
     override suspend fun signInWithEmail(email: String, password: String): Result<UserProfile> {
-        return try {
-            val auth = firebaseAuth ?: return Result.failure(IllegalStateException("Firebase Auth is not initialized."))
-            val result = auth.signInWithEmailAndPassword(email.trim(), password).await()
-            val user = result.user ?: return Result.failure(IllegalStateException("Authentication failed."))
-            val existingLocal = preferencesDataStore.userProfileFlow.first()
-            val remoteProfile = firestoreProfileRepo.fetchProfile(user.uid).getOrNull()
-            val backendMe = runCatching { networkClient.api?.getMe()?.data }.getOrNull()
-
-            val displayName = backendMe?.displayName
-                ?: remoteProfile?.displayName
-                ?: user.displayName
-                ?: email.substringBefore("@").replaceFirstChar { it.uppercase() }
-            val weight = backendMe?.weightKg ?: remoteProfile?.weightKg?.toFloat() ?: existingLocal.weightKg
-            val goal = backendMe?.dailyGoalKm ?: remoteProfile?.dailyGoalKm?.toFloat() ?: existingLocal.dailyGoalKm
-
-            val resolvedLocale = com.example.i18n.AppLanguage.normalizeTagOrNull(backendMe?.preferredLocale)
-                ?: com.example.i18n.AppLanguage.normalizeTagOrNull(remoteProfile?.preferredLocale)
-                ?: existingLocal.preferredLocale
-            com.example.i18n.LocaleManager.currentLanguage = com.example.i18n.AppLanguage.fromTag(resolvedLocale)
-
-            firestoreProfileRepo.upsertProfile(
-                uid = user.uid,
-                displayName = displayName,
-                email = user.email,
-                weightKg = weight,
-                dailyGoalKm = goal,
-                bio = backendMe?.bio ?: remoteProfile?.bio,
-                friendCode = backendMe?.friendCode ?: remoteProfile?.friendCode,
-                preferredLocale = resolvedLocale,
-                isNewAccount = remoteProfile == null
-            )
-
-            preferencesDataStore.cacheAuthenticatedProfile(
-                uid = user.uid,
-                email = user.email,
-                emailVerified = user.isEmailVerified,
-                displayName = displayName,
-                weightKg = weight,
-                dailyGoalKm = goal,
-                bio = backendMe?.bio ?: remoteProfile?.bio,
-                friendCode = backendMe?.friendCode ?: remoteProfile?.friendCode,
-                backendUserId = backendMe?.id,
-                preferredLocale = resolvedLocale
-            )
-            syncCurrentFcmToken()
-            Result.success(preferencesDataStore.userProfileFlow.first())
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        val trimmedEmail = email.trim()
+        val response = networkClient.loginViaBackend(trimmedEmail, password)
+            .getOrElse { return Result.failure(it) }
+        val existingLocal = preferencesDataStore.userProfileFlow.first()
+        val user = response.user
+        cachedUserId = user.id
+        val resolvedLocale = AppLanguage.normalizeTagOrNull(user.preferredLocale)
+            ?: existingLocal.preferredLocale
+        LocaleManager.currentLanguage = AppLanguage.fromTag(resolvedLocale)
+        preferencesDataStore.cacheAuthenticatedProfile(
+            uid = user.id,
+            email = user.email ?: trimmedEmail,
+            emailVerified = user.emailVerified,
+            displayName = user.displayName,
+            weightKg = user.weightKg ?: existingLocal.weightKg,
+            dailyGoalKm = user.dailyGoalKm ?: existingLocal.dailyGoalKm,
+            bio = user.bio,
+            friendCode = user.friendCode,
+            backendUserId = user.id,
+            preferredLocale = resolvedLocale
+        )
+        return Result.success(preferencesDataStore.userProfileFlow.first())
     }
 
     override suspend fun registerAccount(
@@ -309,63 +284,38 @@ class FirebaseUserRepository(
         weightKg: Float,
         dailyGoalKm: Float
     ): Result<UserProfile> {
-        return try {
-            val safeName = displayName.trim().ifEmpty { "Runner" }
-            val auth = firebaseAuth ?: return Result.failure(IllegalStateException("Firebase Auth is not initialized."))
-            val result = auth.createUserWithEmailAndPassword(email.trim(), password).await()
-            val user = result.user ?: return Result.failure(IllegalStateException("Account creation failed."))
+        val safeName = displayName.trim().ifEmpty { "Runner" }
+        val trimmedEmail = email.trim()
+        val response = networkClient.registerViaBackend(
+            displayName = safeName,
+            email = trimmedEmail,
+            password = password,
+            weightKg = weightKg,
+            dailyGoalKm = dailyGoalKm
+        ).getOrElse { return Result.failure(it) }
 
-            runCatching {
-                user.updateProfile(
-                    UserProfileChangeRequest.Builder().setDisplayName(safeName).build()
-                ).await()
-            }
-            runCatching { user.sendEmailVerification().await() }
-
-            val localLocale = com.example.i18n.AppLanguage.fromTag(
-                preferencesDataStore.preferredLocaleFlow.first()
-            ).tag
-            com.example.i18n.LocaleManager.currentLanguage = com.example.i18n.AppLanguage.fromTag(localLocale)
-
-            firestoreProfileRepo.upsertProfile(
-                uid = user.uid,
-                displayName = safeName,
-                email = user.email,
-                weightKg = weightKg,
-                dailyGoalKm = dailyGoalKm,
-                preferredLocale = localLocale,
-                isNewAccount = true
-            )
-
-            val backendMe = runCatching {
-                networkClient.api?.updateMe(
-                    UpdateProfileRequest(
-                        displayName = safeName,
-                        weightKg = weightKg,
-                        dailyGoalKm = dailyGoalKm,
-                        preferredLocale = localLocale
-                    )
-                )?.data
-            }.getOrNull()
-
-            preferencesDataStore.cacheAuthenticatedProfile(
-                uid = user.uid,
-                email = user.email,
-                emailVerified = user.isEmailVerified,
-                displayName = safeName,
-                weightKg = weightKg,
-                dailyGoalKm = dailyGoalKm,
-                friendCode = backendMe?.friendCode,
-                backendUserId = backendMe?.id,
-                preferredLocale = localLocale
-            )
-            syncCurrentFcmToken()
-            Result.success(preferencesDataStore.userProfileFlow.first())
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Result.failure(e)
+        val localLocale = AppLanguage.fromTag(
+            preferencesDataStore.preferredLocaleFlow.first()
+        ).tag
+        LocaleManager.currentLanguage = AppLanguage.fromTag(localLocale)
+        runCatching {
+            networkClient.api?.updateMyLocale(UpdateLocaleRequest(preferredLocale = localLocale))
         }
+        val user = response.user
+        cachedUserId = user.id
+        preferencesDataStore.cacheAuthenticatedProfile(
+            uid = user.id,
+            email = user.email ?: trimmedEmail,
+            emailVerified = user.emailVerified,
+            displayName = user.displayName.ifBlank { safeName },
+            weightKg = user.weightKg ?: weightKg,
+            dailyGoalKm = user.dailyGoalKm ?: dailyGoalKm,
+            bio = user.bio,
+            friendCode = user.friendCode,
+            backendUserId = user.id,
+            preferredLocale = localLocale
+        )
+        return Result.success(preferencesDataStore.userProfileFlow.first())
     }
 
     override suspend fun updateProfile(
@@ -376,24 +326,8 @@ class FirebaseUserRepository(
     ): Result<Unit> {
         val safeName = displayName.trim().ifEmpty { "Runner" }
         preferencesDataStore.updateProfile(safeName, weightKg, dailyGoalKm, bio)
-        val user = firebaseAuth?.currentUser ?: return Result.success(Unit)
-        return try {
-            runCatching {
-                user.updateProfile(
-                    UserProfileChangeRequest.Builder().setDisplayName(safeName).build()
-                ).await()
-            }
-            firestoreProfileRepo.upsertProfile(
-                uid = user.uid,
-                displayName = safeName,
-                email = user.email,
-                weightKg = weightKg,
-                dailyGoalKm = dailyGoalKm,
-                bio = bio
-            ).onFailure {
-                Log.w("FirebaseUserRepo", "Firestore profile sync failed after local save: ${it.message}")
-            }
-            runCatching {
+        if (networkClient.hasBackendSession()) {
+            try {
                 networkClient.api?.updateMe(
                     UpdateProfileRequest(
                         displayName = safeName,
@@ -402,80 +336,83 @@ class FirebaseUserRepository(
                         dailyGoalKm = dailyGoalKm
                     )
                 )
-            }.onFailure {
-                Log.w("FirebaseUserRepo", "Backend profile sync deferred after local save: ${it.message}")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w(TAG, "Backend profile sync deferred after local save: ${e.message}")
             }
-            Result.success(Unit)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.w("FirebaseUserRepo", "updateProfile failed: ${e.message}")
-            Result.failure(e)
         }
+        return Result.success(Unit)
     }
 
     override suspend fun sendPasswordReset(email: String): Result<Unit> {
-        return try {
-            val auth = firebaseAuth ?: return Result.failure(IllegalStateException("Firebase Auth is not initialized."))
-            auth.sendPasswordResetEmail(email.trim()).await()
-            Result.success(Unit)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        return networkClient.requestPasswordResetViaBackend(email)
+    }
+
+    override suspend fun confirmPasswordReset(
+        email: String,
+        code: String,
+        newPassword: String
+    ): Result<Unit> {
+        return networkClient.confirmPasswordResetViaBackend(email, code, newPassword)
     }
 
     override suspend fun sendEmailVerification(): Result<Unit> {
-        val user = firebaseAuth?.currentUser
-            ?: return Result.failure(IllegalStateException("Not signed in."))
-        return try {
-            user.sendEmailVerification().await()
-            Result.success(Unit)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Result.failure(e)
+        if (!networkClient.hasBackendSession()) {
+            return Result.failure(IllegalStateException("Not signed in."))
         }
+        return networkClient.requestEmailVerificationViaBackend()
+    }
+
+    override suspend fun confirmEmailVerification(code: String): Result<Boolean> {
+        if (!networkClient.hasBackendSession()) {
+            return Result.failure(IllegalStateException("Not signed in."))
+        }
+        return networkClient.confirmEmailVerificationViaBackend(code)
+            .mapCatching {
+                refreshVerificationStatus().getOrDefault(true)
+            }
     }
 
     override suspend fun refreshVerificationStatus(): Result<Boolean> {
-        val user = firebaseAuth?.currentUser
-            ?: return Result.failure(IllegalStateException("Not signed in."))
+        if (!networkClient.hasBackendSession()) {
+            return Result.failure(IllegalStateException("Not signed in."))
+        }
         return try {
-            user.reload().await()
-            val verified = user.isEmailVerified
+            val backendMe = networkClient.api?.getMe()?.data
+                ?: return Result.failure(IllegalStateException("Unable to load account profile."))
+            cachedUserId = backendMe.id
             val local = preferencesDataStore.userProfileFlow.first()
             preferencesDataStore.cacheAuthenticatedProfile(
-                uid = user.uid,
-                email = user.email,
-                emailVerified = verified,
-                displayName = local.displayName,
-                weightKg = local.weightKg,
-                dailyGoalKm = local.dailyGoalKm,
-                bio = local.bio,
-                friendCode = local.friendCode,
-                backendUserId = local.backendUserId
+                uid = backendMe.id,
+                email = backendMe.email ?: local.email,
+                emailVerified = backendMe.emailVerified,
+                displayName = backendMe.displayName,
+                weightKg = backendMe.weightKg ?: local.weightKg,
+                dailyGoalKm = backendMe.dailyGoalKm ?: local.dailyGoalKm,
+                bio = backendMe.bio ?: local.bio,
+                friendCode = backendMe.friendCode ?: local.friendCode,
+                backendUserId = backendMe.id,
+                preferredLocale = backendMe.preferredLocale ?: local.preferredLocale
             )
-            Result.success(verified)
+            Result.success(backendMe.emailVerified)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
         }
     }
 
     override suspend fun continueAsGuest(displayName: String, weightKg: Float) {
+        cachedUserId = null
+        networkClient.backendTokenStore.clear()
         preferencesDataStore.continueAsGuest(displayName, weightKg)
     }
 
     override suspend fun signOut(): Result<Unit> {
         return try {
-            val fcmToken = runCatching { FirebaseMessaging.getInstance().token.await() }.getOrNull()
-            if (!fcmToken.isNullOrBlank()) {
-                runCatching { networkClient.api?.unregisterDevice(fcmToken) }
-            }
-            firebaseAuth?.signOut()
+            networkClient.logoutViaBackend()
+            cachedUserId = null
             preferencesDataStore.clearSessionToGuest()
             Result.success(Unit)
         } catch (ce: CancellationException) {
@@ -486,30 +423,19 @@ class FirebaseUserRepository(
     }
 
     override suspend fun deleteAccount(): Result<Unit> {
-        val user = firebaseAuth?.currentUser
-            ?: return Result.failure(IllegalStateException("Not signed in."))
+        if (!networkClient.hasBackendSession()) {
+            return Result.failure(IllegalStateException("Not signed in."))
+        }
         return try {
-            // Check recent sign-in BEFORE wiping remote backend/Firestore data so
-            // ERROR_REQUIRES_RECENT_LOGIN does not leave an orphaned Auth account with wiped data.
-            val tokenResult = user.getIdToken(false).await()
-            val authAgeSeconds = (System.currentTimeMillis() / 1000L) - tokenResult.authTimestamp
-            if (authAgeSeconds > 300L) {
-                return Result.failure(
-                    IllegalStateException("Please sign out and sign back in before deleting your account.")
-                )
-            }
-
-            runCatching { networkClient.api?.deleteMe() }
-                .onFailure { Log.w("FirebaseUserRepo", "Backend deleteMe failed: ${it.message}") }
-            firestoreProfileRepo.deleteProfile(user.uid)
-                .onFailure { Log.w("FirebaseUserRepo", "Firestore deleteProfile failed: ${it.message}") }
-            user.delete().await()
+            networkClient.api?.deleteMe()
+            networkClient.backendTokenStore.clear()
+            cachedUserId = null
             preferencesDataStore.clearSessionToGuest()
             Result.success(Unit)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
         }
     }
 
@@ -518,58 +444,21 @@ class FirebaseUserRepository(
     }
 
     override suspend fun setPreferredLocale(localeTag: String): Result<Unit> {
-        val language = com.example.i18n.AppLanguage.fromTag(localeTag)
-        com.example.i18n.LocaleManager.currentLanguage = language
+        val language = AppLanguage.fromTag(localeTag)
+        LocaleManager.currentLanguage = language
         preferencesDataStore.setPreferredLocale(language.tag)
 
-        val user = firebaseAuth?.currentUser ?: return Result.success(Unit)
-        return try {
-            val local = preferencesDataStore.userProfileFlow.first()
-            firestoreProfileRepo.upsertProfile(
-                uid = user.uid,
-                displayName = local.displayName,
-                email = user.email,
-                weightKg = local.weightKg,
-                dailyGoalKm = local.dailyGoalKm,
-                bio = local.bio,
-                friendCode = local.friendCode,
-                preferredLocale = language.tag
-            )
+        if (networkClient.hasBackendSession()) {
             runCatching {
-                networkClient.api?.updateMyLocale(
-                    com.example.data.remote.UpdateLocaleRequest(preferredLocale = language.tag)
-                )
+                networkClient.api?.updateMyLocale(UpdateLocaleRequest(preferredLocale = language.tag))
+            }.onFailure {
+                Log.w(TAG, "Locale remote sync deferred: ${it.message}")
             }
-            Result.success(Unit)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.w("FirebaseUserRepo", "Locale remote sync deferred: ${e.message}")
-            Result.success(Unit)
         }
+        return Result.success(Unit)
     }
 
-    override suspend fun registerFcmToken(token: String) {
-        preferencesDataStore.saveLastFcmToken(token)
-        if (firebaseAuth?.currentUser != null && token.isNotBlank()) {
-            runCatching {
-                networkClient.api?.registerDevice(
-                    RegisterDeviceRequest(
-                        token = token,
-                        platform = "android",
-                        deviceName = android.os.Build.MODEL
-                    )
-                )
-            }
-        }
-    }
-
-    private suspend fun syncCurrentFcmToken() {
-        runCatching {
-            val token = FirebaseMessaging.getInstance().token.await()
-            if (!token.isNullOrBlank()) {
-                registerFcmToken(token)
-            }
-        }
+    companion object {
+        private const val TAG = "BackendUserRepository"
     }
 }

@@ -9,6 +9,34 @@ import retrofit2.http.Path
 import retrofit2.http.Query
 
 interface WalkingTogetherApi {
+    // Backend-only JWT Auth
+    @POST("auth/register")
+    suspend fun register(@Body request: BackendRegisterRequest): ApiEnvelope<BackendAuthResponseDto>
+
+    @POST("auth/login")
+    suspend fun login(@Body request: BackendLoginRequest): ApiEnvelope<BackendAuthResponseDto>
+
+    @POST("auth/guest")
+    suspend fun loginGuest(@Body request: BackendGuestLoginRequest): ApiEnvelope<BackendAuthResponseDto>
+
+    @POST("auth/refresh")
+    suspend fun refreshTokens(@Body request: BackendRefreshRequest): ApiEnvelope<BackendAuthResponseDto>
+
+    @POST("auth/logout")
+    suspend fun logout(): ApiEnvelope<Map<String, Any>>
+
+    @POST("auth/password-reset/request")
+    suspend fun requestPasswordReset(@Body request: PasswordResetRequest): ApiEnvelope<Map<String, Any>>
+
+    @POST("auth/password-reset/confirm")
+    suspend fun confirmPasswordReset(@Body request: PasswordResetConfirmRequest): ApiEnvelope<Map<String, Any>>
+
+    @POST("auth/email-verification/request")
+    suspend fun requestEmailVerification(): ApiEnvelope<Map<String, Any>>
+
+    @POST("auth/email-verification/confirm")
+    suspend fun confirmEmailVerification(@Body request: EmailVerificationConfirmRequest): ApiEnvelope<Map<String, Any>>
+
     // Users
     @GET("users/me")
     suspend fun getMe(): ApiEnvelope<ApiUserDto>
@@ -25,12 +53,26 @@ interface WalkingTogetherApi {
     @DELETE("users/me")
     suspend fun deleteMe(): ApiEnvelope<Map<String, Any>>
 
-    // Devices / FCM
-    @POST("devices/register")
-    suspend fun registerDevice(@Body request: RegisterDeviceRequest): ApiEnvelope<Map<String, Any>>
+    // Notifications (PostgreSQL-backed, synced over REST + Socket.IO)
+    @GET("notifications")
+    suspend fun getNotifications(
+        @Query("page") page: Int = 1,
+        @Query("limit") limit: Int = 30,
+        @Query("unread_only") unreadOnly: Boolean = false
+    ): ApiEnvelope<NotificationsListDto>
 
-    @DELETE("devices/{token}")
-    suspend fun unregisterDevice(@Path("token") token: String): ApiEnvelope<Map<String, Any>>
+    @GET("notifications/unread")
+    suspend fun getUnreadNotifications(
+        @Query("limit") limit: Int = 50
+    ): ApiEnvelope<NotificationsListDto>
+
+    @PATCH("notifications/{id}/read")
+    suspend fun markNotificationRead(
+        @Path("id") id: String
+    ): ApiEnvelope<NotificationReadResultDto>
+
+    @POST("notifications/read-all")
+    suspend fun markAllNotificationsRead(): ApiEnvelope<NotificationMarkAllResultDto>
 
     // Leaderboards & Races
     @GET("leaderboards/{category}")

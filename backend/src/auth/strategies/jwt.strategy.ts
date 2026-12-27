@@ -11,6 +11,7 @@ export interface JwtAccessPayload {
   displayName: string;
   isGuest: boolean;
   type: 'access';
+  tv?: number;
 }
 
 @Injectable()
@@ -33,13 +34,29 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
 
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, email: true, displayName: true, isGuest: true },
+      select: {
+        id: true,
+        email: true,
+        displayName: true,
+        isGuest: true,
+        tokenVersion: true,
+      },
     });
 
     if (!user) {
       throw new UnauthorizedException('User account no longer exists.');
     }
 
-    return user;
+    const tokenVersion = typeof payload.tv === 'number' ? payload.tv : 0;
+    if (tokenVersion !== user.tokenVersion) {
+      throw new UnauthorizedException('Access token has been revoked.');
+    }
+
+    return {
+      id: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      isGuest: user.isGuest,
+    };
   }
 }

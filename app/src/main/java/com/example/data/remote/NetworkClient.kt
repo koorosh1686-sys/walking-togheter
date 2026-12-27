@@ -1,15 +1,14 @@
 package com.example.data.remote
 
 import com.example.BuildConfig
-import com.google.firebase.auth.FirebaseAuth
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import org.json.JSONObject
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
@@ -18,7 +17,6 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
-import org.json.JSONObject
 
 object BackendConfig {
     val apiBaseUrl: String
@@ -123,59 +121,126 @@ object BackendConfig {
     private val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "10.0.2.2")
 }
 
-class FirebaseAuthTokenInterceptor(
-    private val firebaseAuthProvider: () -> FirebaseAuth?
+class BackendAuthTokenInterceptor(
+    private val backendAccessTokenProvider: suspend () -> String? = { null }
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): okhttp3.Response {
-        val currentUser = runCatching { firebaseAuthProvider()?.currentUser }.getOrNull()
-        val token = if (currentUser != null) {
-            runCatching {
+        val request = chain.request()
+        val path = request.url.encodedPath
+        val isPublicAuthCall = isPublicAuthPath(path)
+
+        val builder = request.newBuilder()
+            .header("Accept-Language", com.example.i18n.LocaleManager.currentLanguage.tag)
+
+        if (!isPublicAuthCall) {
+            val token = runCatching {
                 runBlocking {
                     withTimeoutOrNull(TOKEN_FETCH_TIMEOUT_MS) {
-                        currentUser.getIdToken(false).await().token
+                        backendAccessTokenProvider()
                     }
                 }
             }.getOrNull()
-        } else {
-            null
-        }
-
-        val builder = chain.request().newBuilder()
-            .header("Accept-Language", com.example.i18n.LocaleManager.currentLanguage.tag)
-        if (!token.isNullOrBlank()) {
-            builder.addHeader("Authorization", "Bearer $token")
+            if (!token.isNullOrBlank()) {
+                builder.header("Authorization", "Bearer $token")
+            }
         }
         return chain.proceed(builder.build())
     }
 
     companion object {
         private const val TOKEN_FETCH_TIMEOUT_MS = 8_000L
+
+        internal fun isPublicAuthPath(path: String): Boolean {
+            return path.endsWith("/auth/register") ||
+                path.endsWith("/auth/login") ||
+                path.endsWith("/auth/guest") ||
+                path.endsWith("/auth/refresh") ||
+                path.endsWith("/auth/password-reset/request") ||
+                path.endsWith("/auth/password-reset/confirm")
+        }
     }
 }
 
 class NetworkClient(
-    private val firebaseAuthProvider: () -> FirebaseAuth? = {
-        runCatching { FirebaseAuth.getInstance() }.getOrNull()
-    }
+    val backendTokenStore: com.example.data.local.BackendAuthTokenStore =
+        com.example.data.local.InMemoryBackendAuthTokenStore()
 ) {
     private val moshi: Moshi = Moshi.Builder()
         .add(KotlinJsonAdapterFactory())
         .build()
 
-    private val okHttpClient: OkHttpClient by lazy {
-        val logging = HttpLoggingInterceptor().apply {
+    private val refreshLock = kotlinx.coroutines.sync.Mutex()
+
+    val hasBackendSessionFlow: kotlinx.coroutines.flow.StateFlow<Boolean>
+        get() = backendTokenStore.hasSessionFlow
+
+    fun hasBackendSession(): Boolean = backendTokenStore.hasSession()
+
+    fun isAnyUserSignedIn(): Boolean = backendTokenStore.hasSession()
+
+    private fun buildLoggingInterceptor(): HttpLoggingInterceptor {
+        return HttpLoggingInterceptor().apply {
             level = if (BuildConfig.DEBUG) {
                 HttpLoggingInterceptor.Level.BASIC
             } else {
                 HttpLoggingInterceptor.Level.NONE
             }
         }
+    }
+
+    private val authOkHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
-            .addInterceptor(FirebaseAuthTokenInterceptor(firebaseAuthProvider))
-            .addInterceptor(logging)
+            .addInterceptor { chain ->
+                val req = chain.request().newBuilder()
+                    .header("Accept-Language", com.example.i18n.LocaleManager.currentLanguage.tag)
+                    .build()
+                chain.proceed(req)
+            }
+            .addInterceptor(buildLoggingInterceptor())
+            .build()
+    }
+
+    val authApi: WalkingTogetherApi? by lazy {
+        if (!BackendConfig.isConfigured) {
+            null
+        } else {
+            Retrofit.Builder()
+                .baseUrl(BackendConfig.normalizedApiBaseUrl())
+                .client(authOkHttpClient)
+                .addConverterFactory(MoshiConverterFactory.create(moshi))
+                .build()
+                .create(WalkingTogetherApi::class.java)
+        }
+    }
+
+    private val okHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .addInterceptor(
+                BackendAuthTokenInterceptor(
+                    backendAccessTokenProvider = { getValidBackendAccessToken(forceRefresh = false) }
+                )
+            )
+            .authenticator { _, response ->
+                if (response.request.header("X-Auth-Retry") != null) return@authenticator null
+                val path = response.request.url.encodedPath
+                if (BackendAuthTokenInterceptor.isPublicAuthPath(path)) {
+                    return@authenticator null
+                }
+                val refreshed = runCatching {
+                    runBlocking { getValidBackendAccessToken(forceRefresh = true) }
+                }.getOrNull() ?: return@authenticator null
+                response.request.newBuilder()
+                    .header("Authorization", "Bearer $refreshed")
+                    .header("X-Auth-Retry", "1")
+                    .build()
+            }
+            .addInterceptor(buildLoggingInterceptor())
             .build()
     }
 
@@ -190,5 +255,172 @@ class NetworkClient(
                 .build()
                 .create(WalkingTogetherApi::class.java)
         }
+    }
+
+    suspend fun getValidBackendAccessToken(forceRefresh: Boolean = false): String? {
+        val current = backendTokenStore.getTokens() ?: return null
+        val expiringSoon = current.accessTokenExpiresAtMs <= System.currentTimeMillis() + 60_000L
+        if (!forceRefresh && !expiringSoon) {
+            return current.accessToken
+        }
+        refreshLock.lock()
+        return try {
+            val latest = backendTokenStore.getTokens() ?: return null
+            if (!forceRefresh && latest.accessTokenExpiresAtMs > System.currentTimeMillis() + 60_000L) {
+                return latest.accessToken
+            }
+            val client = authApi ?: return null
+            val refreshed = try {
+                client.refreshTokens(BackendRefreshRequest(latest.refreshToken)).data
+            } catch (e: HttpException) {
+                if (e.code() == 401 || e.code() == 403) {
+                    backendTokenStore.clear()
+                }
+                null
+            } catch (_: Exception) {
+                null
+            } ?: return null
+
+            if (refreshed.accessToken.isBlank() || refreshed.refreshToken.isBlank()) {
+                backendTokenStore.clear()
+                return null
+            }
+            backendTokenStore.saveTokens(
+                accessToken = refreshed.accessToken,
+                refreshToken = refreshed.refreshToken,
+                backendUserId = refreshed.user.id
+            )
+            refreshed.accessToken
+        } finally {
+            refreshLock.unlock()
+        }
+    }
+
+    suspend fun registerViaBackend(
+        displayName: String,
+        email: String,
+        password: String,
+        weightKg: Float,
+        dailyGoalKm: Float
+    ): Result<BackendAuthResponseDto> {
+        val client = authApi
+            ?: return Result.failure(IllegalStateException("Backend API is not configured."))
+        return try {
+            val response = client.register(
+                BackendRegisterRequest(
+                    email = email.trim(),
+                    password = password,
+                    displayName = displayName.trim().ifEmpty { "Runner" }.take(80),
+                    weightKg = weightKg.coerceIn(30f, 250f),
+                    dailyGoalKm = dailyGoalKm.coerceIn(1f, 50f)
+                )
+            ).data ?: return Result.failure(IllegalStateException("Empty registration response from server."))
+            backendTokenStore.saveTokens(
+                accessToken = response.accessToken,
+                refreshToken = response.refreshToken,
+                backendUserId = response.user.id
+            )
+            Result.success(response)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
+        }
+    }
+
+    suspend fun loginViaBackend(
+        email: String,
+        password: String
+    ): Result<BackendAuthResponseDto> {
+        val client = authApi
+            ?: return Result.failure(IllegalStateException("Backend API is not configured."))
+        return try {
+            val response = client.login(
+                BackendLoginRequest(
+                    email = email.trim(),
+                    password = password
+                )
+            ).data ?: return Result.failure(IllegalStateException("Empty sign-in response from server."))
+            backendTokenStore.saveTokens(
+                accessToken = response.accessToken,
+                refreshToken = response.refreshToken,
+                backendUserId = response.user.id
+            )
+            Result.success(response)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
+        }
+    }
+
+    suspend fun requestPasswordResetViaBackend(email: String): Result<Unit> {
+        val client = authApi
+            ?: return Result.failure(IllegalStateException("Backend API is not configured."))
+        return try {
+            client.requestPasswordReset(PasswordResetRequest(email = email.trim()))
+            Result.success(Unit)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
+        }
+    }
+
+    suspend fun confirmPasswordResetViaBackend(
+        email: String,
+        code: String,
+        newPassword: String
+    ): Result<Unit> {
+        val client = authApi
+            ?: return Result.failure(IllegalStateException("Backend API is not configured."))
+        return try {
+            client.confirmPasswordReset(
+                PasswordResetConfirmRequest(
+                    email = email.trim(),
+                    code = code.trim(),
+                    newPassword = newPassword
+                )
+            )
+            Result.success(Unit)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
+        }
+    }
+
+    suspend fun requestEmailVerificationViaBackend(): Result<Unit> {
+        val client = api
+            ?: return Result.failure(IllegalStateException("Backend API is not configured."))
+        return try {
+            client.requestEmailVerification()
+            Result.success(Unit)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
+        }
+    }
+
+    suspend fun confirmEmailVerificationViaBackend(code: String): Result<Unit> {
+        val client = api
+            ?: return Result.failure(IllegalStateException("Backend API is not configured."))
+        return try {
+            client.confirmEmailVerification(EmailVerificationConfirmRequest(code = code.trim()))
+            Result.success(Unit)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
+        }
+    }
+
+    suspend fun logoutViaBackend() {
+        if (!backendTokenStore.hasSession()) {
+            backendTokenStore.getTokens() ?: return
+        }
+        runCatching { api?.logout() }
+        backendTokenStore.clear()
     }
 }

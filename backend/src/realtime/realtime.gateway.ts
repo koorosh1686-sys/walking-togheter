@@ -14,7 +14,6 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
-import { FirebaseAdminService } from '../firebase/firebase-admin.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 interface SocketUserData {
@@ -42,11 +41,11 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   server!: Server;
 
   private readonly logger = new Logger(RealtimeGateway.name);
+  private readonly onlineSocketCounts = new Map<string, number>();
 
   constructor(
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
-    private readonly firebaseAdmin: FirebaseAdminService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -79,12 +78,30 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         await client.join(this.conversationRoom(m.conversationId));
       }
 
+      const prevCount = this.onlineSocketCounts.get(user.userId) ?? 0;
+      this.onlineSocketCounts.set(user.userId, prevCount + 1);
+      if (prevCount === 0) {
+        for (const m of memberships) {
+          client.to(this.conversationRoom(m.conversationId)).emit('user:presence', {
+            userId: user.userId,
+            online: true,
+          });
+        }
+      }
+
       await this.prisma.user.update({
         where: { id: user.userId },
         data: { lastSeenAt: new Date() },
       });
 
-      client.emit('connection:ready', { userId: user.userId });
+      const unreadCount = await this.prisma.notification.count({
+        where: { userId: user.userId, isRead: false },
+      });
+
+      client.emit('connection:ready', {
+        userId: user.userId,
+        unreadCount,
+      });
     } catch (err) {
       this.logger.debug(`WS auth failed: ${(err as Error).message}`);
       client.disconnect(true);
@@ -94,6 +111,27 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   async handleDisconnect(client: Socket) {
     const user = client.data.user as SocketUserData | undefined;
     if (user?.userId) {
+      const nextCount = Math.max(0, (this.onlineSocketCounts.get(user.userId) ?? 1) - 1);
+      if (nextCount === 0) {
+        this.onlineSocketCounts.delete(user.userId);
+        const now = new Date();
+        const memberships = await this.prisma.conversationMember
+          .findMany({
+            where: { userId: user.userId },
+            select: { conversationId: true },
+          })
+          .catch(() => []);
+        for (const m of memberships) {
+          this.emitToConversation(m.conversationId, 'user:presence', {
+            userId: user.userId,
+            online: false,
+            lastSeenAt: now.toISOString(),
+          });
+        }
+      } else {
+        this.onlineSocketCounts.set(user.userId, nextCount);
+      }
+
       await this.prisma.user
         .update({
           where: { id: user.userId },
@@ -101,6 +139,10 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         })
         .catch(() => undefined);
     }
+  }
+
+  isUserOnline(userId: string): boolean {
+    return (this.onlineSocketCounts.get(userId) ?? 0) > 0;
   }
 
   @SubscribeMessage('conversation:join')
@@ -145,6 +187,37 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     });
   }
 
+  @SubscribeMessage('notifications:sync')
+  async handleNotificationsSync(@ConnectedSocket() client: Socket) {
+    const user = client.data.user as SocketUserData | undefined;
+    if (!user) return { ok: false };
+
+    const [items, unreadCount] = await Promise.all([
+      this.prisma.notification.findMany({
+        where: { userId: user.userId, isRead: false },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+      this.prisma.notification.count({
+        where: { userId: user.userId, isRead: false },
+      }),
+    ]);
+
+    return {
+      ok: true,
+      unread_count: unreadCount,
+      items: items.map((n) => ({
+        id: n.id,
+        type: n.type,
+        title: n.title,
+        body: n.body,
+        data: n.data,
+        is_read: n.isRead,
+        created_at: n.createdAt.toISOString(),
+      })),
+    };
+  }
+
   emitToUser(userId: string, event: string, payload: unknown) {
     this.server?.to(this.userRoom(userId)).emit(event, payload);
   }
@@ -187,30 +260,21 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   private async authenticateToken(token: string): Promise<SocketUserData | null> {
-    // 1. Prefer verified Firebase ID token
-    const firebaseUser = await this.firebaseAdmin.verifyIdToken(token);
-    if (firebaseUser) {
-      const dbUser = await this.prisma.user.findUnique({
-        where: { firebaseUid: firebaseUser.uid },
-        select: { id: true, displayName: true },
-      });
-      if (dbUser) {
-        return { userId: dbUser.id, displayName: dbUser.displayName };
-      }
-    }
-
-    // 2. Fall back to backend JWT access token
     try {
-      const payload = await this.jwtService.verifyAsync<{ sub?: string; type?: string }>(
-        token,
-        { secret: this.configService.getOrThrow<string>('JWT_ACCESS_SECRET') },
-      );
+      const payload = await this.jwtService.verifyAsync<{
+        sub?: string;
+        type?: string;
+        tv?: number;
+      }>(token, {
+        secret: this.configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
+      });
       if (payload.type === 'access' && payload.sub) {
         const dbUser = await this.prisma.user.findUnique({
           where: { id: payload.sub },
-          select: { id: true, displayName: true },
+          select: { id: true, displayName: true, tokenVersion: true },
         });
-        if (dbUser) {
+        const tokenVersion = typeof payload.tv === 'number' ? payload.tv : 0;
+        if (dbUser && tokenVersion === (dbUser.tokenVersion ?? 0)) {
           return { userId: dbUser.id, displayName: dbUser.displayName };
         }
       }

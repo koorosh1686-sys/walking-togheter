@@ -1,17 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { User } from '@prisma/client';
 import { calculateLevelProgress } from '../common/utils/level.util';
-import { FirebaseAdminService } from '../firebase/firebase-admin.service';
 import { normalizeLocale } from '../i18n/locales';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateProfileDto } from './dto/users.dto';
 
 @Injectable()
 export class UsersService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly firebaseAdmin: FirebaseAdminService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async getMe(userId: string) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
@@ -69,16 +65,13 @@ export class UsersService {
   async deleteMe(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, firebaseUid: true },
+      select: { id: true },
     });
     if (!user) {
       throw new NotFoundException('User not found.');
     }
 
     await this.prisma.user.delete({ where: { id: userId } });
-    if (user.firebaseUid) {
-      await this.firebaseAdmin.deleteFirebaseUser(user.firebaseUid);
-    }
     return { deleted: true };
   }
 
@@ -104,7 +97,6 @@ export class UsersService {
       id: user.id,
       ...(includePrivateFields
         ? {
-            firebase_uid: user.firebaseUid,
             email: user.email,
             email_verified: user.emailVerified,
             friend_code: user.friendCode,
