@@ -19,9 +19,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -82,7 +85,9 @@ fun RaceLobbyScreen(
     onLeaveRoom: (String) -> Unit,
     onCancelRoom: (String) -> Unit,
     onInviteFriends: (String, List<String>) -> Unit,
-    onOpenProfile: (String) -> Unit
+    onOpenProfile: (String) -> Unit,
+    onOpenChat: (String) -> Unit = {},
+    onEnterActiveRace: (String) -> Unit = {}
 ) {
     val clipboard = LocalClipboardManager.current
     var showInviteDialog by remember { mutableStateOf(false) }
@@ -95,6 +100,7 @@ fun RaceLobbyScreen(
     val room = uiState.activeRoom?.takeIf { it.id == roomId }
     val me = room?.participants?.firstOrNull { it.userId == currentUserId }
     val isCreator = room?.creator?.id == currentUserId
+    val allParticipantsReady = room != null && room.participants.size >= 2 && room.participants.all { it.isReady }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -123,13 +129,45 @@ fun RaceLobbyScreen(
                     }
                 }
             }
-            if (room != null && (room.status == "WAITING_FOR_PLAYERS" || room.status == "FULL")) {
-                IconButton(
-                    onClick = { showInviteDialog = true },
-                    modifier = Modifier.testTag("lobby_invite_friends_button")
-                ) {
-                    Icon(Icons.Rounded.PersonAdd, contentDescription = stringResource(R.string.lobby_invite_friends), tint = LimeAccent)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (room != null) {
+                    IconButton(
+                        onClick = { onOpenChat(room.id) },
+                        modifier = Modifier.testTag("lobby_chat_button")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Chat,
+                            contentDescription = stringResource(R.string.lobby_open_chat),
+                            tint = LimeAccent
+                        )
+                    }
                 }
+                if (room != null && (room.status == "WAITING_FOR_PLAYERS" || room.status == "FULL" || room.status == "READY")) {
+                    IconButton(
+                        onClick = { showInviteDialog = true },
+                        modifier = Modifier.testTag("lobby_invite_friends_button")
+                    ) {
+                        Icon(Icons.Rounded.PersonAdd, contentDescription = stringResource(R.string.lobby_invite_friends), tint = LimeAccent)
+                    }
+                }
+            }
+        }
+
+        uiState.errorMessage?.let { err ->
+            Surface(
+                color = StatusInvalid.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, StatusInvalid.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = err,
+                    color = StatusInvalid,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(12.dp)
+                )
             }
         }
 
@@ -171,7 +209,50 @@ fun RaceLobbyScreen(
                 }
             }
 
-            if (room.status == "COUNTDOWN") {
+            // Persistent Portal Group Chat Card
+            item {
+                FitnessPanelCard(
+                    onClick = { onOpenChat(room.id) },
+                    borderColor = LimeAccent.copy(alpha = 0.4f),
+                    modifier = Modifier.testTag("lobby_chat_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.Chat,
+                                contentDescription = null,
+                                tint = LimeAccent
+                            )
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.lobby_open_chat),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = stringResource(R.string.lobby_chat_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                        Text(
+                            text = stringResource(R.string.lobby_open_chat_action),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = LimeAccent
+                        )
+                    }
+                }
+            }
+
+            if (room.status == "COUNTDOWN" || room.status == "IN_PROGRESS") {
                 item {
                     Surface(
                         color = LimeAccentMuted,
@@ -179,12 +260,34 @@ fun RaceLobbyScreen(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = stringResource(R.string.lobby_countdown_banner, room.countdownSeconds),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LimeAccent,
-                            modifier = Modifier.padding(16.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = if (room.status == "COUNTDOWN") {
+                                    stringResource(R.string.lobby_countdown_banner, room.countdownSeconds)
+                                } else {
+                                    stringResource(R.string.lobby_in_progress_banner)
+                                },
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = LimeAccent
+                            )
+                            if (me != null) {
+                                Button(
+                                    onClick = { onEnterActiveRace(room.id) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("lobby_enter_race_button")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.DirectionsRun, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(stringResource(R.string.lobby_enter_race))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -201,6 +304,7 @@ fun RaceLobbyScreen(
                 LobbyParticipantRow(
                     participant = p,
                     isSelf = p.userId == currentUserId,
+                    isHost = p.userId == room.creator.id,
                     onClick = { onOpenProfile(p.userId) }
                 )
             }
@@ -240,15 +344,33 @@ fun RaceLobbyScreen(
                         }
                     }
                     if (isCreator && room.participants.size >= 2) {
-                        OutlinedButton(
+                        Button(
                             onClick = { onStartEarly(room.id) },
-                            border = BorderStroke(1.dp, LimeAccent),
+                            enabled = allParticipantsReady && !uiState.isBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LimeAccent,
+                                contentColor = OnLimeDark,
+                                disabledContainerColor = CharcoalElevated,
+                                disabledContentColor = TextMuted
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .height(50.dp)
                                 .testTag("lobby_start_now_button")
                         ) {
-                            Text(stringResource(R.string.lobby_start_now), color = LimeAccent)
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.lobby_start_race),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (!allParticipantsReady) {
+                            Text(
+                                text = stringResource(R.string.lobby_wait_all_ready),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -328,6 +450,7 @@ fun RaceLobbyScreen(
 private fun LobbyParticipantRow(
     participant: RoomParticipantDto,
     isSelf: Boolean,
+    isHost: Boolean,
     onClick: () -> Unit
 ) {
     FitnessPanelCard(onClick = onClick) {
@@ -343,8 +466,13 @@ private fun LobbyParticipantRow(
                     isOnline = participant.online && participant.isConnected
                 )
                 Column {
+                    val label = buildString {
+                        append(participant.displayName)
+                        if (isSelf) append(" (You)")
+                        if (isHost) append(" · Host")
+                    }
                     Text(
-                        text = if (isSelf) "${participant.displayName} (You)" else participant.displayName,
+                        text = label,
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = TextPrimary
                     )

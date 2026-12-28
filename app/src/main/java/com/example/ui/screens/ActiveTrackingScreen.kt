@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -35,9 +36,11 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,7 +51,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,6 +71,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.remote.RaceRoomDto
+import com.example.data.remote.RoomParticipantDto
 import com.example.domain.logic.FitnessMetricsCalculator
 import com.example.domain.model.RaceMode
 import com.example.domain.model.RaceParticipationType
@@ -76,6 +83,12 @@ import com.example.i18n.fullLabelRes
 import com.example.i18n.labelRes
 import com.example.tracking.LiveTrackingState
 import com.example.tracking.TrackingLifecycleState
+import com.example.ui.theme.StatusInvalid
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.ceil
 import com.example.ui.components.AntiCheatStatusBadge
 import com.example.ui.components.FitnessPanelCard
 import com.example.ui.theme.CharcoalElevated
@@ -101,26 +114,65 @@ fun ActiveTrackingScreen(
     onResume: () -> Unit,
     onFinishRace: () -> Unit,
     onNavigateBackBackground: () -> Unit,
+    multiplayerRoom: RaceRoomDto? = null,
+    currentUserId: String = "",
+    telemetryError: String? = null,
+    isFinishingMultiplayer: Boolean = false,
+    onOpenPortalChat: (() -> Unit)? = null,
+    onRequestLocationPermission: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val language = LocalAppLanguage.current
     val unitKm = stringResource(R.string.unit_km)
     var showAntiCheatDialog by remember { mutableStateOf(false) }
 
+    val isMultiplayer = multiplayerRoom != null || trackingState.isMultiplayer
+    val isCountdown = multiplayerRoom?.status == "COUNTDOWN"
+
+    var countdownRemainingSec by remember(
+        multiplayerRoom?.id,
+        multiplayerRoom?.countdownStartedAt,
+        multiplayerRoom?.countdownSeconds,
+        multiplayerRoom?.status
+    ) {
+        mutableIntStateOf(computeCountdownRemainingSec(multiplayerRoom))
+    }
+
+    LaunchedEffect(
+        multiplayerRoom?.id,
+        multiplayerRoom?.countdownStartedAt,
+        multiplayerRoom?.countdownSeconds,
+        multiplayerRoom?.status
+    ) {
+        if (multiplayerRoom?.status == "COUNTDOWN") {
+            while (true) {
+                countdownRemainingSec = computeCountdownRemainingSec(multiplayerRoom)
+                if (countdownRemainingSec <= 0) break
+                delay(250L)
+            }
+        }
+    }
+
     BackHandler {
         onNavigateBackBackground()
     }
 
-    val isPaused = trackingState.lifecycle == TrackingLifecycleState.PAUSED
+    val isPaused = !isMultiplayer && trackingState.lifecycle == TrackingLifecycleState.PAUSED
     val config = trackingState.configuration
 
     val ringProgress = remember(
         trackingState.elapsedSeconds,
         trackingState.distanceKm,
         config,
-        dailyGoalKm
+        dailyGoalKm,
+        multiplayerRoom?.durationMinutes
     ) {
+        val multiDurationMin = multiplayerRoom?.durationMinutes ?: 0
         when {
+            multiDurationMin > 0 -> {
+                val totalSec = multiDurationMin * 60f
+                (trackingState.elapsedSeconds / totalSec).coerceIn(0.02f, 1f)
+            }
             config != null && config.mode != RaceMode.SOLO && config.durationMinutes > 0 -> {
                 val totalSec = config.durationMinutes * 60f
                 (trackingState.elapsedSeconds / totalSec).coerceIn(0.02f, 1f)
@@ -132,7 +184,8 @@ fun ActiveTrackingScreen(
     }
 
     val progressCaption = when {
-        config != null && config.mode != RaceMode.SOLO -> {
+        isCountdown -> stringResource(R.string.lobby_countdown_banner, countdownRemainingSec.coerceAtLeast(0))
+        isMultiplayer || (config != null && config.mode != RaceMode.SOLO) -> {
             stringResource(
                 R.string.tracking_remaining,
                 LocaleManager.formatTimer(trackingState.remainingSeconds, language)
@@ -148,7 +201,11 @@ fun ActiveTrackingScreen(
     }
 
     val statusPillColor by animateColorAsState(
-        targetValue = if (isPaused) StatusWarning else LimeAccent,
+        targetValue = when {
+            isCountdown -> StatusWarning
+            isPaused -> StatusWarning
+            else -> LimeAccent
+        },
         label = "statusPill"
     )
 
@@ -184,44 +241,155 @@ fun ActiveTrackingScreen(
                                 tint = TextPrimary
                             )
                         }
-                        Column {
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
-                                text = stringResource(R.string.app_name),
+                                text = multiplayerRoom?.roomName?.takeIf { it.isNotBlank() }
+                                    ?: stringResource(R.string.app_name),
                                 style = MaterialTheme.typography.titleMedium,
+                                color = TextPrimary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = if (isMultiplayer) {
+                                    stringResource(
+                                        R.string.tracking_live_subtitle,
+                                        stringResource(R.string.portal_title)
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.tracking_live_subtitle,
+                                        stringResource(config?.mode?.fullLabelRes() ?: R.string.mode_solo_full)
+                                    )
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (isMultiplayer && onOpenPortalChat != null) {
+                            IconButton(
+                                onClick = onOpenPortalChat,
+                                modifier = Modifier.testTag("tracking_portal_chat_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Chat,
+                                    contentDescription = stringResource(R.string.tracking_portal_chat),
+                                    tint = LimeAccent
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = statusPillColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, statusPillColor)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(statusPillColor)
+                                )
+                                Text(
+                                    text = stringResource(if (isPaused) R.string.status_paused else R.string.status_live),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = statusPillColor
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Server-Synced Countdown Banner
+            if (isCountdown) {
+                item {
+                    FitnessPanelCard(
+                        borderColor = LimeAccent,
+                        backgroundColor = LimeAccentMuted.copy(alpha = 0.4f),
+                        modifier = Modifier.testTag("tracking_countdown_banner")
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.tracking_countdown_title),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LimeAccent
+                            )
+                            Text(
+                                text = "${countdownRemainingSec.coerceAtLeast(0)}",
+                                style = MetricHeroStyle,
                                 color = TextPrimary
                             )
                             Text(
-                                text = stringResource(
-                                    R.string.tracking_live_subtitle,
-                                    stringResource(config?.mode?.fullLabelRes() ?: R.string.nav_create)
-                                ),
+                                text = stringResource(R.string.lobby_countdown_banner, countdownRemainingSec.coerceAtLeast(0)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
                         }
                     }
+                }
+            }
 
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = statusPillColor.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, statusPillColor)
+            // Honest GPS / Permission / Telemetry Error Banner
+            val activeError = trackingState.gpsError ?: telemetryError
+            if (!activeError.isNullOrBlank()) {
+                item {
+                    FitnessPanelCard(
+                        borderColor = StatusInvalid.copy(alpha = 0.65f),
+                        backgroundColor = StatusInvalid.copy(alpha = 0.12f),
+                        modifier = Modifier.testTag("tracking_error_banner")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(statusPillColor)
-                            )
-                            Text(
-                                text = stringResource(if (isPaused) R.string.status_paused else R.string.status_live),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = statusPillColor
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = StatusInvalid,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = activeError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (trackingState.gpsError != null && onRequestLocationPermission != null &&
+                                activeError.contains("permission", ignoreCase = true)
+                            ) {
+                                Button(
+                                    onClick = onRequestLocationPermission,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = LimeAccent,
+                                        contentColor = OnLimeDark
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("tracking_grant_location_button")
+                                ) {
+                                    Text(stringResource(R.string.tracking_grant_location))
+                                }
+                            }
                         }
                     }
                 }
@@ -400,8 +568,104 @@ fun ActiveTrackingScreen(
                 }
             }
 
-            // Duel Progress Card (when challenging a friend)
-            if (config?.participationType == RaceParticipationType.CHALLENGE_FRIEND) {
+            // Live Multiplayer Standings Card (2-4 real participants)
+            if (multiplayerRoom != null && multiplayerRoom.participants.isNotEmpty()) {
+                item {
+                    val sorted = remember(multiplayerRoom.participants) {
+                        multiplayerRoom.participants.sortedWith(
+                            compareBy<RoomParticipantDto> { it.disqualified }
+                                .thenByDescending { it.distanceMeters }
+                        )
+                    }
+                    val maxDistMeters = maxOf(
+                        sorted.maxOfOrNull { it.distanceMeters } ?: 0.0,
+                        trackingState.distanceKm * 1000.0,
+                        50.0
+                    )
+
+                    FitnessPanelCard(
+                        modifier = Modifier.testTag("tracking_live_standings_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = LimeAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.tracking_standings_title),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextPrimary
+                                )
+                            }
+                            if (onOpenPortalChat != null) {
+                                TextButton(
+                                    onClick = onOpenPortalChat,
+                                    modifier = Modifier.testTag("tracking_standings_chat_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Chat,
+                                        contentDescription = null,
+                                        tint = LimeAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.tracking_portal_chat),
+                                        color = LimeAccent,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        sorted.forEachIndexed { idx, participant ->
+                            val isMe = participant.userId == currentUserId
+                            val shownMeters = if (isMe) {
+                                maxOf(participant.distanceMeters, trackingState.distanceKm * 1000.0)
+                            } else {
+                                participant.distanceMeters
+                            }
+                            val distanceKm = shownMeters / 1000.0
+                            val fraction = (shownMeters / maxDistMeters).toFloat().coerceIn(0.04f, 1f)
+                            val label = buildString {
+                                append("${idx + 1}. ")
+                                append(
+                                    if (isMe) stringResource(R.string.label_you)
+                                    else participant.displayName.ifBlank { participant.username }
+                                )
+                                if (participant.disqualified) {
+                                    append(" (DQ)")
+                                }
+                            }
+                            DuelProgressRow(
+                                name = label,
+                                distanceKm = distanceKm,
+                                fraction = fraction,
+                                barColor = when {
+                                    participant.disqualified -> StatusInvalid
+                                    isMe -> LimeAccent
+                                    else -> TextSecondary
+                                }
+                            )
+                            if (idx < sorted.lastIndex) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                            }
+                        }
+                    }
+                }
+            } else if (config?.participationType == RaceParticipationType.CHALLENGE_FRIEND) {
                 item {
                     val friendName = config.opponentName.ifEmpty { stringResource(R.string.label_friend) }
                     val diffKm = trackingState.distanceKm - trackingState.opponentDistanceKm
@@ -472,40 +736,43 @@ fun ActiveTrackingScreen(
                 }
             }
 
-            // Pause / Resume + Finish Race Action Buttons
+            // Pause / Resume (Solo only) + Finish Race Action Buttons
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = { if (isPaused) onResume() else onPause() },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(54.dp)
-                                .testTag("tracking_pause_resume_button"),
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, PanelBorder),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = CharcoalPanel,
-                                contentColor = LimeAccent
-                            )
-                        ) {
-                            Icon(
-                                imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(if (isPaused) R.string.tracking_resume else R.string.tracking_pause),
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                        if (!isMultiplayer) {
+                            OutlinedButton(
+                                onClick = { if (isPaused) onResume() else onPause() },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .testTag("tracking_pause_resume_button"),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, PanelBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = CharcoalPanel,
+                                    contentColor = LimeAccent
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(if (isPaused) R.string.tracking_resume else R.string.tracking_pause),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
 
                         Button(
                             onClick = onFinishRace,
+                            enabled = !isFinishingMultiplayer && !isCountdown,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(54.dp)
@@ -516,16 +783,29 @@ fun ActiveTrackingScreen(
                                 contentColor = OnLimeDark
                             )
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Flag,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.tracking_finish),
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                            if (isFinishingMultiplayer) {
+                                CircularProgressIndicator(
+                                    color = OnLimeDark,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.tracking_finishing),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Flag,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.tracking_finish),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
                     }
 
@@ -542,7 +822,10 @@ fun ActiveTrackingScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.tracking_background_note),
+                            text = stringResource(
+                                if (isMultiplayer) R.string.tracking_server_timer_note
+                                else R.string.tracking_background_note
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -674,7 +957,8 @@ private fun DuelProgressRow(
             text = name,
             style = MaterialTheme.typography.bodySmall,
             color = TextSecondary,
-            modifier = Modifier.width(64.dp)
+            maxLines = 1,
+            modifier = Modifier.width(96.dp)
         )
         Box(
             modifier = Modifier
@@ -787,3 +1071,31 @@ private fun RoutePreviewCanvasCard(
         }
     }
 }
+
+private fun computeCountdownRemainingSec(room: RaceRoomDto?): Int {
+    if (room == null || room.status != "COUNTDOWN") return 0
+    val totalSec = room.countdownSeconds.coerceAtLeast(1)
+    val startedAtMs = parseRoomIsoMillis(room.countdownStartedAt) ?: return totalSec
+    val refNowMs = parseRoomIsoMillis(room.serverTime) ?: System.currentTimeMillis()
+    val elapsedMs = (refNowMs - startedAtMs).coerceAtLeast(0L)
+    val remainingMs = (totalSec * 1000L - elapsedMs).coerceAtLeast(0L)
+    return ceil(remainingMs / 1000.0).toInt()
+}
+
+private fun parseRoomIsoMillis(iso: String?): Long? {
+    if (iso.isNullOrBlank()) return null
+    val patterns = listOf(
+        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss'Z'"
+    )
+    for (pattern in patterns) {
+        val parsed = runCatching {
+            SimpleDateFormat(pattern, Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.parse(iso)?.time
+        }.getOrNull()
+        if (parsed != null) return parsed
+    }
+    return null
+}
+

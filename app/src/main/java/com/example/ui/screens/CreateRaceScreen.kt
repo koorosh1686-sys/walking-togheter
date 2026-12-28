@@ -101,64 +101,22 @@ fun CreateRaceScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val language = LocalAppLanguage.current
-    val scope = rememberCoroutineScope()
 
-    var selectedMode by rememberSaveable(initialMode) { mutableStateOf(initialMode) }
-    var selectedSprintMinutes by rememberSaveable { mutableIntStateOf(5) }
-    var participationType by rememberSaveable { mutableStateOf(RaceParticipationType.SOLO) }
-    var opponentName by rememberSaveable { mutableStateOf("") }
-    var friendlyMode by rememberSaveable { mutableStateOf(false) }
-    var inviteCode by rememberSaveable { mutableStateOf("") }
-    var inviteConfigKey by rememberSaveable { mutableStateOf("") }
-    var inviteError by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedTimed by rememberSaveable(initialMode) { mutableStateOf(false) }
+    var selectedSprintMinutes by rememberSaveable { mutableIntStateOf(15) }
     var permissionDeniedWarning by rememberSaveable { mutableStateOf(false) }
 
-    val sprintDurations = remember { listOf(5, 10, 15, 30, 45, 60) }
+    val soloDurations = remember { listOf(5, 10, 15, 30, 45, 60) }
 
-    val currentDuration = when (selectedMode) {
-        RaceMode.SPRINT -> selectedSprintMinutes
-        RaceMode.ENDURANCE -> 24 * 60
-        RaceMode.SOLO -> 0
-    }
-    val currentInviteKey = "${selectedMode.name}:$currentDuration"
-
-    LaunchedEffect(participationType, currentInviteKey) {
-        if (inviteConfigKey != currentInviteKey) {
-            inviteCode = ""
-            inviteError = null
-            inviteConfigKey = currentInviteKey
-        }
-        if (participationType == RaceParticipationType.CHALLENGE_FRIEND && inviteCode.isEmpty()) {
-            onGenerateInviteCode(selectedMode, currentDuration)
-                .onSuccess { code ->
-                    inviteCode = code
-                    inviteError = null
-                }
-                .onFailure { err ->
-                    inviteError = err.message ?: context.getString(R.string.create_race_invite_server_err)
-                }
-        }
-    }
-
-    fun launchWithCurrentConfig() {
-        val duration = when (selectedMode) {
-            RaceMode.SPRINT -> selectedSprintMinutes
-            RaceMode.ENDURANCE -> 24 * 60
-            RaceMode.SOLO -> 0
-        }
+    fun launchSoloRun() {
+        val mode = if (selectedTimed) RaceMode.SPRINT else RaceMode.SOLO
+        val duration = if (selectedTimed) selectedSprintMinutes else 0
         onStartRace(
             RaceConfiguration(
-                mode = selectedMode,
+                mode = mode,
                 durationMinutes = duration,
-                participationType = participationType,
-                opponentName = if (participationType == RaceParticipationType.CHALLENGE_FRIEND) {
-                    opponentName.trim().ifEmpty { context.getString(R.string.label_friend) }
-                } else {
-                    ""
-                },
-                inviteCode = inviteCode,
-                isFriendlyMode = selectedMode == RaceMode.SOLO || friendlyMode
+                participationType = RaceParticipationType.SOLO,
+                isFriendlyMode = true
             )
         )
     }
@@ -175,7 +133,7 @@ fun CreateRaceScreen(
 
         if (fineGranted || coarseGranted) {
             permissionDeniedWarning = false
-            launchWithCurrentConfig()
+            launchSoloRun()
         } else {
             permissionDeniedWarning = true
         }
@@ -209,7 +167,7 @@ fun CreateRaceScreen(
 
         if (missing.isEmpty()) {
             permissionDeniedWarning = false
-            launchWithCurrentConfig()
+            launchSoloRun()
         } else {
             permissionLauncher.launch(missing.toTypedArray())
         }
@@ -235,108 +193,157 @@ fun CreateRaceScreen(
                         color = TextPrimary
                     )
                     Text(
-                        text = stringResource(R.string.create_race_subtitle),
+                        text = stringResource(R.string.create_race_subtitle_two_modes),
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )
                 }
             }
 
-            // Multiplayer Race Portal Banner (2-4 Players)
+            // Mode 1: Portal Race (Real Multiplayer 2-4 Players)
             item {
-                OutlinedButton(
+                FitnessPanelCard(
                     onClick = onOpenRacePortal,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, LimeAccent.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("create_race_open_portal_button")
+                    borderColor = LimeAccent.copy(alpha = 0.7f),
+                    backgroundColor = LimeAccentMuted.copy(alpha = 0.3f),
+                    modifier = Modifier.testTag("mode_card_portal")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Groups,
-                        contentDescription = null,
-                        tint = LimeAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.portal_title),
-                        color = LimeAccent,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            // Mode Segmented Switcher: Sprint | Endurance | Solo
-            item {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = CharcoalPanel,
-                    border = BorderStroke(1.dp, PanelBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        ModeSegmentButton(
-                            label = stringResource(R.string.mode_sprint),
-                            icon = Icons.Rounded.Bolt,
-                            selected = selectedMode == RaceMode.SPRINT,
-                            onClick = { selectedMode = RaceMode.SPRINT },
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(LimeAccent),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Groups,
+                                    contentDescription = null,
+                                    tint = OnLimeDark,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.portal_title),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = stringResource(R.string.portal_mode_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = onOpenRacePortal,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LimeAccent,
+                                contentColor = OnLimeDark
+                            ),
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("mode_tab_sprint")
-                        )
-                        ModeSegmentButton(
-                            label = stringResource(R.string.mode_endurance),
-                            icon = Icons.Rounded.Landscape,
-                            selected = selectedMode == RaceMode.ENDURANCE,
-                            onClick = { selectedMode = RaceMode.ENDURANCE },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("mode_tab_endurance")
-                        )
-                        ModeSegmentButton(
-                            label = stringResource(R.string.mode_solo),
-                            icon = Icons.AutoMirrored.Rounded.DirectionsRun,
-                            selected = selectedMode == RaceMode.SOLO,
-                            onClick = { selectedMode = RaceMode.SOLO },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("mode_tab_solo")
-                        )
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("create_race_open_portal_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Groups,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.portal_open_cta),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
                     }
                 }
             }
 
-            // Duration Selection
+            // Mode 2: Solo Run (Real Individual GPS Tracking)
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AccessTime,
-                            contentDescription = null,
-                            tint = TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.create_race_duration_label),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondary
-                        )
-                    }
+                FitnessPanelCard(
+                    modifier = Modifier.testTag("mode_card_solo")
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(CharcoalElevated)
+                                    .border(1.dp, PanelBorder, RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.DirectionsRun,
+                                    contentDescription = null,
+                                    tint = LimeAccent,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.mode_solo_run_title),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    text = stringResource(R.string.mode_solo_run_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
 
-                    when (selectedMode) {
-                        RaceMode.SPRINT -> {
+                        // Open vs Timed toggle inside Solo Run
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = CharcoalElevated,
+                            border = BorderStroke(1.dp, PanelBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                ModeSegmentButton(
+                                    label = stringResource(R.string.mode_solo_open),
+                                    icon = Icons.AutoMirrored.Rounded.DirectionsRun,
+                                    selected = !selectedTimed,
+                                    onClick = { selectedTimed = false },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("mode_tab_solo")
+                                )
+                                ModeSegmentButton(
+                                    label = stringResource(R.string.mode_solo_timed),
+                                    icon = Icons.Rounded.AccessTime,
+                                    selected = selectedTimed,
+                                    onClick = { selectedTimed = true },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("mode_tab_solo_timed")
+                                )
+                            }
+                        }
+
+                        if (selectedTimed) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                sprintDurations.chunked(2).forEach { rowItems ->
+                                soloDurations.chunked(3).forEach { rowItems ->
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -356,288 +363,56 @@ fun CreateRaceScreen(
                             }
                         }
 
-                        RaceMode.ENDURANCE -> {
-                            FitnessPanelCard(
-                                borderColor = LimeAccent,
-                                backgroundColor = LimeAccentMuted.copy(alpha = 0.45f)
+                        if (permissionDeniedWarning) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = StatusWarning.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.6f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            text = stringResource(R.string.create_race_24h_title),
-                                            style = MetricCardStyle,
-                                            color = LimeAccent
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.create_race_24h_desc),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary
-                                        )
-                                    }
                                     Icon(
-                                        imageVector = Icons.Rounded.CheckCircle,
-                                        contentDescription = stringResource(R.string.create_race_24h_selected_cd),
-                                        tint = LimeAccent
+                                        imageVector = Icons.Rounded.LocationOn,
+                                        contentDescription = null,
+                                        tint = StatusWarning
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.create_race_location_warning),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextPrimary
                                     )
                                 }
                             }
                         }
 
-                        RaceMode.SOLO -> {
-                            FitnessPanelCard(
-                                borderColor = LimeAccent,
-                                backgroundColor = LimeAccentMuted.copy(alpha = 0.35f)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.create_race_solo_open_title),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = LimeAccent
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = stringResource(R.string.create_race_solo_open_desc),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Race Type: Solo vs Challenge Friend
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Flag,
-                            contentDescription = null,
-                            tint = TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.create_race_type_label),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondary
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        RaceTypeCard(
-                            title = stringResource(R.string.create_race_type_solo_title),
-                            subtitle = stringResource(R.string.create_race_type_solo_sub),
-                            icon = Icons.AutoMirrored.Rounded.DirectionsRun,
-                            selected = participationType == RaceParticipationType.SOLO,
-                            onClick = { participationType = RaceParticipationType.SOLO },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("race_type_solo")
-                        )
-                        RaceTypeCard(
-                            title = stringResource(R.string.create_race_type_friend_title),
-                            subtitle = stringResource(R.string.create_race_type_friend_sub),
-                            icon = Icons.Rounded.Groups,
-                            selected = participationType == RaceParticipationType.CHALLENGE_FRIEND,
-                            onClick = { participationType = RaceParticipationType.CHALLENGE_FRIEND },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("race_type_friend")
-                        )
-                    }
-                }
-            }
-
-            // Friend Invite Section when Challenge Friend is active
-            if (participationType == RaceParticipationType.CHALLENGE_FRIEND) {
-                item {
-                    FitnessPanelCard(borderColor = LimeAccent.copy(alpha = 0.45f)) {
-                        Text(
-                            text = stringResource(R.string.create_race_invite_section),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = LimeAccent
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        OutlinedTextField(
-                            value = opponentName,
-                            onValueChange = { opponentName = it },
-                            label = { Text(stringResource(R.string.create_race_friend_name_label)) },
-                            placeholder = { Text(stringResource(R.string.label_friend)) },
-                            singleLine = true,
+                        Button(
+                            onClick = { requestPermissionsAndStart() },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("friend_name_input"),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = LimeAccent,
-                                unfocusedBorderColor = PanelBorder,
-                                focusedLabelColor = LimeAccent,
-                                unfocusedLabelColor = TextSecondary,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary,
-                                cursorColor = LimeAccent
+                                .height(54.dp)
+                                .testTag("create_race_cta_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LimeAccent,
+                                contentColor = OnLimeDark
                             )
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.create_race_invite_code_label),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMuted
-                                )
-                                Text(
-                                    text = when {
-                                        inviteCode.isNotEmpty() -> inviteCode
-                                        inviteError != null -> stringResource(R.string.create_race_invite_unavailable)
-                                        else -> stringResource(R.string.create_race_invite_generating)
-                                    },
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = if (inviteError != null && inviteCode.isEmpty()) StatusWarning else LimeAccent
-                                )
-                                inviteError?.let { err ->
-                                    Text(
-                                        text = err,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary
-                                    )
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        val code = if (inviteCode.isNotEmpty()) {
-                                            inviteCode
-                                        } else {
-                                            val dur = when (selectedMode) {
-                                                RaceMode.SPRINT -> selectedSprintMinutes
-                                                RaceMode.ENDURANCE -> 24 * 60
-                                                RaceMode.SOLO -> 0
-                                            }
-                                            onGenerateInviteCode(selectedMode, dur).getOrElse { err ->
-                                                inviteError = err.message ?: context.getString(R.string.create_race_invite_server_err)
-                                                ""
-                                            }.also { if (it.isNotEmpty()) { inviteCode = it; inviteError = null } }
-                                        }
-                                        if (code.isNotEmpty()) {
-                                            val shared = shareRaceInvite(context, opponentName, selectedMode, code)
-                                            if (!shared) {
-                                                inviteError = context.getString(R.string.create_race_invite_server_err)
-                                            }
-                                        }
-                                    }
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, LimeAccent),
-                                modifier = Modifier.testTag("share_invite_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Share,
-                                    contentDescription = null,
-                                    tint = LimeAccent,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(stringResource(R.string.create_race_send_invite), color = LimeAccent)
-                            }
-                        }
-
-                        if (selectedMode == RaceMode.SOLO) {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.create_race_friendly_toggle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
-                                Switch(
-                                    checked = friendlyMode,
-                                    onCheckedChange = { friendlyMode = it },
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = OnLimeDark,
-                                        checkedTrackColor = LimeAccent
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Permission rationale warning if denied
-            if (permissionDeniedWarning) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = StatusWarning.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.6f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.LocationOn,
+                                imageVector = Icons.AutoMirrored.Rounded.DirectionsRun,
                                 contentDescription = null,
-                                tint = StatusWarning
+                                modifier = Modifier.size(22.dp)
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = stringResource(R.string.create_race_location_warning),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextPrimary
+                                text = stringResource(R.string.create_race_cta_start_run),
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                             )
                         }
                     }
-                }
-            }
-
-            // Primary CTA Button
-            item {
-                Button(
-                    onClick = { requestPermissionsAndStart() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .testTag("create_race_cta_button"),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LimeAccent,
-                        contentColor = OnLimeDark
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.DirectionsRun,
-                        contentDescription = null,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(
-                            if (selectedMode == RaceMode.SOLO) R.string.create_race_cta_start_run else R.string.create_race_cta_create_race
-                        ),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
                 }
             }
         }

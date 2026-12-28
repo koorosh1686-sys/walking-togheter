@@ -205,6 +205,12 @@ interface WalkingTogetherApi {
     @GET("race-rooms/my")
     suspend fun listMyRaceRooms(): ApiEnvelope<List<RaceRoomDto>>
 
+    @GET("race-rooms/active")
+    suspend fun getActiveRaceRoom(): ApiEnvelope<RaceRoomDto?>
+
+    @GET("race-rooms/{roomId}/conversation")
+    suspend fun getRoomConversation(@Path("roomId") roomId: String): ApiEnvelope<RoomConversationDto>
+
     @GET("race-rooms/{roomId}")
     suspend fun getRaceRoom(@Path("roomId") roomId: String): ApiEnvelope<RaceRoomDto>
 

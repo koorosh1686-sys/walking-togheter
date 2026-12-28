@@ -523,4 +523,25 @@
     <string name="stat_wins">Victorias</string>
     <string name="status_offline">Desconectado</string>
     <string name="status_online">En línea</string>
+
+    <string name="lobby_open_chat">Chat del portal</string>
+    <string name="lobby_chat_subtitle">Chatea con los participantes antes, durante y después de la carrera</string>
+    <string name="lobby_open_chat_action">Abrir</string>
+    <string name="lobby_in_progress_banner">La carrera está en vivo</string>
+    <string name="lobby_enter_race">Entrar a la carrera activa</string>
+    <string name="lobby_start_race">Iniciar carrera</string>
+    <string name="lobby_wait_all_ready">Todos los participantes (2–4) deben estar listos antes de iniciar.</string>
+    <string name="create_race_subtitle_two_modes">Elige Carrera de Portal (2–4 jugadores) o Carrera en solitario.</string>
+    <string name="portal_mode_desc">Carrera GPS en tiempo real para 2–4 jugadores con chat y clasificación en vivo.</string>
+    <string name="portal_open_cta">Abrir Carrera de Portal</string>
+    <string name="mode_solo_run_title">Carrera en solitario</string>
+    <string name="mode_solo_run_desc">Caminata o carrera GPS individual a tu ritmo, libre o cronometrada.</string>
+    <string name="mode_solo_open">Duración libre</string>
+    <string name="mode_solo_timed">Cronometrada</string>
+    <string name="tracking_standings_title">CLASIFICACIÓN EN VIVO</string>
+    <string name="tracking_portal_chat">Chat del portal</string>
+    <string name="tracking_grant_location">Permitir ubicación</string>
+    <string name="tracking_countdown_title">LA CARRERA EMPIEZA EN</string>
+    <string name="tracking_finishing">Finalizando…</string>
+    <string name="tracking_server_timer_note">Temporizador del servidor sincronizado • GPS activo en segundo plano</string>
 </resources>

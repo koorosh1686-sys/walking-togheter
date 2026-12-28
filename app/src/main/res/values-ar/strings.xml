@@ -535,4 +535,25 @@
     <string name="stat_wins">الانتصارات</string>
     <string name="status_offline">غير متصل</string>
     <string name="status_online">متصل</string>
+
+    <string name="lobby_open_chat">دردشة البوابة</string>
+    <string name="lobby_chat_subtitle">تحدث مع المشاركين قبل السباق وأثناءه وبعده</string>
+    <string name="lobby_open_chat_action">فتح</string>
+    <string name="lobby_in_progress_banner">السباق جاري مباشرة الآن</string>
+    <string name="lobby_enter_race">دخول السباق النشط</string>
+    <string name="lobby_start_race">بدء السباق</string>
+    <string name="lobby_wait_all_ready">يجب أن يكون جميع المشاركين المنضمين (2–4) جاهزين قبل أن يبدأ المضيف.</string>
+    <string name="create_race_subtitle_two_modes">اختر سباق البوابة (2–4 لاعبين) أو الجري الفردي.</string>
+    <string name="portal_mode_desc">سباق GPS مباشر لـ 2–4 لاعبين مع دردشة جماعية وترتيب فوري.</string>
+    <string name="portal_open_cta">فتح سباق البوابة</string>
+    <string name="mode_solo_run_title">جري فردي</string>
+    <string name="mode_solo_run_desc">مشي أو جري فردي بنظام GPS بوتيرتك الخاصة مع مدة مفتوحة أو محددة.</string>
+    <string name="mode_solo_open">مدة مفتوحة</string>
+    <string name="mode_solo_timed">محدد بوقت</string>
+    <string name="tracking_standings_title">الترتيب المباشر</string>
+    <string name="tracking_portal_chat">دردشة البوابة</string>
+    <string name="tracking_grant_location">منح صلاحية الموقع</string>
+    <string name="tracking_countdown_title">يبدأ السباق خلال</string>
+    <string name="tracking_finishing">جاري الإنهاء…</string>
+    <string name="tracking_server_timer_note">مؤقت الخادم متزامن • يستمر GPS في الخلفية أثناء الدردشة</string>
 </resources>

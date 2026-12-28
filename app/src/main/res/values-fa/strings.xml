@@ -523,4 +523,25 @@
     <string name="stat_wins">بردها</string>
     <string name="status_offline">برون‌خط</string>
     <string name="status_online">برخط</string>
+
+    <string name="lobby_open_chat">گپ پورتال</string>
+    <string name="lobby_chat_subtitle">پیام‌رسانی با شرکت‌کنندگان قبل، حین و بعد از مسابقه</string>
+    <string name="lobby_open_chat_action">باز کردن</string>
+    <string name="lobby_in_progress_banner">مسابقه هم‌اکنون در حال برگزاری است</string>
+    <string name="lobby_enter_race">ورود به مسابقه فعال</string>
+    <string name="lobby_start_race">شروع مسابقه</string>
+    <string name="lobby_wait_all_ready">همه شرکت‌کنندگان عضو (۲ تا ۴ نفر) باید قبل از شروع میزبان آماده باشند.</string>
+    <string name="create_race_subtitle_two_modes">مسابقه پورتال (۲ تا ۴ نفر) یا دویدن انفرادی را انتخاب کنید.</string>
+    <string name="portal_mode_desc">مسابقه GPS زنده ۲ تا ۴ نفره همراه با گپ گروهی و رتبه‌بندی لحظه‌ای.</string>
+    <string name="portal_open_cta">باز کردن مسابقه پورتال</string>
+    <string name="mode_solo_run_title">دویدن انفرادی</string>
+    <string name="mode_solo_run_desc">پیاده‌روی یا دویدن انفرادی با GPS با زمان باز یا زمان‌دار.</string>
+    <string name="mode_solo_open">زمان باز</string>
+    <string name="mode_solo_timed">زمان‌دار</string>
+    <string name="tracking_standings_title">رتبه‌بندی زنده</string>
+    <string name="tracking_portal_chat">گپ پورتال</string>
+    <string name="tracking_grant_location">دادن دسترسی موقعیت</string>
+    <string name="tracking_countdown_title">شروع مسابقه تا</string>
+    <string name="tracking_finishing">در حال پایان…</string>
+    <string name="tracking_server_timer_note">زمان‌سنج سرور همگام است • GPS در پس‌زمینه هنگام گپ فعال می‌ماند</string>
 </resources>

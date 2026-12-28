@@ -539,4 +539,25 @@
     <string name="stat_wins">勝利数</string>
     <string name="status_offline">オフライン</string>
     <string name="status_online">オンライン</string>
+
+    <string name="lobby_open_chat">ポータルチャット</string>
+    <string name="lobby_chat_subtitle">レース前・中・後に参加者とチャットできます</string>
+    <string name="lobby_open_chat_action">開く</string>
+    <string name="lobby_in_progress_banner">レースが進行中です</string>
+    <string name="lobby_enter_race">レース画面へ入る</string>
+    <string name="lobby_start_race">レース開始</string>
+    <string name="lobby_wait_all_ready">ホストが開始する前に参加者全員（2〜4人）の準備完了が必要です。</string>
+    <string name="create_race_subtitle_two_modes">ポータルレース（2〜4人）またはソロランを選択してください。</string>
+    <string name="portal_mode_desc">共有ロビーチャットとリアルタイム順位付きの2〜4人GPSレース。</string>
+    <string name="portal_open_cta">ポータルレースを開く</string>
+    <string name="mode_solo_run_title">ソロラン</string>
+    <string name="mode_solo_run_desc">自由時間または時間指定で自分のペースのGPSウォーク／ラン。</string>
+    <string name="mode_solo_open">時間無制限</string>
+    <string name="mode_solo_timed">時間指定</string>
+    <string name="tracking_standings_title">ライブ順位</string>
+    <string name="tracking_portal_chat">ポータルチャット</string>
+    <string name="tracking_grant_location">位置情報を許可</string>
+    <string name="tracking_countdown_title">レース開始まで</string>
+    <string name="tracking_finishing">終了処理中…</string>
+    <string name="tracking_server_timer_note">サーバータイマー同期中 • チャット中もGPSは継続</string>
 </resources>

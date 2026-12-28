@@ -39,7 +39,9 @@ data class RaceConfiguration(
     val participationType: RaceParticipationType,
     val opponentName: String = "",
     val inviteCode: String = "",
-    val isFriendlyMode: Boolean = false
+    val isFriendlyMode: Boolean = false,
+    val multiplayerRoomId: String? = null,
+    val roomName: String = ""
 )
 
 data class RaceResult(

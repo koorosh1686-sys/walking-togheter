@@ -346,11 +346,13 @@ model RaceRoom {
   cancelReason       String?            @map("cancel_reason") @db.VarChar(200)
   statsApplied       Boolean            @default(false) @map("stats_applied")
   winnerId           String?            @map("winner_id") @db.Uuid
+  conversationId     String?            @unique @map("conversation_id") @db.Uuid
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   creator           User                  @relation("RaceRoomCreator", fields: [creatorId], references: [id], onDelete: Cascade)
   winner            User?                 @relation("RaceRoomWinner", fields: [winnerId], references: [id], onDelete: SetNull)
+  conversation      Conversation?         @relation("RaceRoomConversation", fields: [conversationId], references: [id], onDelete: SetNull)
   participants      RaceRoomParticipant[]
   invitations       RaceInvitation[]
   results           RaceResult[]
@@ -485,6 +487,7 @@ model Conversation {
   members      ConversationMember[]
   messages     Message[]
   callSessions CallSession[]
+  raceRoom     RaceRoom?            @relation("RaceRoomConversation")
 
   @@index([lastMessageAt(sort: Desc)])
   @@map("conversations")

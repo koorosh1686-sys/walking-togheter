@@ -523,4 +523,25 @@
     <string name="stat_wins">Siege</string>
     <string name="status_offline">Abwesend</string>
     <string name="status_online">Aktiv</string>
+
+    <string name="lobby_open_chat">Portal-Chat</string>
+    <string name="lobby_chat_subtitle">Chatte vor, während und nach dem Rennen mit Teilnehmern</string>
+    <string name="lobby_open_chat_action">Öffnen</string>
+    <string name="lobby_in_progress_banner">Rennen läuft live</string>
+    <string name="lobby_enter_race">Aktives Rennen öffnen</string>
+    <string name="lobby_start_race">Rennen starten</string>
+    <string name="lobby_wait_all_ready">Alle beigetretenen Teilnehmer (2–4) müssen bereit sein, bevor der Host startet.</string>
+    <string name="create_race_subtitle_two_modes">Wähle Portal-Rennen (2–4 Spieler) oder Solo-Lauf.</string>
+    <string name="portal_mode_desc">Echtzeit-GPS-Rennen für 2–4 Spieler mit Gruppenchat und Live-Rangliste.</string>
+    <string name="portal_open_cta">Portal-Rennen öffnen</string>
+    <string name="mode_solo_run_title">Solo-Lauf</string>
+    <string name="mode_solo_run_desc">Individueller GPS-Spaziergang oder -Lauf mit offener oder fester Dauer.</string>
+    <string name="mode_solo_open">Offene Dauer</string>
+    <string name="mode_solo_timed">Mit Zeitlimit</string>
+    <string name="tracking_standings_title">LIVE-RANGLISTE</string>
+    <string name="tracking_portal_chat">Portal-Chat</string>
+    <string name="tracking_grant_location">Standortfreigabe erteilen</string>
+    <string name="tracking_countdown_title">RENNEN STARTET IN</string>
+    <string name="tracking_finishing">Wird beendet…</string>
+    <string name="tracking_server_timer_note">Server-Timer synchron • Hintergrund-GPS bleibt im Chat aktiv</string>
 </resources>

@@ -153,6 +153,7 @@ class TrackingForegroundService : Service(), SensorEventListener {
     private fun promoteToForeground(): Boolean {
         if (!hasLocationPermission()) {
             Log.w(TAG, "Missing location permission; cannot start location foreground service.")
+            sessionManager.setGpsError("Location permission is required for GPS tracking.")
             sessionManager.setPaused(true)
             return false
         }

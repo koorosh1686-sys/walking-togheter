@@ -554,6 +554,11 @@ export class RealtimeGateway
           });
         }
       }
+      if (disconnected.length > 0) {
+        client.emit('race:room:sync_needed', {
+          room_ids: disconnected.map((p) => p.roomId),
+        });
+      }
     } catch {
       // Non-fatal reconnect hook
     }

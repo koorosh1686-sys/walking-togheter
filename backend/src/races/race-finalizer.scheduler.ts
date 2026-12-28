@@ -16,7 +16,7 @@ export class RaceFinalizerScheduler {
    * Transitions multiplayer race room countdowns, finalizes elapsed rooms,
    * and expires stale waiting rooms and invitations.
    */
-  @Cron('*/3 * * * * *')
+  @Cron('* * * * * *')
   async handleRaceRoomLifecycle() {
     const { startedCount, finalizedCount, expiredCount } =
       await this.raceRoomsService.processLifecycleTick();

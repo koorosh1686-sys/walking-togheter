@@ -523,4 +523,25 @@
     <string name="stat_wins">जीत</string>
     <string name="status_offline">ऑफ़लाइन</string>
     <string name="status_online">ऑनलाइन</string>
+
+    <string name="lobby_open_chat">पोर्टल चैट</string>
+    <string name="lobby_chat_subtitle">दौड़ से पहले, दौरान और बाद में प्रतिभागियों से चैट करें</string>
+    <string name="lobby_open_chat_action">खोलें</string>
+    <string name="lobby_in_progress_banner">दौड़ अभी लाइव चल रही है</string>
+    <string name="lobby_enter_race">सक्रिय दौड़ में जाएं</string>
+    <string name="lobby_start_race">दौड़ शुरू करें</string>
+    <string name="lobby_wait_all_ready">होस्ट के शुरू करने से पहले सभी शामिल प्रतिभागियों (2–4) का तैयार होना आवश्यक है।</string>
+    <string name="create_race_subtitle_two_modes">पोर्टल रेस (2–4 खिलाड़ी) या एकल दौड़ चुनें।</string>
+    <string name="portal_mode_desc">साझा लॉबी चैट और लाइव स्टैंडिंग के साथ रीयल-टाइम 2–4 खिलाड़ी GPS रेस।</string>
+    <string name="portal_open_cta">पोर्टल रेस खोलें</string>
+    <string name="mode_solo_run_title">एकल दौड़</string>
+    <string name="mode_solo_run_desc">खुली या निर्धारित अवधि में अपनी गति से व्यक्तिगत GPS वॉक या रन।</string>
+    <string name="mode_solo_open">खुली अवधि</string>
+    <string name="mode_solo_timed">समयबद्ध</string>
+    <string name="tracking_standings_title">लाइव रैंकिंग</string>
+    <string name="tracking_portal_chat">पोर्टल चैट</string>
+    <string name="tracking_grant_location">लोकेशन अनुमति दें</string>
+    <string name="tracking_countdown_title">दौड़ शुरू होने में</string>
+    <string name="tracking_finishing">समाप्त हो रहा है…</string>
+    <string name="tracking_server_timer_note">सर्वर टाइमर सिंक है • चैट में बैकग्राउंड GPS सक्रिय रहता है</string>
 </resources>

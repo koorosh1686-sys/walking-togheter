@@ -539,4 +539,25 @@
     <string name="stat_wins">승리</string>
     <string name="status_offline">오프라인</string>
     <string name="status_online">온라인</string>
+
+    <string name="lobby_open_chat">포털 채팅</string>
+    <string name="lobby_chat_subtitle">경기 전, 중, 후에 참가자들과 채팅하세요</string>
+    <string name="lobby_open_chat_action">열기</string>
+    <string name="lobby_in_progress_banner">경기가 실시간으로 진행 중입니다</string>
+    <string name="lobby_enter_race">진행 중인 경기로 이동</string>
+    <string name="lobby_start_race">경기 시작</string>
+    <string name="lobby_wait_all_ready">호스트가 시작하기 전에 모든 참가자(2–4명)가 준비 완료되어야 합니다.</string>
+    <string name="create_race_subtitle_two_modes">포털 레이스(2–4명) 또는 솔로 런을 선택하세요.</string>
+    <string name="portal_mode_desc">공유 로비 채팅과 실시간 순위를 지원하는 2–4인 GPS 레이스.</string>
+    <string name="portal_open_cta">포털 레이스 열기</string>
+    <string name="mode_solo_run_title">솔로 런</string>
+    <string name="mode_solo_run_desc">자유 또는 시간 제한으로 나만의 속도에 맞춘 개별 GPS 걷기/달리기.</string>
+    <string name="mode_solo_open">자유 시간</string>
+    <string name="mode_solo_timed">시간 제한</string>
+    <string name="tracking_standings_title">실시간 순위</string>
+    <string name="tracking_portal_chat">포털 채팅</string>
+    <string name="tracking_grant_location">위치 권한 허용</string>
+    <string name="tracking_countdown_title">경기 시작까지</string>
+    <string name="tracking_finishing">종료 중…</string>
+    <string name="tracking_server_timer_note">서버 타이머 동기화됨 • 채팅 중에도 백그라운드 GPS 유지</string>
 </resources>

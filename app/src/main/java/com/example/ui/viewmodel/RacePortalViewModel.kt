@@ -27,6 +27,7 @@ data class RacePortalUiState(
     val pendingInvitations: List<RaceInvitationDto> = emptyList(),
     val activeRoom: RaceRoomDto? = null,
     val activeResults: RaceRoomResultsDto? = null,
+    val autoEnterRoomId: String? = null,
     val errorMessage: String? = null,
     val infoMessage: String? = null,
     val isBusy: Boolean = false
@@ -40,25 +41,172 @@ class RacePortalViewModel(
     private val _uiState = MutableStateFlow(RacePortalUiState())
     val uiState: StateFlow<RacePortalUiState> = _uiState.asStateFlow()
 
+    // Prevents duplicate auto-navigation for the same room phase while allowing re-entry if cleared
+    private var lastAutoEnteredKey: String? = null
+
     init {
         viewModelScope.launch {
             socketClient.events.collect { event ->
                 when (event) {
+                    is RealtimeEvent.ConnectionReady -> {
+                        val currentRoomId = _uiState.value.activeRoom?.id
+                        if (!currentRoomId.isNullOrBlank()) {
+                            socketClient.subscribeRaceRoom(currentRoomId)
+                            loadRoom(currentRoomId)
+                        } else {
+                            recoverActiveRoom()
+                        }
+                    }
+                    is RealtimeEvent.RaceRoomSyncNeeded -> {
+                        val targetId = _uiState.value.activeRoom?.id
+                            ?: event.roomIds.firstOrNull()
+                        if (!targetId.isNullOrBlank()) {
+                            loadRoom(targetId)
+                        } else {
+                            recoverActiveRoom()
+                        }
+                    }
                     is RealtimeEvent.RacePortalChanged -> refreshPortal()
                     is RealtimeEvent.RaceInvitationReceived -> refreshInvitations()
-                    is RealtimeEvent.RaceRoomChanged -> {
-                        val currentRoomId = _uiState.value.activeRoom?.id
-                        if (currentRoomId != null && (event.roomId == null || event.roomId == currentRoomId)) {
-                            loadRoom(currentRoomId)
-                        }
-                        if (event.eventName == "race:finished" && currentRoomId != null) {
-                            loadResults(currentRoomId)
-                        }
-                        refreshPortal()
-                    }
+                    is RealtimeEvent.RaceRoomChanged -> handleRaceRoomEvent(event)
                     else -> Unit
                 }
             }
+        }
+    }
+
+    private fun handleRaceRoomEvent(event: RealtimeEvent.RaceRoomChanged) {
+        val currentRoom = _uiState.value.activeRoom
+        val targetRoomId = event.roomId ?: currentRoom?.id
+
+        when (event.eventName) {
+            "race:participant:updated" -> {
+                if (currentRoom != null && event.roomId == currentRoom.id && event.userId != null) {
+                    val updatedParticipants = currentRoom.participants.map { p ->
+                        if (p.userId == event.userId) {
+                            p.copy(
+                                distanceMeters = event.distanceMeters ?: p.distanceMeters,
+                                steps = event.steps ?: p.steps,
+                                calories = event.calories ?: p.calories,
+                                avgSpeedKmh = event.avgSpeedKmh ?: p.avgSpeedKmh,
+                                trackingQuality = event.trackingQuality ?: p.trackingQuality,
+                                riskLevel = event.riskLevel ?: p.riskLevel,
+                                disqualified = event.disqualified || p.disqualified,
+                                disqualificationReason = event.disqualificationReason ?: p.disqualificationReason
+                            )
+                        } else {
+                            p
+                        }
+                    }
+                    _uiState.update { it.copy(activeRoom = currentRoom.copy(participants = updatedParticipants)) }
+                }
+                return
+            }
+            "race:countdown" -> {
+                if (!targetRoomId.isNullOrBlank()) {
+                    if (currentRoom != null && currentRoom.id == targetRoomId) {
+                        val updated = currentRoom.copy(
+                            status = "COUNTDOWN",
+                            countdownSeconds = event.countdownSeconds ?: currentRoom.countdownSeconds,
+                            countdownStartedAt = event.countdownStartedAt ?: currentRoom.countdownStartedAt,
+                            serverTime = event.serverTime ?: currentRoom.serverTime
+                        )
+                        applyActiveRoom(updated)
+                    }
+                    loadRoom(targetRoomId)
+                }
+                refreshPortal()
+                return
+            }
+            "race:started" -> {
+                if (!targetRoomId.isNullOrBlank()) {
+                    if (currentRoom != null && currentRoom.id == targetRoomId) {
+                        val updated = currentRoom.copy(
+                            status = "IN_PROGRESS",
+                            startedAt = event.startedAt ?: currentRoom.startedAt,
+                            endedAt = event.endedAt ?: currentRoom.endedAt,
+                            serverTime = event.serverTime ?: currentRoom.serverTime
+                        )
+                        applyActiveRoom(updated)
+                    }
+                    loadRoom(targetRoomId)
+                }
+                refreshPortal()
+                return
+            }
+            "race:finished" -> {
+                if (!targetRoomId.isNullOrBlank()) {
+                    loadRoom(targetRoomId)
+                    loadResults(targetRoomId)
+                }
+                refreshPortal()
+                return
+            }
+            "race:cancelled" -> {
+                if (currentRoom != null && (event.roomId == null || event.roomId == currentRoom.id)) {
+                    _uiState.update {
+                        it.copy(
+                            activeRoom = currentRoom.copy(status = event.status ?: "CANCELLED"),
+                            autoEnterRoomId = null
+                        )
+                    }
+                }
+                refreshPortal()
+                return
+            }
+            else -> {
+                if (!targetRoomId.isNullOrBlank() && (currentRoom == null || currentRoom.id == targetRoomId)) {
+                    loadRoom(targetRoomId)
+                }
+                refreshPortal()
+            }
+        }
+    }
+
+    private fun applyActiveRoom(room: RaceRoomDto) {
+        val autoEnterKey = when (room.status) {
+            "COUNTDOWN", "IN_PROGRESS" -> "${room.id}:${room.status}"
+            else -> null
+        }
+        val shouldTriggerAutoEnter = autoEnterKey != null && autoEnterKey != lastAutoEnteredKey
+        if (shouldTriggerAutoEnter) {
+            lastAutoEnteredKey = autoEnterKey
+        }
+        _uiState.update { current ->
+            current.copy(
+                activeRoom = room,
+                autoEnterRoomId = if (shouldTriggerAutoEnter) room.id else current.autoEnterRoomId,
+                errorMessage = null
+            )
+        }
+    }
+
+    fun consumeAutoEnterRoom() {
+        _uiState.update { it.copy(autoEnterRoomId = null) }
+    }
+
+    fun resetAutoEnterTracking(roomId: String? = null) {
+        if (roomId == null || lastAutoEnteredKey?.startsWith("$roomId:") == true) {
+            lastAutoEnteredKey = null
+        }
+        _uiState.update { it.copy(autoEnterRoomId = null) }
+    }
+
+    /**
+     * Fetches any active COUNTDOWN or IN_PROGRESS room the user belongs to so a
+     * missed socket event or app restart automatically returns them to the live race.
+     */
+    fun recoverActiveRoom() {
+        val api = networkClient.api ?: return
+        if (!networkClient.hasBackendSession()) return
+        viewModelScope.launch {
+            runCatching { api.getActiveRaceRoom().data }
+                .onSuccess { room ->
+                    if (room != null) {
+                        socketClient.subscribeRaceRoom(room.id)
+                        applyActiveRoom(room)
+                    }
+                }
         }
     }
 
@@ -66,6 +214,7 @@ class RacePortalViewModel(
         socketClient.subscribeRacePortal()
         refreshPortal()
         refreshInvitations()
+        recoverActiveRoom()
     }
 
     fun stopWatchingPortal() {
@@ -113,7 +262,7 @@ class RacePortalViewModel(
             runCatching { api.getRaceRoom(roomId).data }
                 .onSuccess { room ->
                     if (room != null) {
-                        _uiState.update { it.copy(activeRoom = room, errorMessage = null) }
+                        applyActiveRoom(room)
                         if (room.status == "COMPLETED") {
                             loadResults(roomId)
                         }
@@ -126,8 +275,45 @@ class RacePortalViewModel(
     }
 
     fun leaveRoomSubscription(roomId: String?) {
-        if (!roomId.isNullOrBlank()) {
+        val current = _uiState.value.activeRoom
+        // Keep subscription alive while the room is counting down or actively racing
+        if (!roomId.isNullOrBlank() &&
+            (current == null || current.id != roomId ||
+                current.status !in listOf("COUNTDOWN", "IN_PROGRESS"))
+        ) {
             socketClient.unsubscribeRaceRoom(roomId)
+        }
+    }
+
+    fun openRoomConversation(roomId: String, onOpened: (String) -> Unit) {
+        val existingConvId = _uiState.value.activeRoom
+            ?.takeIf { it.id == roomId }
+            ?.conversationId
+        if (!existingConvId.isNullOrBlank()) {
+            onOpened(existingConvId)
+            return
+        }
+        val api = networkClient.api ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null) }
+            runCatching { api.getRoomConversation(roomId).data }
+                .onSuccess { conv ->
+                    val convId = conv?.conversationId.orEmpty()
+                    if (convId.isNotBlank()) {
+                        _uiState.update { state ->
+                            val updatedRoom = state.activeRoom?.takeIf { it.id == roomId }?.copy(conversationId = convId)
+                            state.copy(isBusy = false, activeRoom = updatedRoom ?: state.activeRoom)
+                        }
+                        onOpened(convId)
+                    } else {
+                        _uiState.update { it.copy(isBusy = false, errorMessage = "Portal chat is not available yet.") }
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(isBusy = false, errorMessage = BackendConfig.extractApiErrorMessage(err))
+                    }
+                }
         }
     }
 
@@ -158,7 +344,8 @@ class RacePortalViewModel(
                 ).data ?: error("Empty room response.")
             }.onSuccess { room ->
                 socketClient.subscribeRaceRoom(room.id)
-                _uiState.update { it.copy(isBusy = false, activeRoom = room, errorMessage = null) }
+                lastAutoEnteredKey = null
+                _uiState.update { it.copy(isBusy = false, activeRoom = room, activeResults = null, errorMessage = null) }
                 refreshPortal()
                 onCreated(room)
             }.onFailure { err ->
@@ -176,7 +363,8 @@ class RacePortalViewModel(
             runCatching { api.joinRaceRoom(roomId).data ?: error("Unable to join room.") }
                 .onSuccess { room ->
                     socketClient.subscribeRaceRoom(room.id)
-                    _uiState.update { it.copy(isBusy = false, activeRoom = room) }
+                    applyActiveRoom(room)
+                    _uiState.update { it.copy(isBusy = false, activeResults = null) }
                     refreshPortal()
                     onJoined(room)
                 }
@@ -197,7 +385,8 @@ class RacePortalViewModel(
             runCatching { api.joinRaceRoomByCode(JoinRoomByCodeRequest(trimmed)).data ?: error("Room not found.") }
                 .onSuccess { room ->
                     socketClient.subscribeRaceRoom(room.id)
-                    _uiState.update { it.copy(isBusy = false, activeRoom = room) }
+                    applyActiveRoom(room)
+                    _uiState.update { it.copy(isBusy = false, activeResults = null) }
                     refreshPortal()
                     onJoined(room)
                 }
@@ -216,7 +405,8 @@ class RacePortalViewModel(
             runCatching { api.leaveRaceRoom(roomId).data }
                 .onSuccess {
                     socketClient.unsubscribeRaceRoom(roomId)
-                    _uiState.update { it.copy(isBusy = false, activeRoom = null) }
+                    resetAutoEnterTracking(roomId)
+                    _uiState.update { it.copy(isBusy = false, activeRoom = null, activeResults = null) }
                     refreshPortal()
                     onLeft()
                 }
@@ -231,9 +421,10 @@ class RacePortalViewModel(
     fun toggleReady(roomId: String, isReady: Boolean) {
         val api = networkClient.api ?: return
         viewModelScope.launch {
+            _uiState.update { it.copy(errorMessage = null) }
             runCatching { api.setRaceRoomReady(roomId, SetRoomReadyRequest(isReady)).data }
                 .onSuccess { room ->
-                    if (room != null) _uiState.update { it.copy(activeRoom = room, errorMessage = null) }
+                    if (room != null) applyActiveRoom(room)
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(errorMessage = BackendConfig.extractApiErrorMessage(err)) }
@@ -243,13 +434,18 @@ class RacePortalViewModel(
 
     fun startCountdownEarly(roomId: String) {
         val api = networkClient.api ?: return
+        if (_uiState.value.isBusy) return
         viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, errorMessage = null) }
             runCatching { api.startRaceRoomEarly(roomId).data }
                 .onSuccess { room ->
-                    if (room != null) _uiState.update { it.copy(activeRoom = room, errorMessage = null) }
+                    _uiState.update { it.copy(isBusy = false) }
+                    if (room != null) applyActiveRoom(room)
                 }
                 .onFailure { err ->
-                    _uiState.update { it.copy(errorMessage = BackendConfig.extractApiErrorMessage(err)) }
+                    _uiState.update {
+                        it.copy(isBusy = false, errorMessage = BackendConfig.extractApiErrorMessage(err))
+                    }
                 }
         }
     }
@@ -260,7 +456,8 @@ class RacePortalViewModel(
             runCatching { api.cancelRaceRoom(roomId).data }
                 .onSuccess {
                     socketClient.unsubscribeRaceRoom(roomId)
-                    _uiState.update { it.copy(activeRoom = null) }
+                    resetAutoEnterTracking(roomId)
+                    _uiState.update { it.copy(activeRoom = null, activeResults = null) }
                     refreshPortal()
                     onCancelled()
                 }
@@ -291,7 +488,8 @@ class RacePortalViewModel(
             runCatching { api.acceptRaceInvitation(invitationId).data?.room ?: error("Unable to join room.") }
                 .onSuccess { room ->
                     socketClient.subscribeRaceRoom(room.id)
-                    _uiState.update { it.copy(isBusy = false, activeRoom = room) }
+                    applyActiveRoom(room)
+                    _uiState.update { it.copy(isBusy = false, activeResults = null) }
                     refreshInvitations()
                     refreshPortal()
                     onJoined(room)
@@ -312,6 +510,10 @@ class RacePortalViewModel(
         }
     }
 
+    fun applyResults(results: RaceRoomResultsDto) {
+        _uiState.update { it.copy(activeResults = results) }
+    }
+
     fun loadResults(roomId: String) {
         val api = networkClient.api ?: return
         viewModelScope.launch {
@@ -326,6 +528,11 @@ class RacePortalViewModel(
 
     fun clearFeedback() {
         _uiState.update { it.copy(errorMessage = null, infoMessage = null) }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun setActiveRoomForTest(room: RaceRoomDto) {
+        applyActiveRoom(room)
     }
 
     class Factory(

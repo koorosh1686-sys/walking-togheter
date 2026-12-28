@@ -523,4 +523,25 @@
     <string name="stat_wins">Victoires</string>
     <string name="status_offline">Hors ligne</string>
     <string name="status_online">En ligne</string>
+
+    <string name="lobby_open_chat">Chat du portail</string>
+    <string name="lobby_chat_subtitle">Discutez avec les participants avant, pendant et après la course</string>
+    <string name="lobby_open_chat_action">Ouvrir</string>
+    <string name="lobby_in_progress_banner">La course est en direct</string>
+    <string name="lobby_enter_race">Rejoindre la course active</string>
+    <string name="lobby_start_race">Démarrer la course</string>
+    <string name="lobby_wait_all_ready">Tous les participants (2–4) doivent être prêts avant le départ.</string>
+    <string name="create_race_subtitle_two_modes">Choisissez Course Portail (2–4 joueurs) ou Course Solo.</string>
+    <string name="portal_mode_desc">Course GPS en temps réel à 2–4 joueurs avec chat de groupe et classement en direct.</string>
+    <string name="portal_open_cta">Ouvrir Course Portail</string>
+    <string name="mode_solo_run_title">Course Solo</string>
+    <string name="mode_solo_run_desc">Marche ou course GPS individuelle à votre rythme, libre ou chronométrée.</string>
+    <string name="mode_solo_open">Durée libre</string>
+    <string name="mode_solo_timed">Chronométrée</string>
+    <string name="tracking_standings_title">CLASSEMENT EN DIRECT</string>
+    <string name="tracking_portal_chat">Chat du portail</string>
+    <string name="tracking_grant_location">Autoriser la localisation</string>
+    <string name="tracking_countdown_title">DÉPART DANS</string>
+    <string name="tracking_finishing">Finalisation…</string>
+    <string name="tracking_server_timer_note">Minuteur serveur synchronisé • GPS actif en arrière-plan</string>
 </resources>

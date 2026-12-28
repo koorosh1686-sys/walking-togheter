@@ -520,4 +520,25 @@
     <string name="stat_wins">勝場</string>
     <string name="status_offline">離線</string>
     <string name="status_online">在線</string>
+
+    <string name="lobby_open_chat">大廳聊天</string>
+    <string name="lobby_chat_subtitle">在賽前、賽中和賽後與參賽者即時聊天</string>
+    <string name="lobby_open_chat_action">開啟</string>
+    <string name="lobby_in_progress_banner">比賽正在進行中</string>
+    <string name="lobby_enter_race">進入進行中的比賽</string>
+    <string name="lobby_start_race">開始比賽</string>
+    <string name="lobby_wait_all_ready">所有已加入的參賽者（2–4人）均須準備就緒，房主才能開始。</string>
+    <string name="create_race_subtitle_two_modes">選擇多人比賽大廳（2–4人）或單人跑步。</string>
+    <string name="portal_mode_desc">即時 2–4 人 GPS 競賽，包含共享大廳聊天與即時排名。</string>
+    <string name="portal_open_cta">開啟多人比賽大廳</string>
+    <string name="mode_solo_run_title">單人跑步</string>
+    <string name="mode_solo_run_desc">依自己的節奏進行獨立 GPS 步行或跑步，支援自由或定時模式。</string>
+    <string name="mode_solo_open">自由時長</string>
+    <string name="mode_solo_timed">定時</string>
+    <string name="tracking_standings_title">即時排名</string>
+    <string name="tracking_portal_chat">大廳聊天</string>
+    <string name="tracking_grant_location">授予位置權限</string>
+    <string name="tracking_countdown_title">比賽即將開始</string>
+    <string name="tracking_finishing">正在結束…</string>
+    <string name="tracking_server_timer_note">已同步伺服器計時 • 聊天時背景 GPS 保持運作</string>
 </resources>

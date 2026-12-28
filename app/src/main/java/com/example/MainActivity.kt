@@ -45,7 +45,8 @@ class MainActivity : ComponentActivity() {
                 )
                 val trackingViewModel: ActiveTrackingViewModel = viewModel(
                     factory = ActiveTrackingViewModel.Factory(
-                        sessionManager = container.trackingSessionManager
+                        sessionManager = container.trackingSessionManager,
+                        networkClient = container.networkClient
                     )
                 )
                 val socialViewModel: SocialViewModel = viewModel(

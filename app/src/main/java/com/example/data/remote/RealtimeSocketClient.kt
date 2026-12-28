@@ -33,7 +33,26 @@ sealed class RealtimeEvent {
     data class FriendRequestUpdated(val type: String, val requestId: String?) : RealtimeEvent()
     data class RaceInvitationReceived(val invitationId: String, val roomId: String, val roomName: String, val inviterName: String) : RealtimeEvent()
     data class RacePortalChanged(val eventName: String, val roomId: String?) : RealtimeEvent()
-    data class RaceRoomChanged(val eventName: String, val roomId: String?, val userId: String? = null, val disqualified: Boolean = false) : RealtimeEvent()
+    data class RaceRoomSyncNeeded(val roomIds: List<String>) : RealtimeEvent()
+    data class RaceRoomChanged(
+        val eventName: String,
+        val roomId: String?,
+        val userId: String? = null,
+        val disqualified: Boolean = false,
+        val status: String? = null,
+        val distanceMeters: Double? = null,
+        val steps: Int? = null,
+        val calories: Double? = null,
+        val avgSpeedKmh: Double? = null,
+        val trackingQuality: Double? = null,
+        val riskLevel: String? = null,
+        val disqualificationReason: String? = null,
+        val countdownSeconds: Int? = null,
+        val countdownStartedAt: String? = null,
+        val startedAt: String? = null,
+        val endedAt: String? = null,
+        val serverTime: String? = null
+    ) : RealtimeEvent()
 }
 
 class RealtimeSocketClient(
@@ -47,6 +66,10 @@ class RealtimeSocketClient(
     private var socket: Socket? = null
     @Volatile
     private var activeConversationId: String? = null
+    @Volatile
+    private var activeRaceRoomId: String? = null
+    @Volatile
+    private var watchingRacePortal: Boolean = false
 
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
@@ -82,6 +105,14 @@ class RealtimeSocketClient(
                 activeConversationId?.let { convId ->
                     runCatching {
                         client.emit("conversation:join", JSONObject().put("conversationId", convId))
+                    }
+                }
+                if (watchingRacePortal) {
+                    runCatching { client.emit("race:portal:subscribe") }
+                }
+                activeRaceRoomId?.let { roomId ->
+                    runCatching {
+                        client.emit("race:room:subscribe", JSONObject().put("roomId", roomId))
                     }
                 }
             }
@@ -254,6 +285,20 @@ class RealtimeSocketClient(
                 )
             }
 
+            client.on("race:room:sync_needed") { args ->
+                val root = args.firstOrNull() as? JSONObject ?: return@on
+                val arr = root.optJSONArray("room_ids")
+                val ids = buildList {
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val id = arr.optString(i)
+                            if (id.isNotBlank()) add(id)
+                        }
+                    }
+                }
+                _events.tryEmit(RealtimeEvent.RaceRoomSyncNeeded(ids))
+            }
+
             val portalEvents = listOf(
                 "race:portal:snapshot",
                 "race:room:created",
@@ -267,6 +312,9 @@ class RealtimeSocketClient(
                     val roomId = root?.optString("room_id")?.takeIf { it.isNotBlank() }
                         ?: root?.optString("id")?.takeIf { it.isNotBlank() }
                     _events.tryEmit(RealtimeEvent.RacePortalChanged(ev, roomId))
+                    if (ev == "race:room:updated" || ev == "race:finished" || ev == "race:cancelled") {
+                        _events.tryEmit(parseRaceRoomEvent(ev, root))
+                    }
                 }
             }
 
@@ -284,11 +332,7 @@ class RealtimeSocketClient(
             roomEvents.forEach { ev ->
                 client.on(ev) { args ->
                     val root = args.firstOrNull() as? JSONObject
-                    val roomId = root?.optString("room_id")?.takeIf { it.isNotBlank() }
-                        ?: root?.optString("id")?.takeIf { it.isNotBlank() }
-                    val userId = root?.optString("user_id")?.takeIf { it.isNotBlank() }
-                    val dq = root?.optBoolean("disqualified", false) ?: false
-                    _events.tryEmit(RealtimeEvent.RaceRoomChanged(ev, roomId, userId, dq))
+                    _events.tryEmit(parseRaceRoomEvent(ev, root))
                 }
             }
 
@@ -301,15 +345,18 @@ class RealtimeSocketClient(
     }
 
     fun subscribeRacePortal() {
+        watchingRacePortal = true
         runCatching { socket?.emit("race:portal:subscribe") }
     }
 
     fun unsubscribeRacePortal() {
+        watchingRacePortal = false
         runCatching { socket?.emit("race:portal:unsubscribe") }
     }
 
     fun subscribeRaceRoom(roomId: String) {
         if (roomId.isBlank()) return
+        activeRaceRoomId = roomId
         runCatching {
             socket?.emit("race:room:subscribe", JSONObject().put("roomId", roomId))
         }
@@ -317,6 +364,9 @@ class RealtimeSocketClient(
 
     fun unsubscribeRaceRoom(roomId: String) {
         if (roomId.isBlank()) return
+        if (activeRaceRoomId == roomId) {
+            activeRaceRoomId = null
+        }
         runCatching {
             socket?.emit("race:room:unsubscribe", JSONObject().put("roomId", roomId))
         }
@@ -355,11 +405,53 @@ class RealtimeSocketClient(
         }
         if (clearActiveConversation) {
             activeConversationId = null
+            activeRaceRoomId = null
+            watchingRacePortal = false
         }
         runCatching { socket?.disconnect() }
         runCatching { socket?.off() }
         socket = null
         _connected.value = false
+    }
+
+    private fun parseRaceRoomEvent(eventName: String, root: JSONObject?): RealtimeEvent.RaceRoomChanged {
+        val nestedRoom = root?.optJSONObject("room")
+        val roomId = root?.optString("room_id")?.takeIf { it.isNotBlank() }
+            ?: root?.optString("id")?.takeIf { it.isNotBlank() }
+            ?: nestedRoom?.optString("id")?.takeIf { it.isNotBlank() }
+        val userId = root?.optString("user_id")?.takeIf { it.isNotBlank() }
+        val dq = root?.optBoolean("disqualified", false) ?: false
+        val status = root?.optString("status")?.takeIf { it.isNotBlank() }
+            ?: nestedRoom?.optString("status")?.takeIf { it.isNotBlank() }
+        return RealtimeEvent.RaceRoomChanged(
+            eventName = eventName,
+            roomId = roomId,
+            userId = userId,
+            disqualified = dq,
+            status = status,
+            distanceMeters = root?.takeIf { it.has("distance_meters") && !it.isNull("distance_meters") }?.optDouble("distance_meters"),
+            steps = root?.takeIf { it.has("steps") && !it.isNull("steps") }?.optInt("steps"),
+            calories = root?.takeIf { it.has("calories") && !it.isNull("calories") }?.optDouble("calories"),
+            avgSpeedKmh = root?.takeIf { it.has("avg_speed_kmh") && !it.isNull("avg_speed_kmh") }?.optDouble("avg_speed_kmh"),
+            trackingQuality = root?.takeIf { it.has("tracking_quality") && !it.isNull("tracking_quality") }?.optDouble("tracking_quality"),
+            riskLevel = root?.optString("risk_level")?.takeIf { it.isNotBlank() },
+            disqualificationReason = root?.optString("disqualification_reason")?.takeIf { it.isNotBlank() },
+            countdownSeconds = root?.takeIf { it.has("countdown_seconds") && !it.isNull("countdown_seconds") }?.optInt("countdown_seconds")
+                ?: nestedRoom?.takeIf { it.has("countdown_seconds") && !it.isNull("countdown_seconds") }?.optInt("countdown_seconds"),
+            countdownStartedAt = root?.optString("countdown_started_at")?.takeIf { it.isNotBlank() }
+                ?: nestedRoom?.optString("countdown_started_at")?.takeIf { it.isNotBlank() },
+            startedAt = root?.optString("started_at")?.takeIf { it.isNotBlank() }
+                ?: nestedRoom?.optString("started_at")?.takeIf { it.isNotBlank() },
+            endedAt = root?.optString("ended_at")?.takeIf { it.isNotBlank() }
+                ?: nestedRoom?.optString("ended_at")?.takeIf { it.isNotBlank() },
+            serverTime = root?.optString("server_time")?.takeIf { it.isNotBlank() }
+                ?: nestedRoom?.optString("server_time")?.takeIf { it.isNotBlank() }
+        )
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun emitEventForTest(event: RealtimeEvent) {
+        _events.tryEmit(event)
     }
 
     companion object {

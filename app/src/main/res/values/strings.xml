@@ -542,4 +542,26 @@
     <string name="stat_wins">Wins</string>
     <string name="status_offline">Offline</string>
     <string name="status_online">Online</string>
+
+    <!-- Real Multiplayer Race & Simplified 2-Mode UI -->
+    <string name="lobby_open_chat">Portal Chat</string>
+    <string name="lobby_chat_subtitle">Chat with participants before, during, and after the race</string>
+    <string name="lobby_open_chat_action">Open</string>
+    <string name="lobby_in_progress_banner">Race is live in progress</string>
+    <string name="lobby_enter_race">Enter Active Race</string>
+    <string name="lobby_start_race">Start Race</string>
+    <string name="lobby_wait_all_ready">All joined participants (2–4) must be Ready before the host can start.</string>
+    <string name="create_race_subtitle_two_modes">Choose Portal Race (2–4 players) or Solo Run.</string>
+    <string name="portal_mode_desc">Real-time 2–4 player GPS race with shared lobby chat and live standings.</string>
+    <string name="portal_open_cta">Open Portal Race</string>
+    <string name="mode_solo_run_title">Solo Run</string>
+    <string name="mode_solo_run_desc">Individual GPS walk or run at your own pace with open or timed duration.</string>
+    <string name="mode_solo_open">Open Duration</string>
+    <string name="mode_solo_timed">Timed</string>
+    <string name="tracking_standings_title">LIVE STANDINGS</string>
+    <string name="tracking_portal_chat">Portal Chat</string>
+    <string name="tracking_grant_location">Grant Location Access</string>
+    <string name="tracking_countdown_title">RACE STARTS IN</string>
+    <string name="tracking_finishing">Finishing…</string>
+    <string name="tracking_server_timer_note">Server timer synced • Background GPS stays active in chat</string>
 </resources>

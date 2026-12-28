@@ -400,15 +400,23 @@ data class RaceRoomDto(
     @Json(name = "invite_only") val inviteOnly: Boolean = false,
     val status: String = "WAITING_FOR_PLAYERS",
     @Json(name = "invite_code") val inviteCode: String = "",
+    @Json(name = "conversation_id") val conversationId: String? = null,
     @Json(name = "countdown_seconds") val countdownSeconds: Int = 5,
     @Json(name = "countdown_started_at") val countdownStartedAt: String? = null,
     @Json(name = "started_at") val startedAt: String? = null,
     @Json(name = "ended_at") val endedAt: String? = null,
     @Json(name = "expires_at") val expiresAt: String = "",
+    @Json(name = "server_time") val serverTime: String? = null,
     @Json(name = "winner_id") val winnerId: String? = null,
     val creator: RoomUserSummaryDto = RoomUserSummaryDto(),
     val participants: List<RoomParticipantDto> = emptyList(),
     @Json(name = "created_at") val createdAt: String = ""
+)
+
+data class RoomConversationDto(
+    @Json(name = "room_id") val roomId: String = "",
+    @Json(name = "conversation_id") val conversationId: String = "",
+    val title: String = ""
 )
 
 data class CreateRaceRoomRequest(

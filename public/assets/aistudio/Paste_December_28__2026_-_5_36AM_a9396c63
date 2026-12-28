@@ -1,0 +1,851 @@
+# MASTER IMPLEMENTATION DIRECTIVE — WALKING TOGETHER
+# REAL MULTIPLAYER RACING, AUTOMATIC MULTI-DEVICE START, LIVE GPS, PORTAL GROUP CHAT, AND COMPLETE END-TO-END REPAIR
+
+## 0. CRITICAL INSTRUCTION — READ BEFORE MODIFYING ANYTHING
+
+This is the definitive implementation task for the Walking Together Android application.
+
+Previous attempts to implement multiplayer racing have not delivered the required real-world functionality.
+
+The application can display a portal, allow multiple users to join, and show Ready states, but the actual multiplayer race does not reliably start and run on all participating Android devices.
+
+I do NOT want another visual demonstration, frontend-only implementation, mock race, simulated opponent, fake progress indicator, or navigation-only solution.
+
+I require a genuinely working multiplayer racing system in which two, three, or four different users on separate physical Android phones participate in ONE shared, synchronized, server-authoritative race.
+
+The most important requirement is:
+
+**When the HOST presses START ONCE, EVERY eligible participant's Android phone must AUTOMATICALLY leave the lobby, enter the actual active race screen, initialize its own real GPS tracking, and participate in the SAME real multiplayer race.**
+
+No participant should need to press another button, refresh the screen, reopen the portal, or manually navigate to the race screen.
+
+The race must actually happen on every phone.
+
+The portal must also contain a persistent group chat that works before, during, and after the race.
+
+Do not declare completion until the required behavior is implemented and verified as far as the available environment permits.
+
+---
+
+# 1. FIRST: AUDIT THE ENTIRE EXISTING PROJECT
+
+Before making changes, inspect the existing Android and backend implementations.
+
+Do not assume that previous implementation reports were correct.
+
+Inspect the actual source code, database schema, API contracts, Socket.IO events, Android navigation, GPS services, and tests.
+
+The project includes:
+
+- Android application.
+- NestJS backend.
+- PostgreSQL.
+- Prisma ORM.
+- Redis.
+- Socket.IO.
+- LiveKit.
+- JWT authentication.
+- Existing social and messaging functionality.
+- Existing anti-cheat logic.
+- Existing deployment configuration.
+
+Identify all disconnected, incomplete, mocked, duplicated, or incorrectly connected race implementations.
+
+Trace the entire lifecycle:
+
+Android Race UI
+→ ViewModel
+→ Repository
+→ Authenticated API Client
+→ NestJS Controller
+→ Authentication and Authorization Guards
+→ RaceRoomsService
+→ Prisma Transaction
+→ PostgreSQL
+→ Socket.IO Server
+→ Authorized Socket.IO Room
+→ Every Participant's Android Device
+→ Android Event Listener
+→ Automatic Navigation
+→ Foreground GPS Tracking Service
+→ Telemetry Submission
+→ Server Validation
+→ Database Persistence
+→ Live Participant Updates
+→ Final Results.
+
+Produce an internal root-cause analysis and fix the actual problems.
+
+Do not merely add more code on top of broken implementations.
+
+---
+
+# 2. SIMPLIFY THE RACE SECTION TO EXACTLY TWO MODES
+
+The Race section must have only these two main modes:
+
+## A. PORTAL RACE — REAL MULTIPLAYER
+
+This is the only multiplayer race entry point.
+
+Users create and join a shared portal for a real race involving 2–4 registered participants.
+
+Remove or consolidate redundant race entry points such as separate Challenge, Friendly Race, and other competing race modes.
+
+Do not remove the underlying functionality required by the actual portal race.
+
+## B. SOLO RUN — REAL INDIVIDUAL TRACKING
+
+A user can start an individual walking/running session without joining a portal.
+
+Solo Run must use real GPS tracking, real elapsed time, real distance calculation, and persistent backend results.
+
+Do not use mock or simulated progress.
+
+Do not remove unrelated application features.
+
+---
+
+# 3. PORTAL CREATION AND PARTICIPANT MANAGEMENT
+
+A registered user creates a Portal Race.
+
+The creator automatically becomes the HOST.
+
+The portal must have:
+
+- A unique room ID.
+- A room name.
+- A capacity of 2–4 participants.
+- A real participant list.
+- Authenticated participant identities.
+- Actual connection states.
+- Ready/Not Ready states.
+- Race type and duration.
+- Room visibility and privacy settings.
+- A persistent group chat.
+- A host-only Start Race control.
+- An authoritative race status.
+
+Other eligible registered users must be able to:
+
+- Discover authorized public portals.
+- Join the exact same portal.
+- Join through invitations or the existing supported invitation mechanisms.
+- See all current participants.
+- See their readiness and connection states.
+- Leave a portal according to its rules.
+
+The portal must never display fabricated users or placeholder participants.
+
+The participant count must come from the backend.
+
+The same portal must have the same room ID on every participant's device.
+
+Preserve existing friend, blocking, privacy, and invitation rules.
+
+---
+
+# 4. THE MOST IMPORTANT FEATURE: ONE HOST STARTS, ALL PHONES AUTOMATICALLY ENTER THE RACE
+
+This requirement is mandatory and must be implemented completely.
+
+Example:
+
+- Phone A creates a portal and becomes HOST.
+- Phone B joins.
+- Phone C joins.
+- Phone D joins, if available.
+- All participants become Ready.
+- Phone A presses Start Race once.
+
+Immediately after the backend successfully accepts the start request:
+
+- Phone A automatically leaves the lobby and enters the active race screen.
+- Phone B automatically leaves the lobby and enters the same active race screen.
+- Phone C automatically leaves the lobby and enters the same active race screen.
+- Phone D automatically leaves the lobby and enters the same active race screen.
+
+This automatic transition must happen on ALL participating devices.
+
+**It is unacceptable if only the host enters the race while other participants remain in the lobby.**
+
+**It is unacceptable if other participants must manually press Start or navigate to the race screen.**
+
+**It is unacceptable if the app merely displays a race screen without starting real tracking.**
+
+One authorized host action must initiate one shared race for all eligible participants.
+
+## 4.1 Authoritative start process
+
+When the host presses Start:
+
+1. Android sends an authenticated start request to the backend.
+2. The backend verifies that the requesting user is the actual room host.
+3. The backend verifies the room status.
+4. The backend verifies participant membership and readiness.
+5. The backend verifies that the room has an eligible participant count.
+6. The backend prevents duplicate or concurrent starts.
+7. The backend atomically creates or activates exactly one race session.
+8. The backend assigns a shared race session ID.
+9. The backend establishes an authoritative countdown and start timestamp.
+10. The backend broadcasts the race-start event to every authorized participant.
+11. Every connected Android device receives the event.
+12. Every device automatically navigates into the active race screen.
+13. Every device initializes its own GPS tracking for the same race session.
+
+The backend, not local Android state, must determine whether the race has actually started.
+
+Use the existing valid state model where possible:
+
+WAITING_FOR_PLAYERS
+→ FULL
+→ READY
+→ COUNTDOWN
+→ IN_PROGRESS
+→ COMPLETED
+
+Do not introduce conflicting state machines or duplicate race-session models unnecessarily.
+
+## 4.2 Automatic navigation on every Android device
+
+Implement the complete Android event-handling flow.
+
+Every participant's device must:
+
+- Maintain authenticated Socket.IO connectivity.
+- Join the correct authorized portal room.
+- Subscribe to the correct race lifecycle events.
+- Receive the authoritative start event.
+- Validate the room ID and race session ID.
+- Navigate automatically to the active race screen.
+- Initialize the correct participant's tracking session.
+- Avoid duplicate navigation and duplicate tracking initialization.
+
+Do not implement automatic navigation only on the host's device.
+
+The host and every participant must use the same event-driven lifecycle.
+
+## 4.3 Reliable event delivery and state recovery
+
+Do not assume that emitting a Socket.IO event guarantees delivery.
+
+Implement:
+
+- Correct authenticated Socket.IO room membership.
+- Reliable event handling.
+- Appropriate acknowledgements.
+- Duplicate event protection.
+- Reconnection handling.
+- Missed-event recovery.
+- Authoritative state reconciliation.
+
+If a participant misses the initial start event because of temporary connectivity problems, the Android application must fetch the current room and race session state from the backend.
+
+If the backend confirms that the race is already active and the participant is eligible, the application must automatically enter the correct active race screen and initialize or resume the correct tracking session.
+
+A reconnect must never accidentally create another race session or restart the countdown.
+
+---
+
+# 5. A REAL SHARED RACE — NOT A SIMULATED FRONTEND
+
+All devices must participate in the same actual backend race session.
+
+Every participant must have:
+
+- The same portal ID.
+- The same race session ID.
+- The same authoritative race start timestamp.
+- The same race status.
+- Their own authenticated participant identity.
+- Their own independent GPS tracking.
+- Their own independently validated telemetry.
+- Their own persisted race result.
+
+The active race screen must show actual server-backed participant information.
+
+Display real participant progress, not fake opponent cards or hardcoded distances.
+
+The race must remain synchronized across devices.
+
+A local UI transition to IN_PROGRESS does not prove that a real race has started.
+
+The backend must confirm the session.
+
+---
+
+# 6. REAL GPS TRACKING ON EVERY DEVICE
+
+Each Android phone must independently initialize real location tracking when the shared race starts.
+
+Use the existing appropriate Android location and foreground-service architecture.
+
+Inspect and correctly implement:
+
+- Runtime location permissions.
+- Background behavior where supported.
+- Foreground service requirements.
+- Location updates.
+- GPS accuracy checks.
+- Tracking lifecycle.
+- App backgrounding.
+- Screen transitions.
+- Process recreation and recovery where supported.
+- Battery and location-service error handling.
+
+Collect actual telemetry:
+
+- Latitude.
+- Longitude.
+- GPS sample timestamp.
+- Actual distance travelled.
+- Elapsed time.
+- Validated distance.
+- Average speed where valid.
+- Tracking quality.
+- Steps where supported.
+
+Each participant submits their own authenticated telemetry.
+
+The backend must associate telemetry with the correct authenticated user and race session.
+
+Never allow one participant to submit progress for another participant.
+
+The server must validate incoming telemetry and preserve existing anti-cheat protections.
+
+The app must not fabricate GPS coordinates, distance, speed, steps, participant progress, or completed results.
+
+If GPS is unavailable or permission is denied, display an honest error.
+
+If network communication fails, preserve the correct session state and use a safe recovery strategy. Do not silently display fake live progress.
+
+---
+
+# 7. LIVE MULTIPLAYER PROGRESS
+
+All connected participants must receive actual participant progress updates.
+
+The active race screen should show, for every participant:
+
+- Participant name.
+- Connection state.
+- Race status.
+- Actual validated distance.
+- Elapsed time.
+- Other available verified statistics.
+
+Updates must be based on actual server-validated participant telemetry.
+
+The backend must broadcast the appropriate updates to authorized participants.
+
+Do not broadcast fabricated progress.
+
+Do not assume that two phones showing the same static values means synchronization is working.
+
+Verify that movement on one phone produces the corresponding real server-backed update on the other phone.
+
+---
+
+# 8. PERSISTENT GROUP CHAT INSIDE EVERY PORTAL
+
+This is a mandatory part of the Portal Race experience.
+
+Every portal must have its own shared group chat for its authorized participants.
+
+For 2, 3, or 4 participants, everyone must be able to communicate in the same group.
+
+The portal interface must include a clearly accessible Chat button or chat panel.
+
+The same group chat must remain available:
+
+- While waiting in the lobby.
+- While participants become Ready.
+- During the countdown.
+- During the actual race.
+- After race completion.
+
+## Chat requirements
+
+- Real-time message delivery through the existing Socket.IO architecture.
+- Persistent message storage in PostgreSQL.
+- Correct portal/race room association.
+- Correct authenticated sender identity.
+- Message timestamps.
+- Message history.
+- Pagination.
+- Recovery of missed messages after reconnection.
+- Authorization for all participants.
+- Blocking and privacy enforcement.
+- Rejection of unauthorized users.
+- Duplicate-message protection where appropriate.
+
+Messages must be delivered to all authorized participants in the same portal.
+
+Starting the race must not disconnect, replace, or break the chat connection.
+
+Reuse the existing chat and conversation architecture where appropriate.
+
+Do not build a fake local-only chat or an unrelated group conversation that merely looks connected to the portal.
+
+If a dedicated portal conversation is required, create and associate it securely with the portal's actual room ID.
+
+Test sending messages in both directions while the race is actively running.
+
+---
+
+# 9. REAL RACE COMPLETION AND PERSISTENT RESULTS
+
+When the race finishes, each participant's actual result must be submitted and processed.
+
+The backend must:
+
+- Validate final telemetry.
+- Calculate or verify the actual result.
+- Associate it with the correct participant.
+- Persist the result.
+- Prevent duplicate completion.
+- Update the race session.
+- Broadcast completion to authorized participants.
+- Handle disconnects and participants who do not finish.
+- Preserve results after the application is closed.
+
+The results screen must display actual persisted backend records.
+
+Do not display a successful completion state before the backend confirms the result.
+
+Do not allow the host to fabricate another participant's result.
+
+Ensure the same completed race and its results are visible after reopening the application.
+
+---
+
+# 10. SOLO RUN — COMPLETE REAL IMPLEMENTATION
+
+Solo Run must work independently of Portal Race.
+
+Required behavior:
+
+1. User starts a solo session.
+2. Android initializes real GPS tracking.
+3. Actual distance and elapsed time are recorded.
+4. Tracking continues according to supported foreground-service behavior.
+5. The user can pause/resume/finish if supported by the existing product design.
+6. Final telemetry is submitted.
+7. The backend validates and stores the result.
+8. The application displays the real persisted result.
+9. The session can be recovered after supported interruptions.
+
+Do not use fake GPS, mock distance, simulated movement, or hardcoded completion data.
+
+---
+
+# 11. INVESTIGATE AND FIX THE PREVIOUS READY-BUT-CANNOT-START FAILURE
+
+The previous two-phone test showed:
+
+- Both users entered the same portal.
+- Both users became Ready.
+- The host could not successfully initiate a real synchronized race.
+- The other phone did not automatically enter a real active race.
+- The actual race did not reliably run.
+
+Do not assume this is just a missing button.
+
+Inspect the exact root cause.
+
+Investigate all of the following:
+
+### Backend
+- Host identity.
+- Participant membership.
+- Participant readiness.
+- Room capacity.
+- Room state transitions.
+- Race session creation.
+- Prisma transactions.
+- Concurrency and idempotency.
+- API validation.
+- Authentication.
+- Authorization.
+- Telemetry persistence.
+- Final result persistence.
+
+### Socket.IO
+- Authentication.
+- Room membership.
+- Correct portal IDs.
+- Event names.
+- Payload compatibility.
+- Event ordering.
+- Acknowledgements.
+- Missed events.
+- Reconnection.
+- Unauthorized event access.
+
+### Android
+- API request construction.
+- ViewModel state.
+- Repository behavior.
+- Socket.IO listeners.
+- Event registration timing.
+- Automatic navigation.
+- Duplicate navigation.
+- Race session initialization.
+- GPS service startup.
+- Foreground service permissions.
+- Background behavior.
+- Network failure handling.
+- Session restoration.
+
+### Chat
+- Portal conversation association.
+- Message persistence.
+- Socket.IO channels.
+- Membership authorization.
+- Message delivery during IN_PROGRESS.
+- Reconnection and history recovery.
+
+Find the actual root cause and fix it permanently.
+
+Do not weaken security or bypass validation to make the Start button appear to work.
+
+---
+
+# 12. SECURITY, AUTHENTICATION, AND PRIVACY
+
+Preserve the existing security architecture.
+
+Requirements:
+
+- Only authenticated eligible users can participate in registered-user multiplayer races.
+- Only the actual host can start the portal race.
+- Participants can only submit their own telemetry.
+- Unauthorized users cannot access private portal data.
+- Unauthorized users cannot read or send portal messages.
+- Existing block and privacy rules remain effective.
+- Socket.IO authorization must be enforced server-side.
+- JWT validation must remain active.
+- Race state transitions must be validated server-side.
+- Existing anti-cheat checks must remain effective.
+
+Do not expose secrets, credentials, signing keys, or private environment configuration.
+
+Do not hardcode secrets in Android code.
+
+---
+
+# 13. REMOVE FAKE AND REDUNDANT RACE IMPLEMENTATIONS
+
+Audit the complete production codebase for:
+
+- Fake leaderboard users.
+- Mock race participants.
+- Hardcoded race results.
+- Fake invite codes.
+- Simulated race progress.
+- Fake GPS data.
+- Artificial countdown completion.
+- Placeholder API responses.
+- Local-only race sessions presented as real backend sessions.
+- Demo chat messages.
+- Mock opponents.
+- Duplicate race entry points.
+- Old race implementations that conflict with the new portal lifecycle.
+
+Remove or disable fake production behavior.
+
+Do not remove legitimate test fixtures from automated tests.
+
+Do not display test fixtures or demo data in production.
+
+If a backend operation fails, display the actual failure rather than a false success.
+
+---
+
+# 14. PRESERVE ALL EXISTING WORKING APPLICATION FEATURES
+
+Do not redesign or remove unrelated parts of Walking Together.
+
+Preserve:
+
+- Existing application ID.
+- Existing release signing configuration.
+- Existing authentication and guest-mode architecture where appropriate.
+- User profiles.
+- Usernames.
+- Friend codes.
+- Friends.
+- Blocking and privacy controls.
+- Existing direct messages.
+- Existing group chats.
+- Notifications.
+- LiveKit audio and video calls.
+- Socket.IO infrastructure.
+- Anti-cheat protections.
+- Existing localization.
+- Existing navigation and adaptive layout.
+- Existing working backend features.
+
+The Race section should be simplified to Portal Race and Solo Run, but unrelated social and communication functionality must remain intact.
+
+---
+
+# 15. PROJECT AND DATABASE SAFETY
+
+Keep the existing technology stack:
+
+- Android.
+- NestJS.
+- PostgreSQL.
+- Prisma.
+- Redis.
+- Socket.IO.
+- LiveKit.
+
+Do not reintroduce Firebase runtime dependencies.
+
+Do not restore profile photos, avatar uploads, or profile-media storage.
+
+Do not reset the production database.
+
+Do not delete existing migrations.
+
+Do not perform destructive schema changes unless strictly necessary, fully justified, backed up, and explicitly reviewed.
+
+Preserve existing user and race data.
+
+If a database migration is necessary:
+
+1. Inspect the current schema.
+2. Explain why the migration is required.
+3. Make the migration backward-compatible where possible.
+4. Preserve existing records.
+5. Test it against the current schema.
+6. Verify migration status afterward.
+
+Do not change production secrets.
+
+---
+
+# 16. AUTOMATED TESTS — TEST THE COMPLETE LIFECYCLE
+
+Implement or repair automated tests covering:
+
+1. Host creates a portal.
+2. Second participant joins.
+3. Third and fourth participants can join within capacity.
+4. All participants are correctly represented.
+5. Participants become Ready.
+6. An unready participant prevents an invalid start.
+7. A non-host cannot start the race.
+8. The host can start a valid race.
+9. Exactly one race session is created.
+10. All eligible participants receive the same authoritative start event.
+11. Each participant has the correct race session ID.
+12. Every participant can submit independent telemetry.
+13. Telemetry is associated with the correct user.
+14. Unauthorized telemetry is rejected.
+15. Live progress reaches all authorized participants.
+16. Portal group chat works before the race.
+17. Portal group chat works during countdown.
+18. Portal group chat works during IN_PROGRESS.
+19. Portal chat history survives reconnection.
+20. Unauthorized users cannot access portal messages.
+21. Duplicate start requests do not create multiple sessions.
+22. Duplicate completion requests do not create duplicate results.
+23. Disconnect and reconnect restore the active race.
+24. A participant who misses the initial start event recovers the active session.
+25. Final results persist in PostgreSQL.
+26. Solo Run tracks and persists a real session.
+27. Existing chat, authentication, and social tests remain passing.
+
+Use backend integration tests and Android integration tests where appropriate.
+
+Mock-based unit tests are useful but do NOT prove real multi-device synchronization.
+
+Do not claim physical-device acceptance based on mocked Socket.IO events.
+
+---
+
+# 17. MANDATORY PHYSICAL AND END-TO-END ACCEPTANCE TEST
+
+The following test is the actual definition of success.
+
+Use the production backend or an explicitly configured real test environment, two to four physical Android phones, and different registered accounts.
+
+## Two-phone test
+
+PHONE A:
+- Install the newly built application.
+- Sign in with account A.
+- Create a Portal Race.
+- Confirm that account A is the HOST.
+
+PHONE B:
+- Install the same build.
+- Sign in with account B.
+- Find and join the exact same portal.
+
+Then perform this exact sequence:
+
+1. Both phones show the same portal ID.
+2. Both phones show the same two participants.
+3. Both phones display correct readiness.
+4. Both participants mark themselves Ready.
+5. Phone A presses Start Race exactly once.
+6. Phone A automatically enters the actual active race screen.
+7. Phone B automatically enters the actual active race screen without pressing anything.
+8. Both devices show the same backend-confirmed race session ID.
+9. Both devices receive the same authoritative countdown and start time.
+10. Both devices initialize independent real GPS tracking.
+11. Walk or run with both devices.
+12. Verify independent real GPS telemetry.
+13. Verify server-backed distance and progress updates between phones.
+14. Send a chat message from Phone A during the active race.
+15. Verify Phone B receives it.
+16. Send a chat message from Phone B during the active race.
+17. Verify Phone A receives it.
+18. Complete the race.
+19. Verify actual results are persisted in PostgreSQL.
+20. Close and reopen the app.
+21. Verify the completed results are still available.
+
+Repeat with three and four participants where possible.
+
+## Strict acceptance rules
+
+The test FAILS if:
+
+- Only the host enters the race.
+- Any eligible participant remains in the lobby.
+- A participant must manually open the race screen.
+- The race is only a frontend state.
+- GPS does not start on every phone.
+- The devices use different race session IDs.
+- Participant progress is simulated.
+- The portal chat stops working during the race.
+- Results are not persisted.
+- The app falsely reports success.
+
+If physical devices are unavailable, clearly identify the remaining verification gap.
+
+Never invent device-test results.
+
+---
+
+# 18. RELEASE AND GITHUB REQUIREMENTS
+
+After implementation:
+
+- Run all relevant Android tests.
+- Run all backend tests.
+- Run integration tests.
+- Run build checks.
+- Verify Prisma schema and migration status.
+- Check for fake production race data.
+- Check logs for race lifecycle errors.
+- Check the API health endpoint.
+- Check Socket.IO connectivity and event handling.
+- Verify the final application uses the correct production API URL.
+- Preserve the existing application ID and signing configuration.
+
+Save the completed changes to the existing GitHub repository and the correct branch.
+
+Do not claim that GitHub has been updated unless the commit and push are actually confirmed.
+
+Do not create a release APK until the implementation and available verification steps have passed.
+
+---
+
+# 19. DO NOT STOP AT PARTIAL SUCCESS
+
+This is an implementation and repair task, not a proposal.
+
+Do not stop after:
+
+- Adding a Start button.
+- Changing the frontend.
+- Creating a new race screen.
+- Adding Socket.IO event names without verifying the full flow.
+- Making the host navigate to the race screen.
+- Making the backend return a successful response.
+- Making unit tests pass.
+- Making the project compile.
+- Displaying fake progress.
+
+Continue investigating and fixing all known defects within this race lifecycle.
+
+If one fix exposes another defect, fix that defect too.
+
+Do not silently skip failed tests.
+
+Do not hide errors.
+
+Do not weaken security to make the demonstration work.
+
+If an external dependency, unavailable device, or infrastructure limitation prevents final verification, document it precisely and complete every implementation and automated verification step still possible.
+
+Do not falsely report the task as complete.
+
+---
+
+# 20. FINAL REPORT — EVIDENCE, NOT CLAIMS
+
+Provide a complete final report with:
+
+1. Exact root cause of the previous multiplayer failure.
+2. Why the other participant's phone did not automatically enter the race.
+3. Why the previous Ready → Start flow failed.
+4. Exact Android files changed.
+5. Exact backend files changed.
+6. Socket.IO events and payloads implemented.
+7. Automatic navigation and recovery behavior.
+8. GPS tracking implementation.
+9. Portal group chat implementation.
+10. Database and Prisma changes.
+11. Tests actually executed.
+12. Build results.
+13. GitHub commit and push status.
+14. Two-phone physical acceptance results.
+15. Three/four-phone test results, if performed.
+16. Remaining limitations, if any.
+
+Clearly separate:
+- Implemented.
+- Automated-tested.
+- Backend-verified.
+- Physically tested.
+- Not yet verified.
+
+Do not use the word COMPLETE unless the acceptance criteria have actually been satisfied.
+
+# FINAL NON-NEGOTIABLE ACCEPTANCE CONDITION
+
+The project is not finished until this exact behavior works:
+
+A HOST creates a portal with 2–4 eligible participants.
+
+All participants join the same real portal and become Ready.
+
+The HOST presses Start ONCE.
+
+EVERY participant's separate physical Android phone AUTOMATICALLY leaves the lobby and enters the SAME REAL ACTIVE MULTIPLAYER RACE.
+
+Every device independently starts real GPS tracking.
+
+Every device sends its own authenticated telemetry.
+
+Every participant receives actual server-backed progress from the others.
+
+All participants can exchange persistent group chat messages inside that same portal while the race is running.
+
+The backend stores the actual race session, telemetry, and final results.
+
+The application can recover the correct active session after a supported interruption.
+
+**DO NOT REPLACE THIS REQUIREMENT WITH A FRONTEND DEMONSTRATION.**
+
+**DO NOT STOP WHILE KNOWN CODE DEFECTS PREVENT THIS BEHAVIOR.**
+
+**THE REAL TWO-PHONE MULTIPLAYER RACE IS THE PRIMARY DELIVERABLE.**

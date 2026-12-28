@@ -44,6 +44,23 @@ export class RaceRoomsController {
     return { success: true, data };
   }
 
+  @Get('race-rooms/active')
+  @ApiOperation({ summary: 'Get the authenticated user active COUNTDOWN or IN_PROGRESS race room for reconnect recovery' })
+  async getActiveRoom(@CurrentUser() user: AuthenticatedUser) {
+    const data = await this.raceRooms.getActiveRoomForUser(user.id);
+    return { success: true, data };
+  }
+
+  @Get('race-rooms/:roomId/conversation')
+  @ApiOperation({ summary: 'Get or initialize the persistent GROUP conversation linked to a race room' })
+  async getRoomConversation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('roomId', ParseUUIDPipe) roomId: string,
+  ) {
+    const data = await this.raceRooms.ensureRoomConversation(user.id, roomId);
+    return { success: true, data };
+  }
+
   @Get('race-rooms/:roomId')
   @ApiOperation({ summary: 'Get race room details and live participant state' })
   async getRoom(
@@ -117,7 +134,7 @@ export class RaceRoomsController {
   @UseGuards(NonGuestGuard)
   @HttpCode(HttpStatus.OK)
   @Post('race-rooms/:roomId/start')
-  @ApiOperation({ summary: 'Creator starts countdown early when at least 2 players joined' })
+  @ApiOperation({ summary: 'Host starts race countdown when at least 2 players joined and all participants are ready' })
   async startEarly(
     @CurrentUser() user: AuthenticatedUser,
     @Param('roomId', ParseUUIDPipe) roomId: string,

@@ -9,6 +9,8 @@ import {
 } from '@nestjs/common';
 import {
   AntiCheatRiskLevel,
+  ConversationRole,
+  ConversationType,
   EvidenceReviewStatus,
   FriendshipStatus,
   NotificationType,
@@ -162,6 +164,110 @@ export class RaceRoomsService {
     return rooms.map((r) => this.formatRoom(r));
   }
 
+  async getActiveRoomForUser(userId: string) {
+    const room = await this.prisma.raceRoom.findFirst({
+      where: {
+        status: {
+          in: [RaceRoomStatus.COUNTDOWN, RaceRoomStatus.IN_PROGRESS],
+        },
+        participants: {
+          some: { userId, leftAt: null },
+        },
+      },
+      include: ROOM_INCLUDE,
+      orderBy: { updatedAt: 'desc' },
+    });
+    return room ? this.formatRoom(room) : null;
+  }
+
+  async ensureRoomConversation(viewerId: string, roomId: string) {
+    const room = await this.prisma.raceRoom.findUnique({
+      where: { id: roomId },
+      include: {
+        participants: { select: { userId: true, role: true, leftAt: true } },
+      },
+    });
+    if (!room) {
+      throw new NotFoundException('Race room not found.');
+    }
+
+    const isMember = room.participants.some((p) => p.userId === viewerId);
+    if (!isMember) {
+      throw new ForbiddenException('Only race room participants can access the portal chat.');
+    }
+
+    if (room.conversationId) {
+      // Ensure caller is registered as a member in case of pre-existing state
+      await this.prisma.conversationMember?.upsert?.({
+        where: {
+          conversationId_userId: {
+            conversationId: room.conversationId,
+            userId: viewerId,
+          },
+        },
+        create: {
+          conversationId: room.conversationId,
+          userId: viewerId,
+          role: room.creatorId === viewerId ? ConversationRole.OWNER : ConversationRole.MEMBER,
+        },
+        update: {},
+      });
+      return {
+        room_id: room.id,
+        conversation_id: room.conversationId,
+        title: room.roomName,
+      };
+    }
+
+    const conversationId = await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT "id" FROM "race_rooms" WHERE "id" = ${roomId}::uuid FOR UPDATE`;
+      }
+      const locked = await tx.raceRoom.findUnique({
+        where: { id: roomId },
+        include: { participants: { where: { leftAt: null } } },
+      });
+      if (!locked) {
+        throw new NotFoundException('Race room not found.');
+      }
+      if (locked.conversationId) {
+        return locked.conversationId;
+      }
+
+      const memberUserIds = Array.from(
+        new Set([locked.creatorId, viewerId, ...locked.participants.map((p) => p.userId)]),
+      );
+      const conv = await tx.conversation.create({
+        data: {
+          type: ConversationType.GROUP,
+          title: locked.roomName,
+          description: 'Portal race group chat',
+          creatorId: locked.creatorId,
+          members: {
+            createMany: {
+              data: memberUserIds.map((uid) => ({
+                userId: uid,
+                role: uid === locked.creatorId ? ConversationRole.OWNER : ConversationRole.MEMBER,
+              })),
+              skipDuplicates: true,
+            },
+          },
+        },
+      });
+      await tx.raceRoom.update({
+        where: { id: roomId },
+        data: { conversationId: conv.id },
+      });
+      return conv.id;
+    });
+
+    return {
+      room_id: room.id,
+      conversation_id: conversationId,
+      title: room.roomName,
+    };
+  }
+
   async getRoom(viewerId: string, roomId: string) {
     const room = await this.prisma.raceRoom.findUnique({
       where: { id: roomId },
@@ -201,29 +307,52 @@ export class RaceRoomsService {
       inviteCode = generateShortCode('RM', 6);
     }
 
-    const created = await this.prisma.raceRoom.create({
-      data: {
-        creatorId,
-        roomName: dto.room_name.trim(),
-        raceType,
-        durationMinutes,
-        capacity,
-        visibility,
-        inviteOnly,
-        status: RaceRoomStatus.WAITING_FOR_PLAYERS,
-        inviteCode,
-        countdownSeconds: COUNTDOWN_SECONDS,
-        expiresAt: new Date(Date.now() + ROOM_WAIT_TTL_MS),
-        participants: {
-          create: {
-            userId: creatorId,
-            role: RaceParticipantRole.CREATOR,
-            isReady: false,
-            isConnected: true,
+    const roomName = dto.room_name.trim();
+    const created = await this.prisma.$transaction(async (tx) => {
+      let conversationId: string | null = null;
+      if (tx?.conversation?.create) {
+        const conv = await tx.conversation.create({
+          data: {
+            type: ConversationType.GROUP,
+            title: roomName,
+            description: 'Portal race group chat',
+            creatorId,
+            members: {
+              create: {
+                userId: creatorId,
+                role: ConversationRole.OWNER,
+              },
+            },
+          },
+        });
+        conversationId = conv.id;
+      }
+
+      return tx.raceRoom.create({
+        data: {
+          creatorId,
+          roomName,
+          raceType,
+          durationMinutes,
+          capacity,
+          visibility,
+          inviteOnly,
+          status: RaceRoomStatus.WAITING_FOR_PLAYERS,
+          inviteCode,
+          conversationId,
+          countdownSeconds: COUNTDOWN_SECONDS,
+          expiresAt: new Date(Date.now() + ROOM_WAIT_TTL_MS),
+          participants: {
+            create: {
+              userId: creatorId,
+              role: RaceParticipantRole.CREATOR,
+              isReady: false,
+              isConnected: true,
+            },
           },
         },
-      },
-      include: ROOM_INCLUDE,
+        include: ROOM_INCLUDE,
+      });
     });
 
     const formatted = this.formatRoom(created);
@@ -368,28 +497,72 @@ export class RaceRoomsService {
         });
       }
 
+      // Keep persistent portal group chat membership synchronized
+      let conversationId = room.conversationId ?? null;
+      if (!conversationId && tx?.conversation?.create) {
+        const existingMemberIds = Array.from(
+          new Set([room.creatorId, userId, ...room.participants.map((p) => p.userId)]),
+        );
+        const conv = await tx.conversation.create({
+          data: {
+            type: ConversationType.GROUP,
+            title: room.roomName,
+            description: 'Portal race group chat',
+            creatorId: room.creatorId,
+            members: {
+              createMany: {
+                data: existingMemberIds.map((uid) => ({
+                  userId: uid,
+                  role: uid === room.creatorId ? ConversationRole.OWNER : ConversationRole.MEMBER,
+                })),
+                skipDuplicates: true,
+              },
+            },
+          },
+        });
+        conversationId = conv.id;
+      } else if (conversationId && tx?.conversationMember?.upsert) {
+        await tx.conversationMember.upsert({
+          where: {
+            conversationId_userId: {
+              conversationId,
+              userId,
+            },
+          },
+          create: {
+            conversationId,
+            userId,
+            role: ConversationRole.MEMBER,
+          },
+          update: {},
+        });
+      }
+
       const newCount = room.participants.length + 1;
       const nextStatus =
         newCount >= room.capacity ? RaceRoomStatus.FULL : RaceRoomStatus.WAITING_FOR_PLAYERS;
 
       await tx.raceRoom.update({
         where: { id: roomId },
-        data: { status: nextStatus },
+        data: {
+          status: nextStatus,
+          ...(conversationId && !room.conversationId ? { conversationId } : {}),
+        },
       });
 
       return tx.raceRoom.findUnique({ where: { id: roomId }, include: ROOM_INCLUDE });
     });
 
     const formatted = this.formatRoom(joined!);
-    this.realtime?.emitToRaceRoom(roomId, 'race:room:joined', {
+    this.emitToRoomAndParticipants(formatted, 'race:room:joined', {
       room_id: roomId,
       user_id: userId,
       room: formatted,
     });
-    this.realtime?.emitToRaceRoom(roomId, 'race:room:updated', formatted);
+    this.emitToRoomAndParticipants(formatted, 'race:room:updated', formatted);
     this.emitToPortalIfPublic(formatted, 'race:room:updated', formatted);
     if (formatted.status === RaceRoomStatus.FULL) {
-      this.realtime?.emitToRaceRoom(roomId, 'race:room:full', formatted);
+      this.emitToRoomAndParticipants(formatted, 'race:room:full', formatted);
     }
     return formatted;
   }
@@ -439,6 +612,11 @@ export class RaceRoomsService {
       });
 
       const remaining = room.participants.filter((p) => p.userId !== userId);
+      if (room.conversationId && tx?.conversationMember?.deleteMany) {
+        await tx.conversationMember.deleteMany({
+          where: { conversationId: room.conversationId, userId },
+        });
+      }
       if (remaining.length === 0) {
         await tx.raceRoom.update({
           where: { id: roomId },
@@ -460,12 +638,20 @@ export class RaceRoomsService {
             where: { id: remaining[0].id },
             data: { role: RaceParticipantRole.CREATOR },
           });
+          if (room.conversationId && tx?.conversationMember?.updateMany) {
+            await tx.conversationMember.updateMany({
+              where: { conversationId: room.conversationId, userId: newCreatorId },
+              data: { role: ConversationRole.OWNER },
+            });
+          }
         }
+        const remainingAllReady =
+          remaining.length >= 2 && remaining.every((p) => p.isReady);
         await tx.raceRoom.update({
           where: { id: roomId },
           data: {
             creatorId: newCreatorId,
-            status: RaceRoomStatus.WAITING_FOR_PLAYERS,
+            status: remainingAllReady ? RaceRoomStatus.READY : RaceRoomStatus.WAITING_FOR_PLAYERS,
             countdownStartedAt: null,
           },
         });
@@ -475,16 +661,21 @@ export class RaceRoomsService {
     });
 
     const formatted = this.formatRoom(result!);
-    this.realtime?.emitToRaceRoom(roomId, 'race:room:left', {
+    this.emitToRoomAndParticipants(formatted, 'race:room:left', {
+      room_id: roomId,
+      user_id: userId,
+      room: formatted,
+    });
+    this.realtime?.emitToUser(userId, 'race:room:left', {
       room_id: roomId,
       user_id: userId,
       room: formatted,
     });
     if (formatted.status === RaceRoomStatus.CANCELLED) {
-      this.realtime?.emitToRaceRoom(roomId, 'race:cancelled', formatted);
+      this.emitToRoomAndParticipants(formatted, 'race:cancelled', formatted);
       this.emitToPortalIfPublic(formatted, 'race:cancelled', formatted);
     } else {
-      this.realtime?.emitToRaceRoom(roomId, 'race:room:updated', formatted);
+      this.emitToRoomAndParticipants(formatted, 'race:room:updated', formatted);
       this.emitToPortalIfPublic(formatted, 'race:room:updated', formatted);
     }
     return formatted;
@@ -530,19 +721,15 @@ export class RaceRoomsService {
       const isFull = refreshed.length >= room.capacity;
 
       let nextStatus = room.status;
-      let countdownStartedAt: Date | null = room.countdownStartedAt;
+      let countdownStartedAt: Date | null = null;
 
-      if (allReady && isFull) {
-        nextStatus = RaceRoomStatus.COUNTDOWN;
-        countdownStartedAt = new Date();
-      } else if (allReady) {
+      if (allReady) {
+        // Explicit host Start button transitions READY -> COUNTDOWN so the host controls the exact start
         nextStatus = RaceRoomStatus.READY;
       } else if (isFull) {
         nextStatus = RaceRoomStatus.FULL;
-        countdownStartedAt = null;
       } else {
         nextStatus = RaceRoomStatus.WAITING_FOR_PLAYERS;
-        countdownStartedAt = null;
       }
 
       await tx.raceRoom.update({
@@ -554,22 +741,14 @@ export class RaceRoomsService {
     });
 
     const formatted = this.formatRoom(updated!);
-    this.realtime?.emitToRaceRoom(roomId, 'race:room:ready', {
+    this.emitToRoomAndParticipants(formatted, 'race:room:ready', {
       room_id: roomId,
       user_id: userId,
       is_ready: isReady,
       room: formatted,
     });
-    this.realtime?.emitToRaceRoom(roomId, 'race:room:updated', formatted);
+    this.emitToRoomAndParticipants(formatted, 'race:room:updated', formatted);
     this.emitToPortalIfPublic(formatted, 'race:room:updated', formatted);
-
-    if (formatted.status === RaceRoomStatus.COUNTDOWN) {
-      this.realtime?.emitToRaceRoom(roomId, 'race:countdown', {
-        room_id: roomId,
-        countdown_seconds: formatted.countdown_seconds,
-        countdown_started_at: formatted.countdown_started_at,
-      });
-    }
 
     return formatted;
   }
@@ -585,10 +764,14 @@ export class RaceRoomsService {
       });
       if (!room) throw new NotFoundException('Race room not found.');
       if (room.creatorId !== userId) {
-        throw new ForbiddenException('Only the room creator can start the race early.');
+        throw new ForbiddenException('Only the room host can start the race.');
       }
       if (room.participants.length < 2) {
         throw new BadRequestException('At least 2 players are required to start.');
+      }
+      const unready = room.participants.filter((p) => !p.isReady);
+      if (unready.length > 0) {
+        throw new ConflictException('All joined participants must be ready before starting the race.');
       }
       const allowed: RaceRoomStatus[] = [
         RaceRoomStatus.WAITING_FOR_PLAYERS,
@@ -599,23 +782,27 @@ export class RaceRoomsService {
         throw new ConflictException(`Room cannot start from status ${room.status}.`);
       }
 
+      const countdownStartedAt = new Date();
       await tx.raceRoom.update({
         where: { id: roomId },
         data: {
           status: RaceRoomStatus.COUNTDOWN,
-          countdownStartedAt: new Date(),
+          countdownStartedAt,
         },
       });
       return tx.raceRoom.findUnique({ where: { id: roomId }, include: ROOM_INCLUDE });
     });
 
     const formatted = this.formatRoom(updated!);
-    this.realtime?.emitToRaceRoom(roomId, 'race:countdown', {
+    const countdownPayload = {
       room_id: roomId,
       countdown_seconds: formatted.countdown_seconds,
       countdown_started_at: formatted.countdown_started_at,
-    });
-    this.realtime?.emitToRaceRoom(roomId, 'race:room:updated', formatted);
+      server_time: formatted.server_time,
+      room: formatted,
+    };
+    this.emitToRoomAndParticipants(formatted, 'race:countdown', countdownPayload);
+    this.emitToRoomAndParticipants(formatted, 'race:room:updated', formatted);
     this.emitToPortalIfPublic(formatted, 'race:room:updated', formatted);
     return formatted;
   }
@@ -650,7 +837,7 @@ export class RaceRoomsService {
     });
 
     const formatted = this.formatRoom(updated);
-    this.realtime?.emitToRaceRoom(roomId, 'race:cancelled', formatted);
+    this.emitToRoomAndParticipants(formatted, 'race:cancelled', formatted);
     this.emitToPortalIfPublic(formatted, 'race:cancelled', formatted);
     return formatted;
   }
@@ -1107,22 +1294,26 @@ export class RaceRoomsService {
       }
     }
 
-    this.realtime?.emitToRaceRoom(roomId, 'race:participant:updated', {
-      room_id: roomId,
-      user_id: userId,
-      distance_meters: evalResult.disqualified
-        ? participant.validatedDistanceMeters
-        : evalResult.verifiedDistanceMeters,
-      steps: evalResult.disqualified ? participant.steps : evalResult.verifiedSteps,
-      calories: evalResult.disqualified
-        ? participant.calories
-        : evalResult.verifiedCalories,
-      avg_speed_kmh: avgSpeedKmh,
-      tracking_quality: evalResult.trackingQuality,
-      risk_level: evalResult.riskLevel,
-      disqualified: evalResult.disqualified,
-      disqualification_reason: evalResult.disqualificationReason,
-    });
+    this.emitToRoomAndParticipants(
+      { id: roomId, participants: room.participants.map((p) => ({ user_id: p.userId })) },
+      'race:participant:updated',
+      {
+        room_id: roomId,
+        user_id: userId,
+        distance_meters: evalResult.disqualified
+          ? participant.validatedDistanceMeters
+          : evalResult.verifiedDistanceMeters,
+        steps: evalResult.disqualified ? participant.steps : evalResult.verifiedSteps,
+        calories: evalResult.disqualified
+          ? participant.calories
+          : evalResult.verifiedCalories,
+        avg_speed_kmh: avgSpeedKmh,
+        tracking_quality: evalResult.trackingQuality,
+        risk_level: evalResult.riskLevel,
+        disqualified: evalResult.disqualified,
+        disqualification_reason: evalResult.disqualificationReason,
+      },
+    );
 
     return {
       accepted_count: acceptedCount,
@@ -1263,11 +1454,12 @@ export class RaceRoomsService {
         }
       }
 
+      const now = new Date();
       return tx.raceRoom.update({
         where: { id: roomId },
         data: {
           status: RaceRoomStatus.COMPLETED,
-          endedAt: room.endedAt ?? new Date(),
+          endedAt: room.endedAt && room.endedAt <= now ? room.endedAt : now,
           winnerId,
           statsApplied: true,
         },
@@ -1278,12 +1470,14 @@ export class RaceRoomsService {
     if (finalized) {
       await this.redis?.deleteByPrefix('leaderboards:');
       const results = await this.buildResultsPayload(roomId);
-      this.realtime?.emitToRaceRoom(roomId, 'race:finished', {
+      const formattedFinal = this.formatRoom(finalized);
+      this.emitToRoomAndParticipants(formattedFinal, 'race:finished', {
         room_id: roomId,
         winner_id: finalized.winnerId,
+        room: formattedFinal,
         results,
       });
-      this.emitToPortalIfPublic(finalized, 'race:finished', {
+      this.emitToPortalIfPublic(formattedFinal, 'race:finished', {
         room_id: roomId,
         winner_id: finalized.winnerId,
       });
@@ -1352,7 +1546,8 @@ export class RaceRoomsService {
         });
         if (!started) continue;
         const formatted = this.formatRoom(started);
-        this.realtime?.emitToRaceRoom(room.id, 'race:started', formatted);
+        this.emitToRoomAndParticipants(formatted, 'race:started', formatted);
+        this.emitToRoomAndParticipants(formatted, 'race:room:updated', formatted);
         this.emitToPortalIfPublic(formatted, 'race:room:updated', formatted);
         startedCount++;
       }
@@ -1375,11 +1570,15 @@ export class RaceRoomsService {
     const stale = await this.prisma.raceRoom.findMany({
       where: {
         status: {
-          in: [RaceRoomStatus.WAITING_FOR_PLAYERS, RaceRoomStatus.FULL],
+          in: [
+            RaceRoomStatus.WAITING_FOR_PLAYERS,
+            RaceRoomStatus.FULL,
+            RaceRoomStatus.READY,
+          ],
         },
         expiresAt: { lte: now },
       },
-      select: { id: true },
+      include: { participants: { where: { leftAt: null }, select: { userId: true } } },
     });
     for (const r of stale) {
       const updated = await this.prisma.raceRoom.update({
@@ -1387,11 +1586,15 @@ export class RaceRoomsService {
         data: { status: RaceRoomStatus.EXPIRED },
         select: { visibility: true, inviteOnly: true },
       });
-      this.realtime?.emitToRaceRoom(r.id, 'race:cancelled', {
-        room_id: r.id,
-        status: RaceRoomStatus.EXPIRED,
-        reason: 'Room expired while waiting for players.',
-      });
+      this.emitToRoomAndParticipants(
+        { id: r.id, participants: r.participants.map((p) => ({ user_id: p.userId })) },
+        'race:cancelled',
+        {
+          room_id: r.id,
+          status: RaceRoomStatus.EXPIRED,
+          reason: 'Room expired while waiting for players.',
+        },
+      );
       this.emitToPortalIfPublic(
         { visibility: updated.visibility, invite_only: updated.inviteOnly },
         'race:cancelled',
@@ -1462,11 +1665,13 @@ export class RaceRoomsService {
       invite_only: room.inviteOnly,
       status: room.status,
       invite_code: room.inviteCode,
+      conversation_id: room.conversationId ?? null,
       countdown_seconds: room.countdownSeconds,
       countdown_started_at: room.countdownStartedAt?.toISOString() ?? null,
       started_at: room.startedAt?.toISOString() ?? null,
       ended_at: room.endedAt?.toISOString() ?? null,
       expires_at: room.expiresAt.toISOString(),
+      server_time: new Date().toISOString(),
       winner_id: room.winnerId,
       creator: {
         id: room.creator.id,
@@ -1502,6 +1707,25 @@ export class RaceRoomsService {
       created_at: room.createdAt.toISOString(),
       updated_at: room.updatedAt.toISOString(),
     };
+  }
+
+  /**
+   * Emits an event to both the shared `race_room:${id}` channel AND each active
+   * participant's personal `user:${userId}` channel so no device misses start,
+   * countdown, or progress updates due to subscription race conditions.
+   */
+  private emitToRoomAndParticipants(
+    room: { id: string; participants: Array<{ user_id: string }> },
+    event: string,
+    payload: unknown,
+  ) {
+    this.realtime?.emitToRaceRoom(room.id, event, payload);
+    const seen = new Set<string>();
+    for (const p of room.participants) {
+      if (!p.user_id || seen.has(p.user_id)) continue;
+      seen.add(p.user_id);
+      this.realtime?.emitToUser(p.user_id, event, payload);
+    }
   }
 
   private emitToPortalIfPublic(

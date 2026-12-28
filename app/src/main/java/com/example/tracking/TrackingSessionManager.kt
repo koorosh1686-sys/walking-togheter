@@ -46,10 +46,17 @@ data class LiveTrackingState(
     val suspicionScore: Int = 0,
     val antiCheatStatus: AntiCheatStatus = AntiCheatStatus.VALID,
     val triggeredEvents: List<AntiCheatEvent> = emptyList(),
-    val lastCompletedRaceId: Long? = null
+    val lastCompletedRaceId: Long? = null,
+    val multiplayerRoomId: String? = null,
+    val lastAccelerationMagnitude: Float = 9.81f,
+    val lastLocationSpeedKmh: Double = 0.0,
+    val lastLocationIsMock: Boolean = false,
+    val multiplayerTimerExpired: Boolean = false,
+    val gpsError: String? = null
 ) {
     val distanceKm: Double get() = distanceMeters / 1000.0
     val opponentDistanceKm: Double get() = opponentDistanceMeters / 1000.0
+    val isMultiplayer: Boolean get() = !multiplayerRoomId.isNullOrBlank()
 }
 
 /**
@@ -97,8 +104,99 @@ class TrackingSessionManager(
             suspicionScore = 0,
             antiCheatStatus = AntiCheatStatus.VALID,
             triggeredEvents = emptyList(),
-            lastCompletedRaceId = null
+            lastCompletedRaceId = null,
+            multiplayerRoomId = config.multiplayerRoomId,
+            lastAccelerationMagnitude = 9.81f,
+            lastLocationSpeedKmh = 0.0,
+            lastLocationIsMock = false,
+            multiplayerTimerExpired = false,
+            gpsError = null
         )
+    }
+
+    /**
+     * Starts real GPS + sensor tracking for a server-authoritative multiplayer room.
+     * Strictly idempotent so reconnects or duplicate socket events never reset distance
+     * or spawn a duplicate tracking session.
+     */
+    fun beginMultiplayerSession(
+        roomId: String,
+        roomName: String,
+        durationMinutes: Int,
+        weightKg: Float,
+        hasStepSensor: Boolean,
+        startedAtMs: Long? = null
+    ): Boolean {
+        if (roomId.isBlank()) return false
+        val existing = _state.value
+        if (existing.multiplayerRoomId == roomId &&
+            (existing.lifecycle == TrackingLifecycleState.ACTIVE || existing.lifecycle == TrackingLifecycleState.PAUSED)
+        ) {
+            return false
+        }
+
+        val totalDurationSec = (durationMinutes.coerceAtLeast(1) * 60L)
+        val initialElapsedSec = if (startedAtMs != null) {
+            ((System.currentTimeMillis() - startedAtMs) / 1000L).coerceIn(0L, totalDurationSec)
+        } else {
+            0L
+        }
+        val initialRemainingSec = (totalDurationSec - initialElapsedSec).coerceAtLeast(0L)
+
+        val config = RaceConfiguration(
+            mode = if (durationMinutes >= 24 * 60) RaceMode.ENDURANCE else RaceMode.SPRINT,
+            durationMinutes = durationMinutes.coerceAtLeast(1),
+            participationType = RaceParticipationType.CHALLENGE_FRIEND,
+            multiplayerRoomId = roomId,
+            roomName = roomName
+        )
+
+        synchronized(stateLock) {
+            userWeightKg = if (weightKg > 20f) weightKg else FitnessMetricsCalculator.DEFAULT_WEIGHT_KG
+            antiCheatEngine = AntiCheatEngine(config.mode)
+            lastLocationTimeMs = System.currentTimeMillis()
+            opponentTargetSpeedMps = 0.0
+        }
+
+        _state.value = LiveTrackingState(
+            lifecycle = TrackingLifecycleState.ACTIVE,
+            configuration = config,
+            elapsedSeconds = initialElapsedSec,
+            remainingSeconds = initialRemainingSec,
+            distanceMeters = 0.0,
+            steps = 0,
+            hasStepSensor = hasStepSensor,
+            caloriesBurned = 0.0,
+            currentPaceSecPerKm = 0,
+            currentGpsAccuracyMeters = null,
+            hasGpsLock = false,
+            opponentDistanceMeters = 0.0,
+            routePoints = emptyList(),
+            suspicionScore = 0,
+            antiCheatStatus = AntiCheatStatus.VALID,
+            triggeredEvents = emptyList(),
+            lastCompletedRaceId = null,
+            multiplayerRoomId = roomId,
+            lastAccelerationMagnitude = 9.81f,
+            lastLocationSpeedKmh = 0.0,
+            lastLocationIsMock = false,
+            multiplayerTimerExpired = false,
+            gpsError = null
+        )
+        return true
+    }
+
+    fun setGpsError(message: String?) {
+        _state.update { it.copy(gpsError = message) }
+    }
+
+    fun markMultiplayerCompleted() {
+        _state.update {
+            it.copy(
+                lifecycle = TrackingLifecycleState.COMPLETED,
+                multiplayerTimerExpired = false
+            )
+        }
     }
 
     fun setPaused(paused: Boolean) {
@@ -194,8 +292,13 @@ class TrackingSessionManager(
             )
         }
 
-        // Return true if timed race naturally hit 0 seconds
-        return config != null && config.mode != RaceMode.SOLO && newRemaining == 0L
+        val hitZero = config != null && config.mode != RaceMode.SOLO && newRemaining == 0L
+        if (hitZero && current.isMultiplayer) {
+            _state.update { it.copy(multiplayerTimerExpired = true) }
+            return false
+        }
+        // Return true if timed solo/local race naturally hit 0 seconds
+        return hitZero
     }
 
 
@@ -263,7 +366,10 @@ class TrackingSessionManager(
                 routePoints = updatedPoints,
                 suspicionScore = score,
                 antiCheatStatus = status,
-                triggeredEvents = events
+                triggeredEvents = events,
+                lastLocationSpeedKmh = (speedMps * 3.6).coerceAtLeast(0.0),
+                lastLocationIsMock = isMock,
+                gpsError = if (isMock) "Mock location detected." else null
             )
         }
     }
@@ -308,17 +414,19 @@ class TrackingSessionManager(
             0.0
         }
 
+        val mag = kotlin.math.sqrt((x * x + y * y + z * z).toDouble()).toFloat()
         val (score, status, events) = synchronized(stateLock) {
             val engine = antiCheatEngine ?: return
             engine.onAccelerometerSample(x, y, z, timestampMs, recentMove)
             Triple(engine.getCurrentScore(), engine.getCurrentStatus(), engine.getEvents())
         }
-        if (score != current.suspicionScore) {
+        if (score != current.suspicionScore || kotlin.math.abs(mag - current.lastAccelerationMagnitude) > 0.35f) {
             _state.update {
                 it.copy(
                     suspicionScore = score,
                     antiCheatStatus = status,
-                    triggeredEvents = events
+                    triggeredEvents = events,
+                    lastAccelerationMagnitude = mag
                 )
             }
         }

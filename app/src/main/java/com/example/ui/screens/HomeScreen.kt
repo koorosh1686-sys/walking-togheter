@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccessTime
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -36,7 +35,6 @@ import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Route
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -218,90 +216,29 @@ fun HomeScreen(
                 )
             }
 
-            // Multiplayer Race Portal CTA (2-4 Players)
-            item {
-                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-                    FitnessPanelCard(
-                        onClick = onOpenRacePortal,
-                        borderColor = LimeAccent.copy(alpha = 0.65f),
-                        backgroundColor = LimeAccentMuted.copy(alpha = 0.35f),
-                        modifier = Modifier.testTag("home_race_portal_card")
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(LimeAccent),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Groups,
-                                    contentDescription = null,
-                                    tint = OnLimeDark,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.portal_title),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = TextPrimary
-                                )
-                                Text(
-                                    text = stringResource(R.string.portal_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = stringResource(R.string.portal_title),
-                                tint = LimeAccent
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Core Race Mode Cards
+            // Core Race Modes (Exactly 2: Portal Race & Solo Run)
             item {
                 Column(
                     modifier = Modifier.padding(horizontal = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     RaceModeHighlightCard(
-                        title = stringResource(R.string.home_sprint_title),
-                        badgeText = stringResource(R.string.home_sprint_badge),
-                        subtitle = stringResource(R.string.home_sprint_subtitle),
+                        title = stringResource(R.string.portal_title),
+                        badgeText = stringResource(R.string.portal_players_label),
+                        subtitle = stringResource(R.string.portal_mode_desc),
                         metaLeft = stringResource(R.string.home_sprint_meta_left),
                         metaRight = stringResource(R.string.home_sprint_meta_right),
-                        icon = Icons.Rounded.Bolt,
-                        onClick = { onSelectRaceMode(RaceMode.SPRINT) },
-                        testTag = "home_sprint_card"
+                        icon = Icons.Rounded.Groups,
+                        onClick = onOpenRacePortal,
+                        testTag = "home_race_portal_card"
                     )
 
                     RaceModeHighlightCard(
-                        title = stringResource(R.string.home_endurance_title),
-                        badgeText = stringResource(R.string.home_endurance_badge),
-                        subtitle = stringResource(R.string.home_endurance_subtitle),
-                        metaLeft = stringResource(R.string.home_endurance_meta_left),
-                        metaRight = stringResource(R.string.home_endurance_meta_right),
-                        icon = Icons.Rounded.Timer,
-                        onClick = { onSelectRaceMode(RaceMode.ENDURANCE) },
-                        testTag = "home_endurance_card"
-                    )
-
-                    RaceModeHighlightCard(
-                        title = stringResource(R.string.home_solo_title),
+                        title = stringResource(R.string.mode_solo_run_title),
                         badgeText = stringResource(R.string.home_solo_badge),
-                        subtitle = stringResource(R.string.home_solo_subtitle),
-                        metaLeft = stringResource(R.string.home_solo_meta_left),
-                        metaRight = stringResource(R.string.home_solo_meta_right),
+                        subtitle = stringResource(R.string.mode_solo_run_desc),
+                        metaLeft = stringResource(R.string.mode_solo_open),
+                        metaRight = stringResource(R.string.mode_solo_timed),
                         icon = Icons.AutoMirrored.Rounded.DirectionsRun,
                         onClick = { onSelectRaceMode(RaceMode.SOLO) },
                         testTag = "home_solo_card"

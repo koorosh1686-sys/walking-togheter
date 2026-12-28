@@ -548,4 +548,25 @@
     <string name="stat_wins">Победы</string>
     <string name="status_offline">Не в сети</string>
     <string name="status_online">В сети</string>
+
+    <string name="lobby_open_chat">Чат портала</string>
+    <string name="lobby_chat_subtitle">Общайтесь с участниками до, во время и после гонки</string>
+    <string name="lobby_open_chat_action">Открыть</string>
+    <string name="lobby_in_progress_banner">Гонка идёт в прямом эфире</string>
+    <string name="lobby_enter_race">Войти в активную гонку</string>
+    <string name="lobby_start_race">Начать гонку</string>
+    <string name="lobby_wait_all_ready">Все участники (2–4) должны быть готовы перед стартом.</string>
+    <string name="create_race_subtitle_two_modes">Выберите Гонку портала (2–4 игрока) или Одиночный забег.</string>
+    <string name="portal_mode_desc">GPS-гонка на 2–4 игроков в реальном времени с общим чатом и таблицей лидеров.</string>
+    <string name="portal_open_cta">Открыть Гонку портала</string>
+    <string name="mode_solo_run_title">Одиночный забег</string>
+    <string name="mode_solo_run_desc">Индивидуальная прогулка или пробежка с GPS в своём темпе.</string>
+    <string name="mode_solo_open">Без таймера</string>
+    <string name="mode_solo_timed">С таймером</string>
+    <string name="tracking_standings_title">ТЕКУЩИЕ РЕЗУЛЬТАТЫ</string>
+    <string name="tracking_portal_chat">Чат портала</string>
+    <string name="tracking_grant_location">Разрешить геолокацию</string>
+    <string name="tracking_countdown_title">СТАРТ ЧЕРЕЗ</string>
+    <string name="tracking_finishing">Завершение…</string>
+    <string name="tracking_server_timer_note">Таймер сервера синхронизирован • GPS активен в фоне в чате</string>
 </resources>

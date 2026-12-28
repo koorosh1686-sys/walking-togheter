@@ -109,30 +109,26 @@ class RaceCrashReproductionTest {
         composeRule.waitForIdle()
 
         assertTrue(
-            "Expected CreateRace screen mode tabs to be displayed",
-            composeRule.onAllNodesWithTag("mode_tab_sprint").fetchSemanticsNodes().isNotEmpty()
+            "Expected Portal Race mode card to be displayed",
+            composeRule.onAllNodesWithTag("mode_card_portal").fetchSemanticsNodes().isNotEmpty()
+        )
+        assertTrue(
+            "Expected Solo Run mode card to be displayed",
+            composeRule.onAllNodesWithTag("mode_card_solo").fetchSemanticsNodes().isNotEmpty()
         )
         assertTrue(
             "Expected CreateRace screen CTA to be displayed",
             composeRule.onAllNodesWithTag("create_race_cta_button").fetchSemanticsNodes().isNotEmpty()
         )
 
-        // Switch modes inside Race
-        composeRule.onNodeWithTag("mode_tab_endurance").performClick()
+        // Toggle Solo Run open vs timed modes
+        composeRule.onNodeWithTag("mode_tab_solo_timed").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("mode_tab_solo").performClick()
+        composeRule.onNodeWithTag("duration_15_min").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("mode_tab_sprint").performClick()
+        composeRule.onNodeWithTag("duration_60_min").performScrollTo().performClick()
         composeRule.waitForIdle()
-
-        // Select durations
-        composeRule.onNodeWithTag("duration_15_min").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("duration_60_min").performClick()
-        composeRule.waitForIdle()
-
-        // Open Challenge Friend with backend unconfigured
-        composeRule.onNodeWithTag("race_type_friend").performScrollTo().performClick()
+        composeRule.onNodeWithTag("mode_tab_solo").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         // Navigate away and back repeatedly
@@ -173,10 +169,12 @@ class RaceCrashReproductionTest {
 
         composeRule.onNodeWithTag("nav_create_race").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("race_type_friend").performScrollTo().performClick()
+        composeRule.onNodeWithTag("create_race_open_portal_button").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("share_invite_button").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        assertTrue(
+            "Expected Race Portal screen to open",
+            composeRule.onAllNodesWithTag("portal_back_button").fetchSemanticsNodes().isNotEmpty()
+        )
     }
 
     @Test
@@ -232,7 +230,10 @@ class RaceCrashReproductionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_create_race").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("race_type_friend").performScrollTo().performClick()
+        assertTrue(
+            composeRule.onAllNodesWithTag("mode_card_portal").fetchSemanticsNodes().isNotEmpty()
+        )
+        composeRule.onNodeWithTag("mode_tab_solo_timed").performScrollTo().performClick()
         composeRule.waitForIdle()
     }
 

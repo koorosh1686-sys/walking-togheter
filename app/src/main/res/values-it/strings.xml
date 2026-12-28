@@ -523,4 +523,25 @@
     <string name="stat_wins">Vittorie</string>
     <string name="status_offline">Disconnesso</string>
     <string name="status_online">In linea</string>
+
+    <string name="lobby_open_chat">Chat del portale</string>
+    <string name="lobby_chat_subtitle">Chatta con i partecipanti prima, durante e dopo la gara</string>
+    <string name="lobby_open_chat_action">Apri</string>
+    <string name="lobby_in_progress_banner">La gara è in corso dal vivo</string>
+    <string name="lobby_enter_race">Entra nella gara attiva</string>
+    <string name="lobby_start_race">Avvia gara</string>
+    <string name="lobby_wait_all_ready">Tutti i partecipanti (2–4) devono essere pronti prima che l\'host avvii.</string>
+    <string name="create_race_subtitle_two_modes">Scegli Gara Portale (2–4 giocatori) o Corsa in solitaria.</string>
+    <string name="portal_mode_desc">Gara GPS in tempo reale per 2–4 giocatori con chat di lobby e classifica live.</string>
+    <string name="portal_open_cta">Apri Gara Portale</string>
+    <string name="mode_solo_run_title">Corsa in solitaria</string>
+    <string name="mode_solo_run_desc">Camminata o corsa GPS individuale al tuo ritmo, libera o a tempo.</string>
+    <string name="mode_solo_open">Durata libera</string>
+    <string name="mode_solo_timed">A tempo</string>
+    <string name="tracking_standings_title">CLASSIFICA LIVE</string>
+    <string name="tracking_portal_chat">Chat del portale</string>
+    <string name="tracking_grant_location">Consenti posizione</string>
+    <string name="tracking_countdown_title">LA GARA INIZIA TRA</string>
+    <string name="tracking_finishing">Chiusura…</string>
+    <string name="tracking_server_timer_note">Timer server sincronizzato • GPS attivo in background in chat</string>
 </resources>

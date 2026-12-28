@@ -187,6 +187,8 @@ fun WalkingTogetherRoot(
     val authActionState by mainViewModel.authActionState.collectAsStateWithLifecycle()
     val selectedRaceResult by mainViewModel.selectedRaceResult.collectAsStateWithLifecycle()
     val trackingState by trackingViewModel.trackingState.collectAsStateWithLifecycle()
+    val telemetryError by trackingViewModel.telemetryError.collectAsStateWithLifecycle()
+    val isFinishingMultiplayer by trackingViewModel.isFinishingMultiplayer.collectAsStateWithLifecycle()
     val socialState by socialViewModel.uiState.collectAsStateWithLifecycle()
     val liveCallState by socialViewModel.liveCallState.collectAsStateWithLifecycle()
     val portalState by racePortalViewModel.uiState.collectAsStateWithLifecycle()
@@ -199,11 +201,100 @@ fun WalkingTogetherRoot(
         contract = ActivityResultContracts.RequestPermission()
     ) { /* Gracefully continue regardless of grant */ }
 
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        val room = portalState.activeRoom
+        if (granted && room != null && room.status == "IN_PROGRESS" &&
+            room.participants.any { it.userId == userProfile.backendUserId }
+        ) {
+            trackingViewModel.startMultiplayerRace(context, room, userProfile.weightKg)
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    // Recover any active multiplayer room (COUNTDOWN / IN_PROGRESS) after sign-in or app restart
+    LaunchedEffect(userProfile.backendUserId) {
+        if (userProfile.backendUserId.isNotBlank()) {
+            racePortalViewModel.recoverActiveRoom()
+        }
+    }
+
+    // Automatically enter ActiveTrackingScreen on ALL participants' phones when server broadcasts COUNTDOWN/IN_PROGRESS
+    LaunchedEffect(portalState.autoEnterRoomId, portalState.activeRoom?.status, currentRoute, userProfile.backendUserId) {
+        val targetRoomId = portalState.autoEnterRoomId ?: return@LaunchedEffect
+        val room = portalState.activeRoom?.takeIf { it.id == targetRoomId } ?: return@LaunchedEffect
+        val isParticipant = userProfile.backendUserId.isNotBlank() &&
+            room.participants.any { it.userId == userProfile.backendUserId }
+        val isRaceActive = room.status == "COUNTDOWN" || room.status == "IN_PROGRESS"
+        if (isParticipant && isRaceActive) {
+            val isInChat = currentRoute?.startsWith(AppRoutes.CONVERSATION) == true
+            if (currentRoute != AppRoutes.ACTIVE_TRACKING && !isInChat) {
+                navController.navigate(AppRoutes.ACTIVE_TRACKING) {
+                    launchSingleTop = true
+                }
+            }
+            racePortalViewModel.consumeAutoEnterRoom()
+        }
+    }
+
+    // Automatically start real foreground GPS tracking when multiplayer room is IN_PROGRESS,
+    // and cleanly stop tracking if the server marks the room COMPLETED or CANCELLED.
+    LaunchedEffect(portalState.activeRoom?.id, portalState.activeRoom?.status, userProfile.backendUserId) {
+        val room = portalState.activeRoom ?: return@LaunchedEffect
+        val isParticipant = userProfile.backendUserId.isNotBlank() &&
+            room.participants.any { it.userId == userProfile.backendUserId }
+        if (!isParticipant) return@LaunchedEffect
+
+        when (room.status) {
+            "IN_PROGRESS" -> {
+                val needsStart = trackingState.multiplayerRoomId != room.id ||
+                    trackingState.lifecycle == TrackingLifecycleState.IDLE
+                if (needsStart) {
+                    val started = trackingViewModel.startMultiplayerRace(context, room, userProfile.weightKg)
+                    if (!started) {
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                }
+            }
+            "COMPLETED", "CANCELLED" -> {
+                if (trackingState.multiplayerRoomId == room.id &&
+                    trackingState.lifecycle != TrackingLifecycleState.IDLE &&
+                    trackingState.lifecycle != TrackingLifecycleState.COMPLETED
+                ) {
+                    trackingViewModel.stopMultiplayerTrackingOnly(context)
+                }
+            }
+        }
+    }
+
+    // Auto-finish multiplayer race when local timer reaches the server duration limit
+    LaunchedEffect(trackingState.multiplayerTimerExpired, trackingState.multiplayerRoomId) {
+        val roomId = trackingState.multiplayerRoomId
+        if (trackingState.multiplayerTimerExpired && !roomId.isNullOrBlank() && !isFinishingMultiplayer) {
+            trackingViewModel.finishMultiplayerRace(context, roomId) { results ->
+                if (results != null) {
+                    racePortalViewModel.applyResults(results)
+                }
+                racePortalViewModel.loadRoom(roomId)
+                navController.navigate(AppRoutes.raceLobbyRoute(roomId)) {
+                    launchSingleTop = true
+                }
+            }
         }
     }
 
@@ -632,6 +723,19 @@ fun WalkingTogetherRoot(
                                     } else {
                                         navigateTopLevel(AppRoutes.PROFILE)
                                     }
+                                },
+                                onOpenChat = { id ->
+                                    racePortalViewModel.openRoomConversation(id) { convId ->
+                                        socialViewModel.openConversation(convId)
+                                        navController.navigate(AppRoutes.conversationRoute(convId)) {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                },
+                                onEnterActiveRace = { _ ->
+                                    navController.navigate(AppRoutes.ACTIVE_TRACKING) {
+                                        launchSingleTop = true
+                                    }
                                 }
                             )
                         }
@@ -709,25 +813,77 @@ fun WalkingTogetherRoot(
                         }
 
                         composable(AppRoutes.ACTIVE_TRACKING) {
+                            val activeMpRoom = portalState.activeRoom?.takeIf { room ->
+                                val isParticipant = room.participants.any { it.userId == userProfile.backendUserId }
+                                isParticipant && (
+                                    room.id == trackingState.multiplayerRoomId ||
+                                        room.status == "COUNTDOWN" ||
+                                        room.status == "IN_PROGRESS"
+                                    )
+                            }
+                            val mpRoomId = trackingState.multiplayerRoomId ?: activeMpRoom?.id
+
                             ActiveTrackingScreen(
                                 trackingState = trackingState,
                                 dailyGoalKm = userProfile.dailyGoalKm,
+                                multiplayerRoom = activeMpRoom,
+                                currentUserId = userProfile.backendUserId,
+                                telemetryError = telemetryError,
+                                isFinishingMultiplayer = isFinishingMultiplayer,
+                                onOpenPortalChat = if (!mpRoomId.isNullOrBlank()) {
+                                    {
+                                        racePortalViewModel.openRoomConversation(mpRoomId) { convId ->
+                                            socialViewModel.openConversation(convId)
+                                            navController.navigate(AppRoutes.conversationRoute(convId)) {
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                onRequestLocationPermission = {
+                                    locationPermissionLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                },
                                 onPause = { trackingViewModel.pauseRace(context) },
                                 onResume = { trackingViewModel.resumeRace(context) },
                                 onFinishRace = {
-                                    trackingViewModel.finishRace(context) { savedId ->
-                                        if (savedId != null) {
-                                            lastHandledCompletedId = savedId
-                                            mainViewModel.openRaceResultById(savedId)
+                                    if (!mpRoomId.isNullOrBlank()) {
+                                        trackingViewModel.finishMultiplayerRace(context, mpRoomId) { results ->
+                                            if (results != null) {
+                                                racePortalViewModel.applyResults(results)
+                                            }
+                                            racePortalViewModel.loadRoom(mpRoomId)
+                                            navController.navigate(AppRoutes.raceLobbyRoute(mpRoomId)) {
+                                                launchSingleTop = true
+                                            }
                                         }
-                                        navController.navigate(AppRoutes.PROFILE) {
-                                            popUpTo(AppRoutes.HOME) { inclusive = false }
+                                    } else {
+                                        trackingViewModel.finishRace(context) { savedId ->
+                                            if (savedId != null) {
+                                                lastHandledCompletedId = savedId
+                                                mainViewModel.openRaceResultById(savedId)
+                                            }
+                                            navController.navigate(AppRoutes.PROFILE) {
+                                                popUpTo(AppRoutes.HOME) { inclusive = false }
+                                            }
+                                            trackingViewModel.clearCompletedSession()
                                         }
-                                        trackingViewModel.clearCompletedSession()
                                     }
                                 },
                                 onNavigateBackBackground = {
-                                    navController.popBackStack(AppRoutes.HOME, inclusive = false)
+                                    if (!mpRoomId.isNullOrBlank()) {
+                                        navController.navigate(AppRoutes.raceLobbyRoute(mpRoomId)) {
+                                            launchSingleTop = true
+                                        }
+                                    } else {
+                                        navController.popBackStack(AppRoutes.HOME, inclusive = false)
+                                    }
                                 }
                             )
                         }

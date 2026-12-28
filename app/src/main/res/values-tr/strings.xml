@@ -542,4 +542,25 @@
     <string name="stat_wins">Galibiyet</string>
     <string name="status_offline">Çevrimdışı</string>
     <string name="status_online">Çevrimiçi</string>
+
+    <string name="lobby_open_chat">Portal Sohbeti</string>
+    <string name="lobby_chat_subtitle">Yarış öncesi, sırası ve sonrasında katılımcılarla sohbet edin</string>
+    <string name="lobby_open_chat_action">Aç</string>
+    <string name="lobby_in_progress_banner">Yarış canlı olarak sürüyor</string>
+    <string name="lobby_enter_race">Aktif Yarışa Gir</string>
+    <string name="lobby_start_race">Yarışı Başlat</string>
+    <string name="lobby_wait_all_ready">Ev sahibi başlatmadan önce tüm katılımcılar (2–4) hazır olmalıdır.</string>
+    <string name="create_race_subtitle_two_modes">Portal Yarışı (2–4 oyuncu) veya Tekli Koşu seçin.</string>
+    <string name="portal_mode_desc">Ortak lobi sohbeti ve canlı sıralama ile gerçek zamanlı 2–4 oyunculu GPS yarışı.</string>
+    <string name="portal_open_cta">Portal Yarışını Aç</string>
+    <string name="mode_solo_run_title">Tekli Koşu</string>
+    <string name="mode_solo_run_desc">Açık veya süreli seçenekle kendi hızınızda bireysel GPS yürüyüş veya koşu.</string>
+    <string name="mode_solo_open">Açık Süre</string>
+    <string name="mode_solo_timed">Süreli</string>
+    <string name="tracking_standings_title">CANLI SIRALAMA</string>
+    <string name="tracking_portal_chat">Portal Sohbeti</string>
+    <string name="tracking_grant_location">Konum İzni Ver</string>
+    <string name="tracking_countdown_title">YARIŞ BAŞLIYOR</string>
+    <string name="tracking_finishing">Bitiriliyor…</string>
+    <string name="tracking_server_timer_note">Sunucu sayacı senkronize • Sohbette arka plan GPS aktif kalır</string>
 </resources>

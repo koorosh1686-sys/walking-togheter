@@ -838,7 +838,8 @@ class SocialViewModel(
             is RealtimeEvent.FriendRequestUpdated,
             is RealtimeEvent.RaceInvitationReceived,
             is RealtimeEvent.RacePortalChanged,
-            is RealtimeEvent.RaceRoomChanged -> Unit
+            is RealtimeEvent.RaceRoomChanged,
+            is RealtimeEvent.RaceRoomSyncNeeded -> Unit
         }
     }
 
