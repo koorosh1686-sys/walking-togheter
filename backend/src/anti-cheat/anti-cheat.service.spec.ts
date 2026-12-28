@@ -182,4 +182,24 @@ describe('AntiCheatService', () => {
     expect(result.events.some((e) => e.code === 'VEHICLE_MOTION_PATTERN')).toBe(false);
     expect(result.events.some((e) => e.code === 'GYRO_CADENCE_MISMATCH')).toBe(false);
   });
+
+  it('caps GPS_JUMP penalty so noisy glitches alone do not auto-invalidate a runner', () => {
+    const points = [
+      makePoint(0, { latitude: 35.6892, longitude: 51.389, distanceMeters: 0, steps: 0, speedKmh: 9 }),
+      makePoint(2, { latitude: 35.6902, longitude: 51.389, distanceMeters: 111, steps: 150, speedKmh: 9 }),
+      makePoint(4, { latitude: 35.6892, longitude: 51.389, distanceMeters: 222, steps: 300, speedKmh: 9 }),
+      makePoint(6, { latitude: 35.6902, longitude: 51.389, distanceMeters: 333, steps: 450, speedKmh: 9 }),
+      makePoint(8, { latitude: 35.6892, longitude: 51.389, distanceMeters: 444, steps: 600, speedKmh: 9 }),
+      makePoint(10, { latitude: 35.6902, longitude: 51.389, distanceMeters: 555, steps: 750, speedKmh: 9 }),
+    ];
+    const result = service.evaluateParticipant(points, {
+      raceType: RaceType.sprint,
+      durationMinutes: 10,
+    });
+
+    const jumpEvents = result.events.filter((e) => e.code === 'GPS_JUMP');
+    expect(jumpEvents.length).toBeLessThanOrEqual(3);
+    const jumpPoints = jumpEvents.reduce((sum, e) => sum + e.points, 0);
+    expect(jumpPoints).toBeLessThanOrEqual(75);
+  });
 });

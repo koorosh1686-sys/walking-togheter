@@ -142,10 +142,6 @@ model User {
   passwordHash        String?   @map("password_hash") @db.VarChar(255)
   username            String?   @unique @db.VarChar(40)
   displayName         String    @map("display_name") @db.VarChar(80)
-  avatarUrl           String?   @map("avatar_url") @db.VarChar(512)
-  avatarThumbUrl      String?   @map("avatar_thumb_url") @db.VarChar(512)
-  avatarObjectKey     String?   @map("avatar_object_key") @db.VarChar(512)
-  avatarUpdatedAt     DateTime? @map("avatar_updated_at") @db.Timestamptz(3)
   bio                 String?   @db.VarChar(300)
   friendCode          String    @unique @map("friend_code") @db.VarChar(16)
   role                UserRole  @default(USER)
@@ -176,7 +172,6 @@ model User {
   receivedFriendRequests Friendship[]          @relation("FriendAddressee")
   blocksInitiated        UserBlock[]           @relation("UserBlocker")
   blocksReceived         UserBlock[]           @relation("UserBlocked")
-  profileMedia           ProfileMedia[]
   createdRaces           Race[]                @relation("RaceCreator")
   opponentRaces          Race[]                @relation("RaceOpponent")
   wonRaces               Race[]                @relation("RaceWinner")
@@ -331,26 +326,6 @@ model UserBlock {
   @@map("user_blocks")
 }
 
-model ProfileMedia {
-  id             String   @id @default(uuid()) @db.Uuid
-  userId         String   @map("user_id") @db.Uuid
-  objectKey      String   @map("object_key") @db.VarChar(512)
-  thumbObjectKey String?  @map("thumb_object_key") @db.VarChar(512)
-  publicUrl      String   @map("public_url") @db.VarChar(512)
-  thumbUrl       String?  @map("thumb_url") @db.VarChar(512)
-  mimeType       String   @map("mime_type") @db.VarChar(64)
-  sizeBytes      Int      @map("size_bytes")
-  width          Int?
-  height         Int?
-  isCurrent      Boolean  @default(true) @map("is_current")
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, isCurrent])
-  @@map("profile_media")
-}
-
 model RaceRoom {
   id                 String             @id @default(uuid()) @db.Uuid
   creatorId          String             @map("creator_id") @db.Uuid
@@ -500,7 +475,6 @@ model Conversation {
   type          ConversationType
   title         String?          @db.VarChar(120)
   description   String?          @db.VarChar(400)
-  avatarUrl     String?          @map("avatar_url") @db.VarChar(512)
   directKey     String?          @unique @map("direct_key") @db.VarChar(120)
   creatorId     String           @map("creator_id") @db.Uuid
   lastMessageAt DateTime?        @map("last_message_at") @db.Timestamptz(3)

@@ -27,6 +27,7 @@ import { calculateLevelProgress } from '../common/utils/level.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { RedisService } from '../redis/redis.service';
 import {
   CreateRaceRoomDto,
   CreateRoomInvitationsDto,
@@ -87,6 +88,7 @@ export class RaceRoomsService {
     private readonly antiCheat: AntiCheatService,
     private readonly notifications: NotificationsService,
     @Optional() private readonly realtime?: RealtimeGateway,
+    @Optional() private readonly redis?: RedisService,
   ) {}
 
   async listPortalRooms(viewerId: string) {
@@ -1274,6 +1276,7 @@ export class RaceRoomsService {
     });
 
     if (finalized) {
+      await this.redis?.deleteByPrefix('leaderboards:');
       const results = await this.buildResultsPayload(roomId);
       this.realtime?.emitToRaceRoom(roomId, 'race:finished', {
         room_id: roomId,

@@ -1,5 +1,5 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { ConversationRole, ConversationType, MessageType } from '@prisma/client';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConversationRole, ConversationType, MessageType, Prisma } from '@prisma/client';
 import { ChatService } from './chat.service';
 
 describe('ChatService', () => {
@@ -122,5 +122,63 @@ describe('ChatService', () => {
     await expect(
       service.sendMessage('u1', 'conv-1', { body: 'Hi', client_msg_id: 'c2' }),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('prevents an admin from removing the group owner', async () => {
+    const prismaMock = {
+      conversationMember: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce({
+            id: 'mem-admin',
+            userId: 'admin-1',
+            role: ConversationRole.ADMIN,
+            conversation: { id: 'grp-1', type: ConversationType.GROUP },
+          })
+          .mockResolvedValueOnce({
+            id: 'mem-owner',
+            role: ConversationRole.OWNER,
+          }),
+        deleteMany: jest.fn(),
+      },
+    };
+    const service = new ChatService(
+      prismaMock as any,
+      { emitToConversation: jest.fn() } as any,
+      { notifyUsers: jest.fn() } as any,
+    );
+    await expect(
+      service.removeMember('admin-1', 'grp-1', 'owner-1'),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prismaMock.conversationMember.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('returns NotFoundException when updating role for a non-member', async () => {
+    const prismaMock = {
+      conversationMember: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'mem-owner',
+          userId: 'owner-1',
+          role: ConversationRole.OWNER,
+          conversation: { id: 'grp-1', type: ConversationType.GROUP },
+        }),
+        update: jest.fn().mockRejectedValue(
+          new Prisma.PrismaClientKnownRequestError('Record not found', {
+            code: 'P2025',
+            clientVersion: '5.22.0',
+          }),
+        ),
+      },
+    };
+    const service = new ChatService(
+      prismaMock as any,
+      { emitToConversation: jest.fn() } as any,
+      { notifyUsers: jest.fn() } as any,
+    );
+    await expect(
+      service.updateMemberRole('owner-1', 'grp-1', 'missing-user', {
+        role: ConversationRole.ADMIN,
+      }),
+    ).rejects.toThrow(NotFoundException);
   });
 });

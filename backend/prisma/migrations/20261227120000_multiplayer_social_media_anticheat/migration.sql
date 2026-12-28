@@ -1,5 +1,5 @@
 -- Additive, non-destructive migration for Multiplayer Race Portal (2-4 players),
--- Friends/Blocks, Profile Media metadata, and Multi-Signal Anti-Cheat Evidence.
+-- Friends/Blocks, and Multi-Signal Anti-Cheat Evidence.
 -- Existing users, friendships, races, conversations, messages, calls, and notifications are preserved intact.
 
 DO $$ BEGIN
@@ -42,9 +42,6 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 -- Additive user profile columns
 ALTER TABLE "users"
   ADD COLUMN IF NOT EXISTS "username" VARCHAR(40),
-  ADD COLUMN IF NOT EXISTS "avatar_thumb_url" VARCHAR(512),
-  ADD COLUMN IF NOT EXISTS "avatar_object_key" VARCHAR(512),
-  ADD COLUMN IF NOT EXISTS "avatar_updated_at" TIMESTAMPTZ(3),
   ADD COLUMN IF NOT EXISTS "role" "UserRole" NOT NULL DEFAULT 'USER',
   ADD COLUMN IF NOT EXISTS "show_online_status" BOOLEAN NOT NULL DEFAULT true,
   ADD COLUMN IF NOT EXISTS "show_last_seen" BOOLEAN NOT NULL DEFAULT true;
@@ -64,25 +61,6 @@ CREATE TABLE IF NOT EXISTS "user_blocks" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "user_blocks_blocker_id_blocked_id_key" ON "user_blocks"("blocker_id", "blocked_id");
 CREATE INDEX IF NOT EXISTS "user_blocks_blocked_id_idx" ON "user_blocks"("blocked_id");
-
--- Profile Media metadata (binary files live in S3-compatible object storage, NEVER PostgreSQL)
-CREATE TABLE IF NOT EXISTS "profile_media" (
-  "id" UUID NOT NULL DEFAULT gen_random_uuid(),
-  "user_id" UUID NOT NULL,
-  "object_key" VARCHAR(512) NOT NULL,
-  "thumb_object_key" VARCHAR(512),
-  "public_url" VARCHAR(512) NOT NULL,
-  "thumb_url" VARCHAR(512),
-  "mime_type" VARCHAR(64) NOT NULL,
-  "size_bytes" INTEGER NOT NULL,
-  "width" INTEGER,
-  "height" INTEGER,
-  "is_current" BOOLEAN NOT NULL DEFAULT true,
-  "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT "profile_media_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "profile_media_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE
-);
-CREATE INDEX IF NOT EXISTS "profile_media_user_id_is_current_idx" ON "profile_media"("user_id", "is_current");
 
 -- Multiplayer Race Rooms (2-4 participants)
 CREATE TABLE IF NOT EXISTS "race_rooms" (
@@ -237,6 +215,12 @@ DO $$ BEGIN
   ALTER TABLE "race_progress_points"
     ADD CONSTRAINT "race_progress_points_room_id_fkey"
     FOREIGN KEY ("room_id") REFERENCES "race_rooms"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE "race_progress_points"
+    ADD CONSTRAINT "race_progress_points_target_check"
+    CHECK ("race_id" IS NOT NULL OR "room_id" IS NOT NULL);
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS "race_progress_points_sample_hash_key" ON "race_progress_points"("sample_hash");

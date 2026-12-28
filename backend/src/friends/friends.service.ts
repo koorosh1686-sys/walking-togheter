@@ -6,7 +6,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
-import { FriendshipStatus, NotificationType } from '@prisma/client';
+import { FriendshipStatus, NotificationType, Prisma } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
@@ -86,6 +86,18 @@ export class FriendsService {
         },
         include: { requester: true, addressee: true },
       });
+      await this.notifications.notifyUsers({
+        userIds: [target.id],
+        type: NotificationType.FRIEND_INVITE,
+        title: 'New friend request',
+        body: `${reopened.requester.displayName} sent you a friend request.`,
+        channelId: 'walking_together_races',
+        data: {
+          friendshipId: reopened.id,
+          fromUserId: requesterId,
+          screen: 'friends',
+        },
+      });
       this.realtime?.emitToUser(target.id, 'friend:request:updated', {
         type: 'incoming',
         request_id: reopened.id,
@@ -100,14 +112,25 @@ export class FriendsService {
       };
     }
 
-    const created = await this.prisma.friendship.create({
-      data: {
-        requesterId,
-        addresseeId: target.id,
-        status: FriendshipStatus.PENDING,
-      },
-      include: { requester: true, addressee: true },
-    });
+    let created;
+    try {
+      created = await this.prisma.friendship.create({
+        data: {
+          requesterId,
+          addresseeId: target.id,
+          status: FriendshipStatus.PENDING,
+        },
+        include: { requester: true, addressee: true },
+      });
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        throw new ConflictException('A friend request is already pending.');
+      }
+      throw err;
+    }
 
     await this.notifications.notifyUsers({
       userIds: [target.id],

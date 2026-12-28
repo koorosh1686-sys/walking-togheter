@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AntiCheatDecision, RaceStatus, RaceType } from '@prisma/client';
+import { AntiCheatDecision, Prisma, RaceStatus, RaceType } from '@prisma/client';
 import { AntiCheatService } from '../anti-cheat/anti-cheat.service';
 import { calculateLevel } from '../common/utils/level.util';
 import { RacesService } from './races.service';
@@ -22,6 +22,7 @@ describe('RacesService & Leveling', () => {
         findMany: jest.Mock;
         create: jest.Mock;
         update: jest.Mock;
+        updateMany: jest.Mock;
       };
       user: {
         findUnique: jest.Mock;
@@ -38,6 +39,7 @@ describe('RacesService & Leveling', () => {
         findMany: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn(),
       },
       user: {
         findUnique: jest.fn(),
@@ -76,6 +78,7 @@ describe('RacesService & Leveling', () => {
 
     const friendsMock = {
       getFriendIds: jest.fn().mockResolvedValue([]),
+      isBlockedBetween: jest.fn().mockResolvedValue(false),
     };
 
     const service = new RacesService(
@@ -235,5 +238,104 @@ describe('RacesService & Leveling', () => {
         expect.objectContaining({ display_name: 'Sara', distance_meters: 720 }),
       ],
     });
+  });
+
+  it('rejects inviting a blocked user when creating a race', async () => {
+    const { service, prismaMock, friendsMock } = buildService();
+    prismaMock.user.findUnique.mockResolvedValue({ id: 'u2', isGuest: false });
+    friendsMock.isBlockedBetween.mockResolvedValue(true);
+
+    await expect(
+      service.createRace(
+        { id: 'u1', isGuest: false },
+        { type: RaceType.sprint, duration_minutes: 10, opponent_id: 'u2' },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('rejects accepting an open race slot when another player claims it first', async () => {
+    const { service, prismaMock } = buildService();
+    const now = new Date();
+    prismaMock.race.findUnique.mockResolvedValue({
+      id: 'race-open',
+      creatorId: 'u1',
+      opponentId: null,
+      type: RaceType.sprint,
+      status: RaceStatus.waiting,
+      creator: { id: 'u1', displayName: 'Ali' },
+      opponent: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    prismaMock.race.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.acceptInvitation('u2', 'race-open')).rejects.toThrow(
+      ConflictException,
+    );
+  });
+
+  it('handles concurrent duplicate client_race_key gracefully via P2002 fallback', async () => {
+    const { service, prismaMock } = buildService();
+    const now = new Date();
+    const existingRace = {
+      id: 'race-dup',
+      clientRaceKey: 'sync-key-1',
+      creatorId: 'u1',
+      opponentId: null,
+      type: RaceType.solo,
+      durationMinutes: 10,
+      status: RaceStatus.finished,
+      isPublic: false,
+      startTime: now,
+      endTime: now,
+      creatorReady: true,
+      opponentReady: false,
+      creatorSubmitted: true,
+      opponentSubmitted: false,
+      creatorDistanceMeters: 1000,
+      opponentDistanceMeters: 0,
+      creatorSteps: 1350,
+      opponentSteps: 0,
+      creatorCalories: 70,
+      opponentCalories: 0,
+      winnerId: null,
+      creatorSuspicionScore: 0,
+      opponentSuspicionScore: 0,
+      creatorClientSuspicionScore: 0,
+      opponentClientSuspicionScore: null,
+      creatorAntiCheatDecision: AntiCheatDecision.VALID,
+      opponentAntiCheatDecision: null,
+      creatorSuspicionEvents: [],
+      opponentSuspicionEvents: [],
+      statsApplied: true,
+      inviteCode: null,
+      createdAt: now,
+      updatedAt: now,
+      creator: { id: 'u1', displayName: 'Ali' },
+      opponent: null,
+    };
+
+    prismaMock.race.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(existingRace);
+    prismaMock.$transaction.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+        code: 'P2002',
+        clientVersion: '5.22.0',
+      }),
+    );
+
+    const out = await service.syncCompletedRace('u1', {
+      client_race_key: 'sync-key-1',
+      type: RaceType.solo,
+      duration_minutes: 10,
+      distance_meters: 1000,
+      steps: 1350,
+      calories: 70,
+      elapsed_seconds: 600,
+      completed_at_ms: now.getTime(),
+    });
+
+    expect(out.id).toBe('race-dup');
   });
 });

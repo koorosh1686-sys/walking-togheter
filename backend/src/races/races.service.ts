@@ -86,6 +86,9 @@ export class RacesService {
       if (!opponent || opponent.isGuest) {
         throw new NotFoundException('Invited opponent was not found.');
       }
+      if (await this.friendsService.isBlockedBetween(creator.id, dto.opponent_id)) {
+        throw new ForbiddenException('You cannot invite this user to a race.');
+      }
     }
 
     const isSoloImmediate = dto.type === RaceType.solo;
@@ -150,6 +153,31 @@ export class RacesService {
     }
     if (race.opponentId && race.opponentId !== userId) {
       throw new ForbiddenException('This race invitation belongs to another user.');
+    }
+    if (await this.friendsService.isBlockedBetween(userId, race.creatorId)) {
+      throw new ForbiddenException('You cannot join this race.');
+    }
+
+    if (race.opponentId === null) {
+      const claimed = await this.prisma.race.updateMany({
+        where: {
+          id: race.id,
+          opponentId: null,
+          status: RaceStatus.waiting,
+        },
+        data: { opponentId: userId },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictException('This race slot was already claimed by another player.');
+      }
+      const updated = await this.prisma.race.findUnique({
+        where: { id: race.id },
+        include: { creator: true, opponent: true },
+      });
+      if (!updated) {
+        throw new NotFoundException('Race not found.');
+      }
+      return this.formatRace(updated);
     }
 
     const updated = await this.prisma.race.update({
@@ -933,50 +961,70 @@ export class RacesService {
     const endTime = new Date(normalizeTimestampMs(dto.completed_at_ms));
     const startTime = new Date(endTime.getTime() - dto.elapsed_seconds * 1000);
 
-    const race = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.race.create({
-        data: {
-          clientRaceKey: dto.client_race_key,
-          creatorId: userId,
-          type: dto.type,
-          durationMinutes: dto.duration_minutes,
-          status: countable ? RaceStatus.finished : RaceStatus.invalidated,
-          isPublic: false,
-          startTime,
-          endTime,
-          creatorReady: true,
-          creatorSubmitted: true,
-          creatorDistanceMeters: dto.distance_meters,
-          creatorSteps: dto.steps,
-          creatorCalories: dto.calories,
-          creatorSuspicionScore: score,
-          creatorClientSuspicionScore: dto.client_suspicion_score ?? null,
-          creatorAntiCheatDecision: decision,
-          creatorSuspicionEvents: events as Prisma.InputJsonValue,
-          winnerId: didWinCountable ? userId : null,
-          statsApplied: countable,
-        },
-        include: { creator: true, opponent: true },
-      });
+    let race: RaceWithUsers;
+    try {
+      race = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.race.create({
+          data: {
+            clientRaceKey: dto.client_race_key,
+            creatorId: userId,
+            type: dto.type,
+            durationMinutes: dto.duration_minutes,
+            status: countable ? RaceStatus.finished : RaceStatus.invalidated,
+            isPublic: false,
+            startTime,
+            endTime,
+            creatorReady: true,
+            creatorSubmitted: true,
+            creatorDistanceMeters: dto.distance_meters,
+            creatorSteps: dto.steps,
+            creatorCalories: dto.calories,
+            creatorSuspicionScore: score,
+            creatorClientSuspicionScore: dto.client_suspicion_score ?? null,
+            creatorAntiCheatDecision: decision,
+            creatorSuspicionEvents: events as Prisma.InputJsonValue,
+            winnerId: didWinCountable ? userId : null,
+            statsApplied: countable,
+          },
+          include: { creator: true, opponent: true },
+        });
 
-      if (countable) {
-        const current = await tx.user.findUnique({ where: { id: userId } });
-        if (current) {
-          const newTotalDist = current.totalDistanceMeters + dto.distance_meters;
-          await tx.user.update({
-            where: { id: userId },
-            data: {
-              totalDistanceMeters: newTotalDist,
-              totalCalories: current.totalCalories + dto.calories,
-              totalWins: current.totalWins + (didWinCountable ? 1 : 0),
-              racesCompleted: current.racesCompleted + 1,
-              level: calculateLevel(newTotalDist),
-            },
-          });
+        if (countable) {
+          const current = await tx.user.findUnique({ where: { id: userId } });
+          if (current) {
+            const newTotalDist = current.totalDistanceMeters + dto.distance_meters;
+            await tx.user.update({
+              where: { id: userId },
+              data: {
+                totalDistanceMeters: newTotalDist,
+                totalCalories: current.totalCalories + dto.calories,
+                totalWins: current.totalWins + (didWinCountable ? 1 : 0),
+                racesCompleted: current.racesCompleted + 1,
+                level: calculateLevel(newTotalDist),
+              },
+            });
+          }
+        }
+        return created;
+      });
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        const duplicate = await this.prisma.race.findUnique({
+          where: { clientRaceKey: dto.client_race_key },
+          include: { creator: true, opponent: true },
+        });
+        if (duplicate) {
+          if (duplicate.creatorId !== userId) {
+            throw new ForbiddenException('Race sync key belongs to another user.');
+          }
+          return this.formatRace(duplicate);
         }
       }
-      return created;
-    });
+      throw err;
+    }
 
     await this.redis.deleteByPrefix('leaderboards:');
     await this.invalidateLiveRaceCache();

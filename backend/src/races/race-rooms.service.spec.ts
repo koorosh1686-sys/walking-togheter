@@ -254,4 +254,58 @@ describe('RaceRoomsService', () => {
     expect(res.participant_count).toBe(2);
     expect(tx.raceRoomParticipant.upsert).toHaveBeenCalledTimes(1);
   });
+
+  it('invalidates leaderboards Redis cache after finalizing a completed room', async () => {
+    const activeRoom = makeRoom({
+      status: RaceRoomStatus.IN_PROGRESS,
+      startedAt: new Date(Date.now() - 60_000),
+      statsApplied: false,
+    });
+    const completedRoom = makeRoom({
+      status: RaceRoomStatus.COMPLETED,
+      winnerId: 'u1',
+      statsApplied: true,
+    });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'room-1' }]),
+      raceRoom: {
+        findUnique: jest.fn().mockResolvedValue(activeRoom),
+        update: jest.fn().mockResolvedValue(completedRoom),
+      },
+      raceRoomParticipant: {
+        update: jest.fn().mockResolvedValue({}),
+      },
+      raceResult: {
+        upsert: jest.fn().mockResolvedValue({}),
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'u1',
+          totalDistanceMeters: 1000,
+          totalCalories: 50,
+          racesCompleted: 1,
+          totalWins: 0,
+        }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+      raceResult: { findMany: jest.fn().mockResolvedValue([]) },
+    } as unknown as PrismaService;
+    const redis = {
+      deleteByPrefix: jest.fn().mockResolvedValue(undefined),
+    };
+
+    const service = new RaceRoomsService(
+      prisma,
+      antiCheat,
+      notifications,
+      undefined,
+      redis as any,
+    );
+    await service.finalizeRoom('room-1');
+
+    expect(redis.deleteByPrefix).toHaveBeenCalledWith('leaderboards:');
+  });
 });

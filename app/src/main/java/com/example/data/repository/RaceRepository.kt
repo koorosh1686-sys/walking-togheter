@@ -345,7 +345,6 @@ class BackendUserRepository(
         showLastSeen: Boolean?
     ): Result<Unit> {
         val safeName = displayName.trim().ifEmpty { "Runner" }
-        preferencesDataStore.updateProfile(safeName, weightKg, dailyGoalKm, bio)
         if (networkClient.hasBackendSession()) {
             try {
                 val updated = networkClient.api?.updateMe(
@@ -375,14 +374,19 @@ class BackendUserRepository(
                         showOnlineStatus = updated.showOnlineStatus,
                         showLastSeen = updated.showLastSeen
                     )
+                } else {
+                    preferencesDataStore.updateProfile(safeName, weightKg, dailyGoalKm, bio)
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: HttpException) {
                 return Result.failure(IllegalStateException(BackendConfig.extractApiErrorMessage(e), e))
             } catch (e: Exception) {
+                preferencesDataStore.updateProfile(safeName, weightKg, dailyGoalKm, bio)
                 Log.w(TAG, "Backend profile sync deferred after local save: ${e.message}")
             }
+        } else {
+            preferencesDataStore.updateProfile(safeName, weightKg, dailyGoalKm, bio)
         }
         return Result.success(Unit)
     }
@@ -435,7 +439,10 @@ class BackendUserRepository(
                 bio = backendMe.bio ?: local.bio,
                 friendCode = backendMe.friendCode ?: local.friendCode,
                 backendUserId = backendMe.id,
-                preferredLocale = backendMe.preferredLocale ?: local.preferredLocale
+                preferredLocale = backendMe.preferredLocale ?: local.preferredLocale,
+                username = backendMe.username,
+                showOnlineStatus = backendMe.showOnlineStatus,
+                showLastSeen = backendMe.showLastSeen
             )
             Result.success(backendMe.emailVerified)
         } catch (ce: CancellationException) {

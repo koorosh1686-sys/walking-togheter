@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   NotFoundException,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -22,6 +23,7 @@ import {
 } from '../common/decorators/current-user.decorator';
 import { AdminGuard } from '../common/guards/admin.guard';
 import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
 
 class ReviewEvidenceDto {
   @ApiProperty({ enum: ['CLEARED', 'CONFIRMED_DQ'] })
@@ -40,7 +42,10 @@ class ReviewEvidenceDto {
 @UseGuards(AdminGuard)
 @Controller('admin/anti-cheat')
 export class AntiCheatReviewController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly redis?: RedisService,
+  ) {}
 
   @Get('evidence')
   @ApiOperation({ summary: 'List anti-cheat evidence records (ADMIN only)' })
@@ -180,6 +185,10 @@ export class AntiCheatReviewController {
 
     if (!updated) {
       throw new BadRequestException('Failed to update evidence record.');
+    }
+
+    if (evidence.roomId) {
+      await this.redis?.deleteByPrefix('leaderboards:');
     }
 
     return {

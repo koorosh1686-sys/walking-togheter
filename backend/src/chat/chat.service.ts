@@ -9,6 +9,7 @@ import {
   ConversationType,
   MessageType,
   NotificationType,
+  Prisma,
 } from '@prisma/client';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -218,8 +219,18 @@ export class ChatService {
     const memberIds = Array.from(
       new Set(dto.member_ids.filter((id) => id !== currentUserId)),
     );
+    const blocks = await this.prisma.userBlock.findMany({
+      where: {
+        OR: [{ blockerId: currentUserId }, { blockedId: currentUserId }],
+      },
+      select: { blockerId: true, blockedId: true },
+    });
+    const blockedIds = new Set(
+      blocks.map((b) => (b.blockerId === currentUserId ? b.blockedId : b.blockerId)),
+    );
+    const allowedMemberIds = memberIds.filter((id) => !blockedIds.has(id));
     const validUsers = await this.prisma.user.findMany({
-      where: { id: { in: memberIds }, isGuest: false },
+      where: { id: { in: allowedMemberIds }, isGuest: false },
       select: { id: true },
     });
     if (validUsers.length === 0) {
@@ -318,8 +329,20 @@ export class ChatService {
     }
     this.requireAdminRole(member.role);
 
+    const blocks = await this.prisma.userBlock.findMany({
+      where: {
+        OR: [{ blockerId: userId }, { blockedId: userId }],
+      },
+      select: { blockerId: true, blockedId: true },
+    });
+    const blockedIds = new Set(
+      blocks.map((b) => (b.blockerId === userId ? b.blockedId : b.blockerId)),
+    );
+    const allowedMemberIds = Array.from(new Set(dto.member_ids)).filter(
+      (id) => id !== userId && !blockedIds.has(id),
+    );
     const validUsers = await this.prisma.user.findMany({
-      where: { id: { in: dto.member_ids }, isGuest: false },
+      where: { id: { in: allowedMemberIds }, isGuest: false },
       select: { id: true },
     });
 
@@ -349,12 +372,22 @@ export class ChatService {
     if (member.role !== ConversationRole.OWNER) {
       throw new ForbiddenException('Only the group owner can change roles.');
     }
-    await this.prisma.conversationMember.update({
-      where: {
-        conversationId_userId: { conversationId, userId: targetUserId },
-      },
-      data: { role: dto.role },
-    });
+    try {
+      await this.prisma.conversationMember.update({
+        where: {
+          conversationId_userId: { conversationId, userId: targetUserId },
+        },
+        data: { role: dto.role },
+      });
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2025'
+      ) {
+        throw new NotFoundException('Group member not found.');
+      }
+      throw err;
+    }
     return { updated: true, user_id: targetUserId, role: dto.role };
   }
 
@@ -369,6 +402,19 @@ export class ChatService {
     }
     if (userId !== targetUserId) {
       this.requireAdminRole(member.role);
+    }
+
+    const target = await this.prisma.conversationMember.findUnique({
+      where: {
+        conversationId_userId: { conversationId, userId: targetUserId },
+      },
+      select: { id: true, role: true },
+    });
+    if (!target) {
+      throw new NotFoundException('Group member not found.');
+    }
+    if (target.role === ConversationRole.OWNER && userId !== targetUserId) {
+      throw new ForbiddenException('Cannot remove the group owner.');
     }
 
     await this.prisma.conversationMember.deleteMany({
@@ -454,19 +500,43 @@ export class ChatService {
       if (existing) return this.formatMessage(existing, userId);
     }
 
-    const message = await this.prisma.message.create({
-      data: {
-        conversationId,
-        senderId: userId,
-        type: dto.type ?? MessageType.TEXT,
-        body: dto.body.trim(),
-        clientMsgId: dto.client_msg_id ?? null,
-      },
-      include: {
-        sender: { select: { id: true, displayName: true } },
-        receipts: { select: { userId: true, deliveredAt: true, readAt: true } },
-      },
-    });
+    let message;
+    try {
+      message = await this.prisma.message.create({
+        data: {
+          conversationId,
+          senderId: userId,
+          type: dto.type ?? MessageType.TEXT,
+          body: dto.body.trim(),
+          clientMsgId: dto.client_msg_id ?? null,
+        },
+        include: {
+          sender: { select: { id: true, displayName: true } },
+          receipts: { select: { userId: true, deliveredAt: true, readAt: true } },
+        },
+      });
+    } catch (err) {
+      if (
+        dto.client_msg_id &&
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        const duplicate = await this.prisma.message.findUnique({
+          where: {
+            conversationId_clientMsgId: {
+              conversationId,
+              clientMsgId: dto.client_msg_id,
+            },
+          },
+          include: {
+            sender: { select: { id: true, displayName: true } },
+            receipts: { select: { userId: true, deliveredAt: true, readAt: true } },
+          },
+        });
+        if (duplicate) return this.formatMessage(duplicate, userId);
+      }
+      throw err;
+    }
 
     await this.prisma.conversation.update({
       where: { id: conversationId },
