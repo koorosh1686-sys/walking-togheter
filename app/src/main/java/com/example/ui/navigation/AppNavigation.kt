@@ -248,8 +248,14 @@ fun WalkingTogetherRoot(
     }
 
     // Automatically start real foreground GPS tracking when multiplayer room is IN_PROGRESS,
-    // and cleanly stop tracking if the server marks the room COMPLETED or CANCELLED.
-    LaunchedEffect(portalState.activeRoom?.id, portalState.activeRoom?.status, userProfile.backendUserId) {
+    // sync immutable server timestamps on reconnect, and cleanly stop tracking if COMPLETED/CANCELLED.
+    LaunchedEffect(
+        portalState.activeRoom?.id,
+        portalState.activeRoom?.status,
+        portalState.activeRoom?.startedAt,
+        portalState.activeRoom?.endedAt,
+        userProfile.backendUserId
+    ) {
         val room = portalState.activeRoom ?: return@LaunchedEffect
         val isParticipant = userProfile.backendUserId.isNotBlank() &&
             room.participants.any { it.userId == userProfile.backendUserId }
@@ -269,9 +275,11 @@ fun WalkingTogetherRoot(
                             )
                         )
                     }
+                } else {
+                    trackingViewModel.syncMultiplayerTimestamps(room)
                 }
             }
-            "COMPLETED", "CANCELLED" -> {
+            "COMPLETED", "CANCELLED", "EXPIRED" -> {
                 if (trackingState.multiplayerRoomId == room.id &&
                     trackingState.lifecycle != TrackingLifecycleState.IDLE &&
                     trackingState.lifecycle != TrackingLifecycleState.COMPLETED

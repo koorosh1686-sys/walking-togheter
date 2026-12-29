@@ -418,8 +418,19 @@ private fun RaceRoomCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(Icons.Rounded.Schedule, contentDescription = null, tint = TextMuted, modifier = Modifier.size(16.dp))
+                val isEndurance = room.raceType.equals("endurance", ignoreCase = true) || room.durationMinutes >= 1440
+                val durationLabel = if (isEndurance) {
+                    stringResource(R.string.portal_duration_24h_short)
+                } else {
+                    "${room.durationMinutes} min"
+                }
+                val visLabel = when (room.visibility) {
+                    "FRIENDS_ONLY" -> stringResource(R.string.portal_visibility_friends)
+                    "PRIVATE" -> stringResource(R.string.portal_visibility_private)
+                    else -> stringResource(R.string.portal_visibility_public)
+                }
                 Text(
-                    text = "${room.durationMinutes} min · ${room.visibility.replace('_', ' ')}",
+                    text = "$durationLabel · $visLabel",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -454,9 +465,12 @@ private fun CreateRaceRoomDialog(
     onConfirm: (name: String, raceType: String, durationMinutes: Int, capacity: Int, visibility: String) -> Unit
 ) {
     var roomName by remember { mutableStateOf("") }
+    var raceType by remember { mutableStateOf("sprint") }
     var capacity by remember { mutableIntStateOf(2) }
     var durationMinutes by remember { mutableIntStateOf(15) }
     var visibility by remember { mutableStateOf("PUBLIC") }
+
+    val isEndurance = raceType == "endurance"
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -482,6 +496,35 @@ private fun CreateRaceRoomDialog(
                         .fillMaxWidth()
                         .testTag("create_room_name_input")
                 )
+                Text(stringResource(R.string.portal_race_type_label), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !isEndurance,
+                        onClick = {
+                            raceType = "sprint"
+                            if (durationMinutes !in 5..60) durationMinutes = 15
+                        },
+                        label = { Text(stringResource(R.string.portal_type_sprint)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = LimeAccentMuted,
+                            selectedLabelColor = LimeAccent
+                        ),
+                        modifier = Modifier.testTag("race_type_chip_sprint")
+                    )
+                    FilterChip(
+                        selected = isEndurance,
+                        onClick = {
+                            raceType = "endurance"
+                            durationMinutes = 1440
+                        },
+                        label = { Text(stringResource(R.string.portal_type_endurance)) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = LimeAccentMuted,
+                            selectedLabelColor = LimeAccent
+                        ),
+                        modifier = Modifier.testTag("race_type_chip_endurance")
+                    )
+                }
                 Text(stringResource(R.string.portal_players_label), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(2, 3, 4).forEach { count ->
@@ -498,22 +541,61 @@ private fun CreateRaceRoomDialog(
                     }
                 }
                 Text(stringResource(R.string.portal_duration_label), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(5, 15, 30).forEach { mins ->
-                        FilterChip(
-                            selected = durationMinutes == mins,
-                            onClick = { durationMinutes = mins },
-                            label = { Text("${mins}m") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LimeAccentMuted,
-                                selectedLabelColor = LimeAccent
-                            )
+                if (isEndurance) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = LimeAccentMuted.copy(alpha = 0.35f),
+                        border = BorderStroke(1.dp, LimeAccent.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("endurance_duration_banner")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.portal_endurance_fixed_duration),
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = LimeAccent,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                         )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(5, 10, 15).forEach { mins ->
+                                FilterChip(
+                                    selected = durationMinutes == mins,
+                                    onClick = { durationMinutes = mins },
+                                    label = { Text("${mins}m") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LimeAccentMuted,
+                                        selectedLabelColor = LimeAccent
+                                    ),
+                                    modifier = Modifier.testTag("duration_chip_$mins")
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(30, 45, 60).forEach { mins ->
+                                FilterChip(
+                                    selected = durationMinutes == mins,
+                                    onClick = { durationMinutes = mins },
+                                    label = { Text("${mins}m") },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LimeAccentMuted,
+                                        selectedLabelColor = LimeAccent
+                                    ),
+                                    modifier = Modifier.testTag("duration_chip_$mins")
+                                )
+                            }
+                        }
                     }
                 }
                 Text(stringResource(R.string.portal_visibility_label), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("PUBLIC" to "Public", "FRIENDS_ONLY" to "Friends", "PRIVATE" to "Private").forEach { (key, label) ->
+                    listOf(
+                        "PUBLIC" to stringResource(R.string.portal_visibility_public),
+                        "FRIENDS_ONLY" to stringResource(R.string.portal_visibility_friends),
+                        "PRIVATE" to stringResource(R.string.portal_visibility_private)
+                    ).forEach { (key, label) ->
                         FilterChip(
                             selected = visibility == key,
                             onClick = { visibility = key },
@@ -521,7 +603,8 @@ private fun CreateRaceRoomDialog(
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = LimeAccentMuted,
                                 selectedLabelColor = LimeAccent
-                            )
+                            ),
+                            modifier = Modifier.testTag("visibility_chip_${key.lowercase()}")
                         )
                     }
                 }
@@ -535,10 +618,15 @@ private fun CreateRaceRoomDialog(
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = {
+                            val defaultName = if (isEndurance) {
+                                "$capacity-Player 24h Endurance"
+                            } else {
+                                "$capacity-Player Race"
+                            }
                             onConfirm(
-                                roomName.ifBlank { "$capacity-Player Race" },
-                                "sprint",
-                                durationMinutes,
+                                roomName.ifBlank { defaultName },
+                                raceType,
+                                if (isEndurance) 1440 else durationMinutes.coerceIn(5, 60),
                                 capacity,
                                 visibility
                             )

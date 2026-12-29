@@ -544,4 +544,12 @@
     <string name="tracking_countdown_title">DÉPART DANS</string>
     <string name="tracking_finishing">Finalisation…</string>
     <string name="tracking_server_timer_note">Minuteur serveur synchronisé • GPS actif en arrière-plan</string>
+    <string name="portal_race_type_label">Type de course</string>
+    <string name="portal_type_sprint">Sprint</string>
+    <string name="portal_type_endurance">Endurance 24 h</string>
+    <string name="portal_endurance_fixed_duration">24 heures fixes (1440 min) avec fin synchronisée par le serveur</string>
+    <string name="portal_duration_24h_short">24 h</string>
+    <string name="portal_visibility_public">Public</string>
+    <string name="portal_visibility_friends">Amis</string>
+    <string name="portal_visibility_private">Privé</string>
 </resources>

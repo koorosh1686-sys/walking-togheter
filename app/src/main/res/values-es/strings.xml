@@ -544,4 +544,12 @@
     <string name="tracking_countdown_title">LA CARRERA EMPIEZA EN</string>
     <string name="tracking_finishing">Finalizando…</string>
     <string name="tracking_server_timer_note">Temporizador del servidor sincronizado • GPS activo en segundo plano</string>
+    <string name="portal_race_type_label">Tipo de carrera</string>
+    <string name="portal_type_sprint">Sprint</string>
+    <string name="portal_type_endurance">Resistencia 24 h</string>
+    <string name="portal_endurance_fixed_duration">24 horas fijas (1440 min) con cierre sincronizado por servidor</string>
+    <string name="portal_duration_24h_short">24 h</string>
+    <string name="portal_visibility_public">Pública</string>
+    <string name="portal_visibility_friends">Amigos</string>
+    <string name="portal_visibility_private">Privada</string>
 </resources>

@@ -560,4 +560,12 @@
     <string name="tracking_countdown_title">レース開始まで</string>
     <string name="tracking_finishing">終了処理中…</string>
     <string name="tracking_server_timer_note">サーバータイマー同期中 • チャット中もGPSは継続</string>
+    <string name="portal_race_type_label">レース種別</string>
+    <string name="portal_type_sprint">スプリント</string>
+    <string name="portal_type_endurance">24時間耐久</string>
+    <string name="portal_endurance_fixed_duration">固定24時間（1440分）・サーバー同期の終了時刻</string>
+    <string name="portal_duration_24h_short">24時間</string>
+    <string name="portal_visibility_public">公開</string>
+    <string name="portal_visibility_friends">フレンド</string>
+    <string name="portal_visibility_private">非公開</string>
 </resources>

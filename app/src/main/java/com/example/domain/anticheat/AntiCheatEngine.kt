@@ -60,8 +60,20 @@ class AntiCheatEngine(
         accuracyMeters: Float,
         reportedSpeedMps: Float,
         isMockLocation: Boolean,
-        timestampMs: Long
+        timestampMs: Long,
+        hasStepSensor: Boolean = true,
+        recentStepDelta: Int = 0
     ): LocationEvaluation {
+        // Layer 0: Basic coordinate integrity checks
+        if (
+            !latitude.isFinite() ||
+            !longitude.isFinite() ||
+            latitude !in -90.0..90.0 ||
+            longitude !in -180.0..180.0
+        ) {
+            return LocationEvaluation(0.0, null, rejectReason = "invalid_coordinates")
+        }
+
         // Layer 1: Mock Location detection (+100 points -> auto-invalidate)
         if (isMockLocation && !mockLocationFlagged) {
             mockLocationFlagged = true
@@ -72,9 +84,12 @@ class AntiCheatEngine(
                 points = 100
             )
         }
+        if (isMockLocation) {
+            return LocationEvaluation(0.0, null, rejectReason = "mock_location")
+        }
 
         // Layer 4: GPS accuracy checks (+15 points for repeated severe inaccuracy)
-        if (accuracyMeters > MAX_USABLE_ACCURACY_METERS) {
+        if (!accuracyMeters.isFinite() || accuracyMeters <= 0f || accuracyMeters > MAX_USABLE_ACCURACY_METERS) {
             poorAccuracyStreak++
             if (poorAccuracyStreak >= 5 && !poorAccuracyFlagged) {
                 poorAccuracyFlagged = true
@@ -86,9 +101,14 @@ class AntiCheatEngine(
                 )
             }
             // Reject unusable fix from distance accumulation
-            return LocationEvaluation(creditedDistanceMeters = 0.0, acceptedPoint = null)
+            return LocationEvaluation(creditedDistanceMeters = 0.0, acceptedPoint = null, rejectReason = "poor_accuracy")
         } else {
             poorAccuracyStreak = 0
+        }
+
+        val previous = lastValidPoint
+        if (previous != null && timestampMs <= previous.timestampMs) {
+            return LocationEvaluation(0.0, null, rejectReason = "duplicate_or_out_of_order_timestamp")
         }
 
         lastGpsFixTimeMs = timestampMs
@@ -100,7 +120,6 @@ class AntiCheatEngine(
             accuracyMeters = accuracyMeters
         )
 
-        val previous = lastValidPoint
         if (previous == null) {
             lastValidPoint = currentPoint
             lastSignificantMoveTimeMs = timestampMs
@@ -111,20 +130,20 @@ class AntiCheatEngine(
             previous.latitude, previous.longitude,
             latitude, longitude
         )
+        if (deltaMeters <= 0.01) {
+            return LocationEvaluation(0.0, null, rejectReason = "duplicate_coordinates")
+        }
+
         val deltaSeconds = ((timestampMs - previous.timestampMs) / 1000.0).coerceAtLeast(0.5)
         val computedSpeedMps = deltaMeters / deltaSeconds
         val effectiveSpeedKmh = maxOf(computedSpeedMps, reportedSpeedMps.toDouble()) * 3.6
 
-        // Ignore micro-jitter smaller than ~1.5m when speed is negligible
-        if (deltaMeters < 1.5 && reportedSpeedMps < 0.4f) {
-            return LocationEvaluation(creditedDistanceMeters = 0.0, acceptedPoint = null)
-        }
-
         // Layer 2: GPS jump detection (+25 points per jump)
-        // A jump is a sudden large displacement (>180m in <= 6s or implied speed > 65 km/h)
-        val isGpsJump = (deltaMeters > 180.0 && deltaSeconds <= 6.0) ||
+        // Aligned with server: >40m in <3s, >180m in <=6s, >350m in <=15s, or >65 km/h over >20m
+        val isGpsJump = (deltaMeters > 40.0 && deltaSeconds < 3.0) ||
+            (deltaMeters > 180.0 && deltaSeconds <= 6.0) ||
             (deltaMeters > 350.0 && deltaSeconds <= 15.0) ||
-            (computedSpeedMps * 3.6 > 65.0 && deltaMeters > 60.0)
+            (computedSpeedMps * 3.6 > 65.0 && deltaMeters > 20.0)
 
         if (isGpsJump) {
             if (lastJumpFlagTimeMs == 0L || timestampMs - lastJumpFlagTimeMs > 10_000L) {
@@ -139,7 +158,19 @@ class AntiCheatEngine(
             // Update baseline point so subsequent real fixes don't chain-jump,
             // but do NOT credit teleported distance.
             lastValidPoint = currentPoint
-            return LocationEvaluation(creditedDistanceMeters = 0.0, acceptedPoint = null)
+            return LocationEvaluation(creditedDistanceMeters = 0.0, acceptedPoint = null, rejectReason = "gps_jump")
+        }
+
+        // Accuracy-aware stationary deadband: prevents stationary desk/pocket GPS bounce
+        // from accumulating walking distance while keeping anchor fixed for genuine slow walks.
+        val maxAccuracyMeters = maxOf(previous.accuracyMeters, accuracyMeters).toDouble()
+        val deadbandMeters = maxOf(
+            MIN_STATIONARY_DEADBAND_METERS,
+            minOf(25.0, maxAccuracyMeters * 0.65)
+        )
+        val stepConfirmedSlowWalk = hasStepSensor && recentStepDelta >= 2 && deltaMeters >= 2.0
+        if (deltaMeters < deadbandMeters && !stepConfirmedSlowWalk) {
+            return LocationEvaluation(creditedDistanceMeters = 0.0, acceptedPoint = null, rejectReason = "stationary_drift")
         }
 
         // Layer 3: Unrealistic speed detection
@@ -311,6 +342,7 @@ class AntiCheatEngine(
 
     companion object {
         const val MAX_USABLE_ACCURACY_METERS = 65f
+        const val MIN_STATIONARY_DEADBAND_METERS = 3.5
 
         fun scoreToStatus(score: Int): AntiCheatStatus = when {
             score >= 100 -> AntiCheatStatus.INVALIDATED
@@ -337,5 +369,6 @@ class AntiCheatEngine(
 
 data class LocationEvaluation(
     val creditedDistanceMeters: Double,
-    val acceptedPoint: TrackPoint?
+    val acceptedPoint: TrackPoint?,
+    val rejectReason: String? = null
 )

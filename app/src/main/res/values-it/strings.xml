@@ -544,4 +544,12 @@
     <string name="tracking_countdown_title">LA GARA INIZIA TRA</string>
     <string name="tracking_finishing">Chiusura…</string>
     <string name="tracking_server_timer_note">Timer server sincronizzato • GPS attivo in background in chat</string>
+    <string name="portal_race_type_label">Tipo di gara</string>
+    <string name="portal_type_sprint">Sprint</string>
+    <string name="portal_type_endurance">Resistenza 24 ore</string>
+    <string name="portal_endurance_fixed_duration">24 ore fisse (1440 min) con scadenza sincronizzata dal server</string>
+    <string name="portal_duration_24h_short">24 h</string>
+    <string name="portal_visibility_public">Pubblica</string>
+    <string name="portal_visibility_friends">Amici</string>
+    <string name="portal_visibility_private">Privata</string>
 </resources>

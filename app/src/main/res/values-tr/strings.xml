@@ -563,4 +563,12 @@
     <string name="tracking_countdown_title">YARIŞ BAŞLIYOR</string>
     <string name="tracking_finishing">Bitiriliyor…</string>
     <string name="tracking_server_timer_note">Sunucu sayacı senkronize • Sohbette arka plan GPS aktif kalır</string>
+    <string name="portal_race_type_label">Yarış türü</string>
+    <string name="portal_type_sprint">Sprint</string>
+    <string name="portal_type_endurance">24 Saat Dayanıklılık</string>
+    <string name="portal_endurance_fixed_duration">Sunucu senkronlu bitiş zamanıyla sabit 24 saat (1440 dk)</string>
+    <string name="portal_duration_24h_short">24 sa</string>
+    <string name="portal_visibility_public">Herkese açık</string>
+    <string name="portal_visibility_friends">Arkadaşlar</string>
+    <string name="portal_visibility_private">Özel</string>
 </resources>

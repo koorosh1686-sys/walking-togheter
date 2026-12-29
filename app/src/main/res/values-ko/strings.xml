@@ -560,4 +560,12 @@
     <string name="tracking_countdown_title">경기 시작까지</string>
     <string name="tracking_finishing">종료 중…</string>
     <string name="tracking_server_timer_note">서버 타이머 동기화됨 • 채팅 중에도 백그라운드 GPS 유지</string>
+    <string name="portal_race_type_label">레이스 유형</string>
+    <string name="portal_type_sprint">스프린트</string>
+    <string name="portal_type_endurance">24시간 지구력</string>
+    <string name="portal_endurance_fixed_duration">고정 24시간(1440분), 서버 동기화 종료 시각</string>
+    <string name="portal_duration_24h_short">24시간</string>
+    <string name="portal_visibility_public">공개</string>
+    <string name="portal_visibility_friends">친구</string>
+    <string name="portal_visibility_private">비공개</string>
 </resources>

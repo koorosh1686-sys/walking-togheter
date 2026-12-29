@@ -39,6 +39,8 @@ export class AntiCheatService {
   static readonly SHAKE_FREQ_HZ = 3.5;
   static readonly HIGH_ACCEL_MAGNITUDE = 20.0;
   static readonly POOR_ACCURACY_METERS = 100;
+  static readonly MAX_USABLE_ACCURACY_METERS = 65;
+  static readonly MIN_STATIONARY_DEADBAND_METERS = 3.5;
   static readonly FUTURE_SKEW_MS = 120_000;
 
   private readonly suspiciousThreshold: number;
@@ -122,18 +124,23 @@ export class AntiCheatService {
       };
     }
 
+    if (
+      !Number.isFinite(current.accuracy) ||
+      current.accuracy < 0 ||
+      current.accuracy > 5000
+    ) {
+      return {
+        valid: false,
+        reason: 'GPS accuracy value is invalid.',
+        quickEvents,
+      };
+    }
+
     if (previous) {
-      if (current.recordedAt.getTime() < previous.recordedAt.getTime()) {
+      if (current.recordedAt.getTime() <= previous.recordedAt.getTime()) {
         return {
           valid: false,
-          reason: 'Progress point timestamp must not be earlier than the previous update.',
-          quickEvents,
-        };
-      }
-      if (current.distanceMeters + 5 < previous.distanceMeters) {
-        return {
-          valid: false,
-          reason: 'Reported cumulative distance cannot decrease significantly.',
+          reason: 'Progress point timestamp must be strictly later than the previous update.',
           quickEvents,
         };
       }
@@ -180,9 +187,9 @@ export class AntiCheatService {
     let pauseFlagged = false;
     let poorAccuracyPoints = 0;
 
-    // Track stationary window for Sprint abnormal pause detection
+    // Track stationary window for Sprint abnormal pause detection using real geo displacement
     let stationaryStartMs: number | null = null;
-    let stationaryAnchorDistance = 0;
+    let stationaryAnchorPoint: RawTelemetryPoint | null = null;
 
     for (let i = 0; i < points.length; i++) {
       const curr = points[i];
@@ -224,7 +231,7 @@ export class AntiCheatService {
 
       if (i === 0) {
         stationaryStartMs = curr.recordedAt.getTime();
-        stationaryAnchorDistance = curr.distanceMeters;
+        stationaryAnchorPoint = curr;
         continue;
       }
 
@@ -325,9 +332,17 @@ export class AntiCheatService {
 
       // 6b. Abnormal long stationary pause in Sprint races (+12)
       if (options.raceType === RaceType.sprint && !pauseFlagged) {
-        if (curr.distanceMeters - stationaryAnchorDistance >= 5) {
+        const moveFromAnchor = stationaryAnchorPoint
+          ? haversineMeters(
+              stationaryAnchorPoint.latitude,
+              stationaryAnchorPoint.longitude,
+              curr.latitude,
+              curr.longitude,
+            )
+          : 0;
+        if (moveFromAnchor >= 5) {
           stationaryStartMs = curr.recordedAt.getTime();
-          stationaryAnchorDistance = curr.distanceMeters;
+          stationaryAnchorPoint = curr;
         } else if (stationaryStartMs !== null) {
           const idleSec = (curr.recordedAt.getTime() - stationaryStartMs) / 1000;
           if (idleSec >= AntiCheatService.SPRINT_PAUSE_SECONDS) {
@@ -344,10 +359,12 @@ export class AntiCheatService {
       }
     }
 
-    // Aggregate verified distance, steps, and calories from latest telemetry point (or fallback)
+    // Recompute authoritative distance strictly server-side from validated Haversine segments
+    // (never blindly trust client-reported cumulative distance_meters)
     const lastPoint = points.length > 0 ? points[points.length - 1] : null;
-    const verifiedDistanceMeters = lastPoint
-      ? lastPoint.distanceMeters
+    const distanceComputation = this.computeVerifiedDistanceMeters(points);
+    const verifiedDistanceMeters = points.length > 0
+      ? Number(distanceComputation.verifiedDistanceMeters.toFixed(2))
       : (options.fallbackDistanceMeters ?? 0);
     const verifiedSteps = lastPoint
       ? lastPoint.steps
@@ -596,6 +613,128 @@ export class AntiCheatService {
       events: allEvents,
       trackingQuality,
       evidenceSummary,
+    };
+  }
+
+  /**
+   * Computes authoritative race distance strictly from server-validated Haversine
+   * segments, applying accuracy-aware stationary deadband filtering and rejecting
+   * mock locations, poor accuracy fixes, duplicate coords/timestamps, and GPS jumps.
+   */
+  computeVerifiedDistanceMeters(rawPoints: RawTelemetryPoint[]): {
+    verifiedDistanceMeters: number;
+    acceptedSegments: number;
+    rejectedSegments: number;
+    rejectedReasons: Record<string, number>;
+  } {
+    const points = [...rawPoints].sort(
+      (a, b) => a.recordedAt.getTime() - b.recordedAt.getTime(),
+    );
+    const rejectedReasons: Record<string, number> = {};
+    const recordReject = (reason: string) => {
+      rejectedReasons[reason] = (rejectedReasons[reason] ?? 0) + 1;
+    };
+
+    let anchor: RawTelemetryPoint | null = null;
+    let totalMeters = 0;
+    let acceptedSegments = 0;
+    let rejectedSegments = 0;
+
+    for (const curr of points) {
+      const suspiciousProvider = curr.provider?.toLowerCase().includes('mock') ?? false;
+      if (curr.mockLocation || suspiciousProvider) {
+        rejectedSegments++;
+        recordReject('mock_location');
+        continue;
+      }
+      if (
+        !Number.isFinite(curr.latitude) ||
+        !Number.isFinite(curr.longitude) ||
+        curr.latitude < -90 ||
+        curr.latitude > 90 ||
+        curr.longitude < -180 ||
+        curr.longitude > 180
+      ) {
+        rejectedSegments++;
+        recordReject('invalid_coordinates');
+        continue;
+      }
+      if (
+        !Number.isFinite(curr.accuracy) ||
+        curr.accuracy <= 0 ||
+        curr.accuracy > AntiCheatService.MAX_USABLE_ACCURACY_METERS
+      ) {
+        rejectedSegments++;
+        recordReject('poor_accuracy');
+        continue;
+      }
+
+      if (!anchor) {
+        anchor = curr;
+        continue;
+      }
+
+      const dtMs = curr.recordedAt.getTime() - anchor.recordedAt.getTime();
+      if (dtMs <= 0) {
+        rejectedSegments++;
+        recordReject('duplicate_or_out_of_order_timestamp');
+        continue;
+      }
+
+      const geoDelta = haversineMeters(
+        anchor.latitude,
+        anchor.longitude,
+        curr.latitude,
+        curr.longitude,
+      );
+      if (geoDelta <= 0.01) {
+        rejectedSegments++;
+        recordReject('duplicate_coordinates');
+        continue;
+      }
+
+      const dtSec = dtMs / 1000;
+      const impliedSpeedKmh = (geoDelta / dtSec) * 3.6;
+
+      // Reject teleportation / GPS jump segments from credited distance
+      if (
+        (dtSec < AntiCheatService.GPS_JUMP_MAX_SECONDS &&
+          geoDelta > AntiCheatService.GPS_JUMP_DISTANCE_METERS) ||
+        (impliedSpeedKmh > 65 && geoDelta > 20)
+      ) {
+        rejectedSegments++;
+        recordReject('gps_jump');
+        anchor = curr;
+        continue;
+      }
+
+      // Accuracy-aware stationary deadband: prevents stationary desk/pocket GPS noise
+      // from accumulating walking distance while allowing step-confirmed slow walking.
+      const maxAccuracy = Math.max(anchor.accuracy, curr.accuracy);
+      const deadbandMeters = Math.max(
+        AntiCheatService.MIN_STATIONARY_DEADBAND_METERS,
+        Math.min(25.0, maxAccuracy * 0.65),
+      );
+      const stepDelta = Math.max(0, curr.steps - anchor.steps);
+      const stepConfirmedSlowWalk =
+        curr.hasStepSensor !== false && stepDelta >= 2 && geoDelta >= 2.0;
+
+      if (geoDelta < deadbandMeters && !stepConfirmedSlowWalk) {
+        rejectedSegments++;
+        recordReject('stationary_drift');
+        continue;
+      }
+
+      totalMeters += geoDelta;
+      acceptedSegments++;
+      anchor = curr;
+    }
+
+    return {
+      verifiedDistanceMeters: totalMeters,
+      acceptedSegments,
+      rejectedSegments,
+      rejectedReasons,
     };
   }
 }

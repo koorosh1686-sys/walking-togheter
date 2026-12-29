@@ -38,7 +38,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +57,8 @@ import com.example.R
 import com.example.data.remote.FriendItemDto
 import com.example.data.remote.RaceRoomResultsDto
 import com.example.data.remote.RoomParticipantDto
+import com.example.data.remote.ServerClock
+import kotlinx.coroutines.delay
 import com.example.ui.components.FitnessPanelCard
 import com.example.ui.components.UserAvatar
 import com.example.ui.theme.CharcoalElevated
@@ -102,6 +106,30 @@ fun RaceLobbyScreen(
     val isCreator = room?.creator?.id == currentUserId
     val allParticipantsReady = room != null && room.participants.size >= 2 && room.participants.all { it.isReady }
 
+    var liveCountdownSec by remember(room?.id, room?.countdownStartedAt, room?.startedAt, room?.status) {
+        mutableIntStateOf(
+            if (room?.status == "COUNTDOWN") {
+                ServerClock.countdownRemainingSeconds(room.startedAt, room.countdownStartedAt, room.countdownSeconds)
+            } else {
+                0
+            }
+        )
+    }
+    LaunchedEffect(room?.id, room?.countdownStartedAt, room?.startedAt, room?.status) {
+        if (room?.status == "COUNTDOWN") {
+            ServerClock.syncFromIso(room.serverTime)
+            while (true) {
+                liveCountdownSec = ServerClock.countdownRemainingSeconds(
+                    room.startedAt,
+                    room.countdownStartedAt,
+                    room.countdownSeconds
+                )
+                if (liveCountdownSec <= 0) break
+                delay(200L)
+            }
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -121,8 +149,13 @@ fun RaceLobbyScreen(
                         color = TextPrimary
                     )
                     if (room != null) {
+                        val durLabel = if (room.raceType.equals("endurance", ignoreCase = true) || room.durationMinutes >= 1440) {
+                            stringResource(R.string.portal_duration_24h_short)
+                        } else {
+                            "${room.durationMinutes} min"
+                        }
                         Text(
-                            text = "${room.status.replace('_', ' ')} · ${room.participantCount}/${room.capacity}",
+                            text = "${room.status.replace('_', ' ')} · $durLabel · ${room.participantCount}/${room.capacity}",
                             style = MaterialTheme.typography.labelSmall,
                             color = LimeAccent
                         )
@@ -266,7 +299,7 @@ fun RaceLobbyScreen(
                         ) {
                             Text(
                                 text = if (room.status == "COUNTDOWN") {
-                                    stringResource(R.string.lobby_countdown_banner, room.countdownSeconds)
+                                    stringResource(R.string.lobby_countdown_banner, liveCountdownSec.coerceAtLeast(0))
                                 } else {
                                     stringResource(R.string.lobby_in_progress_banner)
                                 },

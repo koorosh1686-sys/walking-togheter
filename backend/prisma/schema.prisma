@@ -290,6 +290,7 @@ model RaceProgressPoint {
   gyroMagnitude         Float?   @map("gyro_magnitude")
   activityType          String?  @map("activity_type") @db.VarChar(32)
   sequence              Int?
+  clientSampleId        String?  @map("client_sample_id") @db.VarChar(64)
   sampleHash            String?  @unique @map("sample_hash") @db.VarChar(64)
   validationStatus      String?  @map("validation_status") @db.VarChar(24)
   rejectionReason       String?  @map("rejection_reason") @db.VarChar(160)
@@ -306,6 +307,7 @@ model RaceProgressPoint {
   room RaceRoom? @relation(fields: [roomId], references: [id], onDelete: Cascade)
   user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([roomId, userId, clientSampleId])
   @@index([raceId, userId, recordedAt(sort: Asc)])
   @@index([roomId, userId, recordedAt(sort: Asc)])
   @@index([expiresAt])

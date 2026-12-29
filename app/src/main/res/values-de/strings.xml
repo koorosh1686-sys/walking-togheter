@@ -544,4 +544,12 @@
     <string name="tracking_countdown_title">RENNEN STARTET IN</string>
     <string name="tracking_finishing">Wird beendet…</string>
     <string name="tracking_server_timer_note">Server-Timer synchron • Hintergrund-GPS bleibt im Chat aktiv</string>
+    <string name="portal_race_type_label">Renntyp</string>
+    <string name="portal_type_sprint">Sprint</string>
+    <string name="portal_type_endurance">24-Stunden-Ausdauer</string>
+    <string name="portal_endurance_fixed_duration">Fest 24 Stunden (1440 Min.) mit serversynchronisiertem Ende</string>
+    <string name="portal_duration_24h_short">24 Std.</string>
+    <string name="portal_visibility_public">Öffentlich</string>
+    <string name="portal_visibility_friends">Freunde</string>
+    <string name="portal_visibility_private">Privat</string>
 </resources>

@@ -157,4 +157,56 @@ class RacePortalAutoEntryTest {
         assertEquals(9.8, updated?.avgSpeedKmh ?: 0.0, 0.01)
         assertEquals("SUSPICIOUS", updated?.riskLevel)
     }
+
+    @Test
+    fun backwardStatusEvent_isIgnored_andImmutableTimestampsPreserved() = runTest {
+        val socketClient = RealtimeSocketClient()
+        val vm = RacePortalViewModel(NetworkClient(), socketClient)
+
+        vm.setActiveRoomForTest(
+            sampleRoom("IN_PROGRESS").copy(
+                countdownStartedAt = "2026-12-28T10:00:00.000Z",
+                startedAt = "2026-12-28T10:00:05.000Z",
+                endedAt = "2026-12-28T10:10:05.000Z"
+            )
+        )
+        advanceUntilIdle()
+
+        // Stale delayed countdown event must NOT regress IN_PROGRESS back to COUNTDOWN
+        vm.setActiveRoomForTest(sampleRoom("COUNTDOWN").copy(countdownStartedAt = "2026-12-28T10:01:00.000Z"))
+        advanceUntilIdle()
+
+        assertEquals("IN_PROGRESS", vm.uiState.value.activeRoom?.status)
+        assertEquals("2026-12-28T10:00:05.000Z", vm.uiState.value.activeRoom?.startedAt)
+        assertEquals("2026-12-28T10:10:05.000Z", vm.uiState.value.activeRoom?.endedAt)
+    }
+
+    @Test
+    fun reconcileServerProgress_correctsLocalDisplayedDriftToServerAcceptedDistance() {
+        val repo = object : com.example.data.repository.RaceRepository {
+            override val isBackendConfigured: Boolean = false
+            override fun observeRaceHistory() = kotlinx.coroutines.flow.emptyFlow<List<com.example.domain.model.RaceResult>>()
+            override fun observeUserStats() = kotlinx.coroutines.flow.emptyFlow<com.example.domain.model.UserAggregateStats>()
+            override fun observeTrainingPlan() = kotlinx.coroutines.flow.emptyFlow<List<com.example.domain.model.TrainingPlanDay>>()
+            override suspend fun saveRaceResult(result: com.example.domain.model.RaceResult, authenticatedUid: String): Long = 1L
+            override suspend fun getRaceById(raceId: Long): com.example.domain.model.RaceResult? = null
+            override suspend fun toggleTrainingDay(dayNumber: Int, completed: Boolean) = Unit
+            override suspend fun getLeaderboard(category: com.example.domain.model.LeaderboardCategory, currentUserId: String) = Result.success(emptyList<com.example.domain.model.LeaderboardEntry>())
+            override suspend fun getLivePublicRaces() = Result.success(emptyList<com.example.domain.model.LivePublicRace>())
+            override suspend fun createFriendInviteCode(mode: com.example.domain.model.RaceMode, durationMinutes: Int) = Result.success("")
+            override suspend fun joinRaceByInviteCode(code: String) = Result.success("")
+        }
+        val manager = com.example.tracking.TrackingSessionManager(repo)
+        manager.beginMultiplayerSession(
+            roomId = "room-99",
+            roomName = "Sync Test",
+            durationMinutes = 15,
+            weightKg = 70f,
+            hasStepSensor = true
+        )
+        manager.reconcileServerProgress("room-99", validatedDistanceMeters = 12.4, serverSteps = 18, serverCalories = 1.2)
+        assertEquals(12.4, manager.state.value.distanceMeters, 0.001)
+        assertEquals(12.4, manager.state.value.serverAcceptedDistanceMeters ?: -1.0, 0.001)
+        assertEquals(18, manager.state.value.steps)
+    }
 }

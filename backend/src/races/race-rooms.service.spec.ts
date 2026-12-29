@@ -668,4 +668,288 @@ describe('RaceRoomsService', () => {
     expect(res?.id).toBe('room-1');
     expect(res?.status).toBe(RaceRoomStatus.IN_PROGRESS);
   });
+
+  it('sets immutable startedAt = countdownStartedAt + 5s and endedAt = startedAt + 24h for Endurance rooms', async () => {
+    const readyParticipants = [
+      { ...makeRoom().participants[0], isReady: true },
+      {
+        ...makeRoom().participants[0],
+        id: 'p2',
+        userId: 'u2',
+        role: RaceParticipantRole.PARTICIPANT,
+        isReady: true,
+        user: makeUser('u2', 'Sara'),
+      },
+    ];
+    const enduranceRoom = makeRoom({
+      raceType: RaceType.endurance,
+      durationMinutes: 1440,
+      capacity: 2,
+      status: RaceRoomStatus.READY,
+      participants: readyParticipants,
+    });
+    let capturedData: Record<string, any> | undefined;
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'room-1' }]),
+      raceRoom: {
+        findUnique: jest.fn().mockImplementation(async () => {
+          if (!capturedData) return enduranceRoom;
+          return { ...enduranceRoom, ...capturedData };
+        }),
+        update: jest.fn().mockImplementation(async ({ data }) => {
+          capturedData = data;
+          return { ...enduranceRoom, ...data };
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+    } as unknown as PrismaService;
+
+    const service = new RaceRoomsService(prisma, antiCheat, notifications);
+    const res = await service.startCountdownEarly('u1', 'room-1');
+
+    expect(res.status).toBe(RaceRoomStatus.COUNTDOWN);
+    expect(capturedData?.countdownSeconds).toBe(5);
+    const countdownMs = (capturedData?.countdownStartedAt as Date).getTime();
+    const startedMs = (capturedData?.startedAt as Date).getTime();
+    const endedMs = (capturedData?.endedAt as Date).getTime();
+    expect(startedMs - countdownMs).toBe(5_000);
+    expect(endedMs - startedMs).toBe(1440 * 60 * 1000);
+    expect(res.started_at).toBe(new Date(startedMs).toISOString());
+    expect(res.ended_at).toBe(new Date(endedMs).toISOString());
+  });
+
+  it('rejects duplicate startCountdownEarly when room is already in COUNTDOWN or IN_PROGRESS', async () => {
+    const participants = [
+      { ...makeRoom().participants[0], isReady: true },
+      {
+        ...makeRoom().participants[0],
+        id: 'p2',
+        userId: 'u2',
+        role: RaceParticipantRole.PARTICIPANT,
+        isReady: true,
+        user: makeUser('u2', 'Sara'),
+      },
+    ];
+    for (const status of [RaceRoomStatus.COUNTDOWN, RaceRoomStatus.IN_PROGRESS]) {
+      const room = makeRoom({ status, participants });
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'room-1' }]),
+        raceRoom: { findUnique: jest.fn().mockResolvedValue(room) },
+      };
+      const prisma = {
+        $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+      } as unknown as PrismaService;
+      const service = new RaceRoomsService(prisma, antiCheat, notifications);
+      await expect(service.startCountdownEarly('u1', 'room-1')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+    }
+  });
+
+  it('preserves original immutable startedAt and endedAt when lifecycle tick runs late', async () => {
+    const originalStart = new Date(Date.now() - 2_500);
+    const originalEnd = new Date(originalStart.getTime() + 10 * 60_000);
+    const countdownRoom = makeRoom({
+      status: RaceRoomStatus.COUNTDOWN,
+      countdownSeconds: 5,
+      countdownStartedAt: new Date(originalStart.getTime() - 5_000),
+      startedAt: originalStart,
+      endedAt: originalEnd,
+    });
+    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const prisma = {
+      raceRoom: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([countdownRoom])
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([]),
+        updateMany,
+        findUnique: jest.fn().mockResolvedValue({
+          ...countdownRoom,
+          status: RaceRoomStatus.IN_PROGRESS,
+        }),
+      },
+      raceInvitation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    } as unknown as PrismaService;
+
+    const service = new RaceRoomsService(prisma, antiCheat, notifications);
+    const summary = await service.processLifecycleTick();
+
+    expect(summary.startedCount).toBe(1);
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          status: RaceRoomStatus.IN_PROGRESS,
+          startedAt: originalStart,
+          endedAt: originalEnd,
+        },
+      }),
+    );
+  });
+
+  it('allows host to cancel cleanly during COUNTDOWN and clears countdown/start/end timestamps', async () => {
+    const countdownRoom = makeRoom({
+      status: RaceRoomStatus.COUNTDOWN,
+      countdownStartedAt: new Date(),
+      startedAt: new Date(Date.now() + 5_000),
+      endedAt: new Date(Date.now() + 605_000),
+    });
+    const roomUpdate = jest.fn().mockResolvedValue({
+      ...countdownRoom,
+      status: RaceRoomStatus.CANCELLED,
+      countdownStartedAt: null,
+      startedAt: null,
+      endedAt: null,
+    });
+    const tx = {
+      raceInvitation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      raceRoom: { update: roomUpdate },
+    };
+    const prisma = {
+      raceRoom: { findUnique: jest.fn().mockResolvedValue(countdownRoom) },
+      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+    } as unknown as PrismaService;
+    const emitToRaceRoom = jest.fn();
+    const emitToUser = jest.fn();
+    const realtime = {
+      emitToRaceRoom,
+      emitToUser,
+      emitToPortal: jest.fn(),
+      isUserOnline: jest.fn().mockReturnValue(true),
+    };
+
+    const service = new RaceRoomsService(prisma, antiCheat, notifications, realtime as any);
+    const res = await service.cancelRoom('u1', 'room-1');
+
+    expect(res.status).toBe(RaceRoomStatus.CANCELLED);
+    expect(roomUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: RaceRoomStatus.CANCELLED,
+          countdownStartedAt: null,
+          startedAt: null,
+          endedAt: null,
+        }),
+      }),
+    );
+    expect(emitToRaceRoom).toHaveBeenCalledWith('room-1', 'race:cancelled', expect.any(Object));
+    expect(emitToUser).toHaveBeenCalledWith('u1', 'race:cancelled', expect.any(Object));
+  });
+
+  it('handles duplicate retries idempotently and rejects pre-start/post-end telemetry samples', async () => {
+    const startMs = Date.now() - 30_000;
+    const endMs = startMs + 600_000;
+    const activeRoom = makeRoom({
+      status: RaceRoomStatus.IN_PROGRESS,
+      startedAt: new Date(startMs),
+      endedAt: new Date(endMs),
+      participants: [
+        { ...makeRoom().participants[0], lastSequence: 2 },
+      ],
+    });
+    const prisma = {
+      raceRoom: { findUnique: jest.fn().mockResolvedValue(activeRoom) },
+      raceProgressPoint: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({}),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      raceRoomParticipant: { update: jest.fn().mockResolvedValue({}) },
+    } as unknown as PrismaService;
+
+    const service = new RaceRoomsService(prisma, antiCheat, notifications);
+    const res = await service.submitSamples('u1', 'room-1', [
+      {
+        sequence: 2,
+        client_sample_id: 'dup-id',
+        recorded_at: new Date(startMs + 5_000).toISOString(),
+        latitude: 35.6892,
+        longitude: 51.389,
+        accuracy: 8,
+        distance_meters: 10,
+        steps: 12,
+        calories: 1,
+        speed_kmh: 5,
+        acceleration_magnitude: 10,
+      },
+      {
+        sequence: 3,
+        client_sample_id: 'early-id',
+        recorded_at: new Date(startMs - 10_000).toISOString(),
+        latitude: 35.6892,
+        longitude: 51.389,
+        accuracy: 8,
+        distance_meters: 10,
+        steps: 12,
+        calories: 1,
+        speed_kmh: 5,
+        acceleration_magnitude: 10,
+      },
+      {
+        sequence: 4,
+        client_sample_id: 'late-id',
+        recorded_at: new Date(endMs + 30_000).toISOString(),
+        latitude: 35.6892,
+        longitude: 51.389,
+        accuracy: 8,
+        distance_meters: 10,
+        steps: 12,
+        calories: 1,
+        speed_kmh: 5,
+        acceleration_magnitude: 10,
+      },
+    ]);
+
+    expect(res.accepted_count).toBe(0);
+    expect(res.already_processed_count).toBe(1);
+    expect(res.rejected_reasons?.duplicate_sequence).toBe(1);
+    expect(res.rejected_reasons?.before_race_start).toBe(1);
+    expect(res.rejected_reasons?.after_race_end).toBe(1);
+    expect(res.server_time).toBeTruthy();
+  });
+
+  it('clamps durationSeconds to endedAt - startedAt when finalizing an overdue 24h Endurance room', async () => {
+    const startedAt = new Date(Date.now() - 86_400_000 - 120_000); // 24h + 2m ago
+    const endedAt = new Date(startedAt.getTime() + 86_400_000); // exact 24h deadline
+    const overdueRoom = makeRoom({
+      raceType: RaceType.endurance,
+      durationMinutes: 1440,
+      status: RaceRoomStatus.IN_PROGRESS,
+      startedAt,
+      endedAt,
+      statsApplied: false,
+    });
+    const resultUpsert = jest.fn().mockResolvedValue({});
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'room-1' }]),
+      raceRoom: {
+        findUnique: jest.fn().mockResolvedValue(overdueRoom),
+        update: jest.fn().mockImplementation(async ({ data }) => ({ ...overdueRoom, ...data })),
+      },
+      raceRoomParticipant: { update: jest.fn().mockResolvedValue({}) },
+      raceResult: { upsert: resultUpsert },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'u1',
+          totalDistanceMeters: 0,
+          totalCalories: 0,
+          racesCompleted: 0,
+          totalWins: 0,
+        }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+      raceResult: { findMany: jest.fn().mockResolvedValue([]) },
+    } as unknown as PrismaService;
+
+    const service = new RaceRoomsService(prisma, antiCheat, notifications);
+    await service.finalizeRoom('room-1');
+
+    expect(resultUpsert.mock.calls[0][0].create.durationSeconds).toBe(86_400);
+  });
 });

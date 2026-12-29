@@ -564,4 +564,12 @@
     <string name="tracking_countdown_title">RACE STARTS IN</string>
     <string name="tracking_finishing">Finishing…</string>
     <string name="tracking_server_timer_note">Server timer synced • Background GPS stays active in chat</string>
+    <string name="portal_race_type_label">Race type</string>
+    <string name="portal_type_sprint">Sprint</string>
+    <string name="portal_type_endurance">24-Hour Endurance</string>
+    <string name="portal_endurance_fixed_duration">Fixed 24 hours (1440 min) with server-synced deadline</string>
+    <string name="portal_duration_24h_short">24h</string>
+    <string name="portal_visibility_public">Public</string>
+    <string name="portal_visibility_friends">Friends</string>
+    <string name="portal_visibility_private">Private</string>
 </resources>

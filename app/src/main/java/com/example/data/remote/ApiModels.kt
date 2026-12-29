@@ -464,6 +464,7 @@ data class RespondInvitationResponseDto(
 
 data class RaceRoomSampleRequest(
     val sequence: Int,
+    @Json(name = "client_sample_id") val clientSampleId: String? = null,
     @Json(name = "recorded_at") val recordedAt: String,
     val latitude: Double,
     val longitude: Double,
@@ -491,6 +492,12 @@ data class SubmitRoomSamplesRequest(
 data class SubmitSamplesResponseDto(
     @Json(name = "accepted_count") val acceptedCount: Int = 0,
     @Json(name = "rejected_count") val rejectedCount: Int = 0,
+    @Json(name = "already_processed_count") val alreadyProcessedCount: Int = 0,
+    @Json(name = "last_sequence") val lastSequence: Int? = null,
+    @Json(name = "rejected_reasons") val rejectedReasons: Map<String, Int>? = null,
+    @Json(name = "server_time") val serverTime: String? = null,
+    @Json(name = "started_at") val startedAt: String? = null,
+    @Json(name = "ended_at") val endedAt: String? = null,
     @Json(name = "validated_distance_meters") val validatedDistanceMeters: Double = 0.0,
     val steps: Int = 0,
     val calories: Double = 0.0,

@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.remote.RaceRoomDto
 import com.example.data.remote.RoomParticipantDto
+import com.example.data.remote.ServerClock
 import com.example.domain.logic.FitnessMetricsCalculator
 import com.example.domain.model.RaceMode
 import com.example.domain.model.RaceParticipationType
@@ -85,10 +86,6 @@ import com.example.tracking.LiveTrackingState
 import com.example.tracking.TrackingLifecycleState
 import com.example.ui.theme.StatusInvalid
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
-import kotlin.math.ceil
 import com.example.ui.components.AntiCheatStatusBadge
 import com.example.ui.components.FitnessPanelCard
 import com.example.ui.theme.CharcoalElevated
@@ -132,6 +129,7 @@ fun ActiveTrackingScreen(
     var countdownRemainingSec by remember(
         multiplayerRoom?.id,
         multiplayerRoom?.countdownStartedAt,
+        multiplayerRoom?.startedAt,
         multiplayerRoom?.countdownSeconds,
         multiplayerRoom?.status
     ) {
@@ -141,14 +139,16 @@ fun ActiveTrackingScreen(
     LaunchedEffect(
         multiplayerRoom?.id,
         multiplayerRoom?.countdownStartedAt,
+        multiplayerRoom?.startedAt,
         multiplayerRoom?.countdownSeconds,
         multiplayerRoom?.status
     ) {
         if (multiplayerRoom?.status == "COUNTDOWN") {
+            ServerClock.syncFromIso(multiplayerRoom.serverTime)
             while (true) {
                 countdownRemainingSec = computeCountdownRemainingSec(multiplayerRoom)
                 if (countdownRemainingSec <= 0) break
-                delay(250L)
+                delay(200L)
             }
         }
     }
@@ -251,9 +251,15 @@ fun ActiveTrackingScreen(
                             )
                             Text(
                                 text = if (isMultiplayer) {
+                                    val isEndurance = multiplayerRoom?.raceType.equals("endurance", ignoreCase = true) ||
+                                        (multiplayerRoom?.durationMinutes ?: 0) >= 1440 ||
+                                        config?.mode == RaceMode.ENDURANCE
                                     stringResource(
                                         R.string.tracking_live_subtitle,
-                                        stringResource(R.string.portal_title)
+                                        stringResource(
+                                            if (isEndurance) R.string.portal_type_endurance
+                                            else R.string.portal_type_sprint
+                                        )
                                     )
                                 } else {
                                     stringResource(
@@ -633,7 +639,7 @@ fun ActiveTrackingScreen(
                         sorted.forEachIndexed { idx, participant ->
                             val isMe = participant.userId == currentUserId
                             val shownMeters = if (isMe) {
-                                maxOf(participant.distanceMeters, trackingState.distanceKm * 1000.0)
+                                trackingState.serverAcceptedDistanceMeters ?: participant.distanceMeters
                             } else {
                                 participant.distanceMeters
                             }
@@ -1074,28 +1080,10 @@ private fun RoutePreviewCanvasCard(
 
 private fun computeCountdownRemainingSec(room: RaceRoomDto?): Int {
     if (room == null || room.status != "COUNTDOWN") return 0
-    val totalSec = room.countdownSeconds.coerceAtLeast(1)
-    val startedAtMs = parseRoomIsoMillis(room.countdownStartedAt) ?: return totalSec
-    val refNowMs = parseRoomIsoMillis(room.serverTime) ?: System.currentTimeMillis()
-    val elapsedMs = (refNowMs - startedAtMs).coerceAtLeast(0L)
-    val remainingMs = (totalSec * 1000L - elapsedMs).coerceAtLeast(0L)
-    return ceil(remainingMs / 1000.0).toInt()
-}
-
-private fun parseRoomIsoMillis(iso: String?): Long? {
-    if (iso.isNullOrBlank()) return null
-    val patterns = listOf(
-        "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-        "yyyy-MM-dd'T'HH:mm:ss'Z'"
+    return ServerClock.countdownRemainingSeconds(
+        startedAtIso = room.startedAt,
+        countdownStartedAtIso = room.countdownStartedAt,
+        countdownSeconds = room.countdownSeconds
     )
-    for (pattern in patterns) {
-        val parsed = runCatching {
-            SimpleDateFormat(pattern, Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("UTC")
-            }.parse(iso)?.time
-        }.getOrNull()
-        if (parsed != null) return parsed
-    }
-    return null
 }
 

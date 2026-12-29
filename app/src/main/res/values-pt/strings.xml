@@ -544,4 +544,12 @@
     <string name="tracking_countdown_title">A CORRIDA COMEÇA EM</string>
     <string name="tracking_finishing">Finalizando…</string>
     <string name="tracking_server_timer_note">Temporizador sincronizado • GPS ativo em segundo plano no chat</string>
+    <string name="portal_race_type_label">Tipo de corrida</string>
+    <string name="portal_type_sprint">Sprint</string>
+    <string name="portal_type_endurance">Resistência 24h</string>
+    <string name="portal_endurance_fixed_duration">24 horas fixas (1440 min) com prazo sincronizado pelo servidor</string>
+    <string name="portal_duration_24h_short">24h</string>
+    <string name="portal_visibility_public">Pública</string>
+    <string name="portal_visibility_friends">Amigos</string>
+    <string name="portal_visibility_private">Privada</string>
 </resources>

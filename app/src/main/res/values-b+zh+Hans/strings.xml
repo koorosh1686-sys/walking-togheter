@@ -541,4 +541,12 @@
     <string name="tracking_countdown_title">比赛即将开始</string>
     <string name="tracking_finishing">正在结束…</string>
     <string name="tracking_server_timer_note">已同步服务器计时 • 聊天时后台 GPS 保持运行</string>
+    <string name="portal_race_type_label">比赛类型</string>
+    <string name="portal_type_sprint">冲刺</string>
+    <string name="portal_type_endurance">24小时耐力</string>
+    <string name="portal_endurance_fixed_duration">固定24小时（1440分钟），由服务器同步截止时间</string>
+    <string name="portal_duration_24h_short">24小时</string>
+    <string name="portal_visibility_public">公开</string>
+    <string name="portal_visibility_friends">好友</string>
+    <string name="portal_visibility_private">私密</string>
 </resources>

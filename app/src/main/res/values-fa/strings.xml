@@ -544,4 +544,12 @@
     <string name="tracking_countdown_title">شروع مسابقه تا</string>
     <string name="tracking_finishing">در حال پایان…</string>
     <string name="tracking_server_timer_note">زمان‌سنج سرور همگام است • GPS در پس‌زمینه هنگام گپ فعال می‌ماند</string>
+    <string name="portal_race_type_label">نوع مسابقه</string>
+    <string name="portal_type_sprint">سرعتی</string>
+    <string name="portal_type_endurance">استقامتی ۲۴ ساعته</string>
+    <string name="portal_endurance_fixed_duration">ثابت ۲۴ ساعت (۱۴۴۰ دقیقه) با زمان پایان همگام با سرور</string>
+    <string name="portal_duration_24h_short">۲۴ ساعت</string>
+    <string name="portal_visibility_public">عمومی</string>
+    <string name="portal_visibility_friends">دوستان</string>
+    <string name="portal_visibility_private">خصوصی</string>
 </resources>

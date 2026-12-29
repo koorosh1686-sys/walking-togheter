@@ -13,6 +13,7 @@ import com.example.data.remote.RaceRoomDto
 import com.example.data.remote.RaceRoomResultsDto
 import com.example.data.remote.RealtimeEvent
 import com.example.data.remote.RealtimeSocketClient
+import com.example.data.remote.ServerClock
 import com.example.data.remote.SetRoomReadyRequest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -79,6 +80,7 @@ class RacePortalViewModel(
         val currentRoom = _uiState.value.activeRoom
         val targetRoomId = event.roomId ?: currentRoom?.id
 
+        ServerClock.syncFromIso(event.serverTime)
         when (event.eventName) {
             "race:participant:updated" -> {
                 if (currentRoom != null && event.roomId == currentRoom.id && event.userId != null) {
@@ -108,7 +110,9 @@ class RacePortalViewModel(
                         val updated = currentRoom.copy(
                             status = "COUNTDOWN",
                             countdownSeconds = event.countdownSeconds ?: currentRoom.countdownSeconds,
-                            countdownStartedAt = event.countdownStartedAt ?: currentRoom.countdownStartedAt,
+                            countdownStartedAt = currentRoom.countdownStartedAt ?: event.countdownStartedAt,
+                            startedAt = currentRoom.startedAt ?: event.startedAt,
+                            endedAt = currentRoom.endedAt ?: event.endedAt,
                             serverTime = event.serverTime ?: currentRoom.serverTime
                         )
                         applyActiveRoom(updated)
@@ -123,8 +127,8 @@ class RacePortalViewModel(
                     if (currentRoom != null && currentRoom.id == targetRoomId) {
                         val updated = currentRoom.copy(
                             status = "IN_PROGRESS",
-                            startedAt = event.startedAt ?: currentRoom.startedAt,
-                            endedAt = event.endedAt ?: currentRoom.endedAt,
+                            startedAt = currentRoom.startedAt ?: event.startedAt,
+                            endedAt = currentRoom.endedAt ?: event.endedAt,
                             serverTime = event.serverTime ?: currentRoom.serverTime
                         )
                         applyActiveRoom(updated)
@@ -163,9 +167,40 @@ class RacePortalViewModel(
         }
     }
 
+    private fun statusRank(status: String): Int = when (status) {
+        "WAITING_FOR_PLAYERS" -> 1
+        "FULL" -> 2
+        "READY" -> 3
+        "COUNTDOWN" -> 4
+        "IN_PROGRESS" -> 5
+        "COMPLETED", "CANCELLED", "EXPIRED" -> 6
+        else -> 0
+    }
+
     private fun applyActiveRoom(room: RaceRoomDto) {
-        val autoEnterKey = when (room.status) {
-            "COUNTDOWN", "IN_PROGRESS" -> "${room.id}:${room.status}"
+        ServerClock.syncFromIso(room.serverTime)
+        val existing = _uiState.value.activeRoom
+        val mergedRoom = if (existing != null && existing.id == room.id) {
+            // Never allow out-of-order/stale responses to regress status backward
+            if (statusRank(room.status) < statusRank(existing.status)) {
+                return
+            }
+            // Preserve immutable countdown/start/end timestamps once established
+            if (room.status == "COUNTDOWN" || room.status == "IN_PROGRESS") {
+                room.copy(
+                    countdownStartedAt = existing.countdownStartedAt ?: room.countdownStartedAt,
+                    startedAt = existing.startedAt ?: room.startedAt,
+                    endedAt = existing.endedAt ?: room.endedAt
+                )
+            } else {
+                room
+            }
+        } else {
+            room
+        }
+
+        val autoEnterKey = when (mergedRoom.status) {
+            "COUNTDOWN", "IN_PROGRESS" -> "${mergedRoom.id}:${mergedRoom.status}"
             else -> null
         }
         val shouldTriggerAutoEnter = autoEnterKey != null && autoEnterKey != lastAutoEnteredKey
@@ -174,8 +209,8 @@ class RacePortalViewModel(
         }
         _uiState.update { current ->
             current.copy(
-                activeRoom = room,
-                autoEnterRoomId = if (shouldTriggerAutoEnter) room.id else current.autoEnterRoomId,
+                activeRoom = mergedRoom,
+                autoEnterRoomId = if (shouldTriggerAutoEnter) mergedRoom.id else current.autoEnterRoomId,
                 errorMessage = null
             )
         }

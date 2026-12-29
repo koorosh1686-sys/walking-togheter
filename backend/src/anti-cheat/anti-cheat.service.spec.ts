@@ -202,4 +202,62 @@ describe('AntiCheatService', () => {
     const jumpPoints = jumpEvents.reduce((sum, e) => sum + e.points, 0);
     expect(jumpPoints).toBeLessThanOrEqual(75);
   });
+
+  it('recomputes verifiedDistanceMeters server-side and ignores spoofed client distance_meters', () => {
+    const points = [
+      makePoint(0, { latitude: 35.6892, longitude: 51.389, accuracy: 8, distanceMeters: 0, steps: 0 }),
+      makePoint(10, { latitude: 35.6892, longitude: 51.389, accuracy: 8, distanceMeters: 5000, steps: 0 }),
+      makePoint(20, { latitude: 35.68922, longitude: 51.38901, accuracy: 10, distanceMeters: 9999, steps: 0 }),
+    ];
+    const result = service.evaluateParticipant(points, {
+      raceType: RaceType.sprint,
+      durationMinutes: 10,
+    });
+
+    expect(result.verifiedDistanceMeters).toBe(0);
+  });
+
+  it('rejects stationary GPS drift while accumulating genuine slow walking distance', () => {
+    // Stationary desk jitter (±3-5m around anchor at 12m accuracy -> deadband 7.8m)
+    const stationary = [
+      makePoint(0, { latitude: 35.68920, longitude: 51.38900, accuracy: 12, steps: 0, speedKmh: 0 }),
+      makePoint(2, { latitude: 35.68923, longitude: 51.38901, accuracy: 12, steps: 0, speedKmh: 0.2 }),
+      makePoint(4, { latitude: 35.68917, longitude: 51.38899, accuracy: 14, steps: 0, speedKmh: 0.1 }),
+      makePoint(6, { latitude: 35.68924, longitude: 51.38902, accuracy: 15, steps: 0, speedKmh: 0.2 }),
+      makePoint(8, { latitude: 35.68918, longitude: 51.38900, accuracy: 12, steps: 0, speedKmh: 0.1 }),
+    ];
+    const stationaryRes = service.computeVerifiedDistanceMeters(stationary);
+    expect(stationaryRes.verifiedDistanceMeters).toBe(0);
+    expect(stationaryRes.rejectedReasons.stationary_drift).toBeGreaterThanOrEqual(4);
+
+    // Genuine slow walking (~1 m/s -> ~2m per 2s) with step counter evidence
+    const walking = [0, 2, 4, 6, 8, 10].map((s, idx) =>
+      makePoint(s, {
+        latitude: 35.68920 + idx * 0.000025, // ~2.78m per 2s
+        longitude: 51.38900,
+        accuracy: 10,
+        steps: idx * 4,
+        speedKmh: 5.0,
+        hasStepSensor: true,
+      }),
+    );
+    const walkingRes = service.computeVerifiedDistanceMeters(walking);
+    expect(walkingRes.verifiedDistanceMeters).toBeGreaterThan(10);
+    expect(walkingRes.acceptedSegments).toBe(5);
+  });
+
+  it('excludes poor accuracy, duplicate timestamps, mock locations, and GPS jumps from verified distance', () => {
+    const points = [
+      makePoint(0, { latitude: 35.6892, longitude: 51.389, accuracy: 8, steps: 0 }),
+      makePoint(2, { latitude: 35.6895, longitude: 51.389, accuracy: 85, steps: 10 }), // poor accuracy
+      makePoint(2, { latitude: 35.6895, longitude: 51.389, accuracy: 8, steps: 10, mockLocation: true }), // mock
+      makePoint(0, { latitude: 35.6893, longitude: 51.389, accuracy: 8, steps: 10 }), // duplicate timestamp
+      makePoint(2, { latitude: 35.6905, longitude: 51.389, accuracy: 8, steps: 20 }), // jump >40m in <3s
+    ];
+    const res = service.computeVerifiedDistanceMeters(points);
+    expect(res.verifiedDistanceMeters).toBe(0);
+    expect(res.rejectedReasons.poor_accuracy).toBe(1);
+    expect(res.rejectedReasons.mock_location).toBe(1);
+    expect(res.rejectedReasons.gps_jump).toBe(1);
+  });
 });

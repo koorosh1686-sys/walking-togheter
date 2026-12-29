@@ -1,5 +1,6 @@
 package com.example.tracking
 
+import com.example.data.remote.ServerClock
 import com.example.data.repository.RaceRepository
 import com.example.domain.anticheat.AntiCheatEngine
 import com.example.domain.logic.FitnessMetricsCalculator
@@ -33,6 +34,7 @@ data class LiveTrackingState(
     val elapsedSeconds: Long = 0L,
     val remainingSeconds: Long = 0L,
     val distanceMeters: Double = 0.0,
+    val serverAcceptedDistanceMeters: Double? = null,
     val steps: Int = 0,
     val hasStepSensor: Boolean = true,
     val hasGyroscope: Boolean = false,
@@ -48,10 +50,13 @@ data class LiveTrackingState(
     val triggeredEvents: List<AntiCheatEvent> = emptyList(),
     val lastCompletedRaceId: Long? = null,
     val multiplayerRoomId: String? = null,
+    val startedAtServerMs: Long? = null,
+    val endedAtServerMs: Long? = null,
     val lastAccelerationMagnitude: Float = 9.81f,
     val lastLocationSpeedKmh: Double = 0.0,
     val lastLocationIsMock: Boolean = false,
     val multiplayerTimerExpired: Boolean = false,
+    val rejectedFixesCount: Int = 0,
     val gpsError: String? = null
 ) {
     val distanceKm: Double get() = distanceMeters / 1000.0
@@ -75,6 +80,9 @@ class TrackingSessionManager(
     private var userWeightKg: Float = FitnessMetricsCalculator.DEFAULT_WEIGHT_KG
     private var opponentTargetSpeedMps: Double = 0.0
     private var lastLocationTimeMs: Long = 0L
+    private var lastCreditedStepsSnapshot: Int = 0
+    private var authoritativeStartedAtMs: Long? = null
+    private var authoritativeEndedAtMs: Long? = null
 
     fun beginSession(config: RaceConfiguration, weightKg: Float, hasStepSensor: Boolean) {
         val targetDurationSec = if (config.mode == RaceMode.SOLO) 0L else config.durationMinutes * 60L
@@ -82,8 +90,9 @@ class TrackingSessionManager(
             userWeightKg = if (weightKg > 20f) weightKg else FitnessMetricsCalculator.DEFAULT_WEIGHT_KG
             antiCheatEngine = AntiCheatEngine(config.mode)
             lastLocationTimeMs = System.currentTimeMillis()
-
-            // Never simulate a fake opponent pacemaker in production races
+            lastCreditedStepsSnapshot = 0
+            authoritativeStartedAtMs = null
+            authoritativeEndedAtMs = null
             opponentTargetSpeedMps = 0.0
         }
 
@@ -93,6 +102,7 @@ class TrackingSessionManager(
             elapsedSeconds = 0L,
             remainingSeconds = targetDurationSec,
             distanceMeters = 0.0,
+            serverAcceptedDistanceMeters = null,
             steps = 0,
             hasStepSensor = hasStepSensor,
             caloriesBurned = 0.0,
@@ -106,10 +116,13 @@ class TrackingSessionManager(
             triggeredEvents = emptyList(),
             lastCompletedRaceId = null,
             multiplayerRoomId = config.multiplayerRoomId,
+            startedAtServerMs = null,
+            endedAtServerMs = null,
             lastAccelerationMagnitude = 9.81f,
             lastLocationSpeedKmh = 0.0,
             lastLocationIsMock = false,
             multiplayerTimerExpired = false,
+            rejectedFixesCount = 0,
             gpsError = null
         )
     }
@@ -125,27 +138,40 @@ class TrackingSessionManager(
         durationMinutes: Int,
         weightKg: Float,
         hasStepSensor: Boolean,
-        startedAtMs: Long? = null
+        startedAtMs: Long? = null,
+        endedAtMs: Long? = null,
+        raceType: String = "sprint"
     ): Boolean {
         if (roomId.isBlank()) return false
         val existing = _state.value
         if (existing.multiplayerRoomId == roomId &&
             (existing.lifecycle == TrackingLifecycleState.ACTIVE || existing.lifecycle == TrackingLifecycleState.PAUSED)
         ) {
+            syncMultiplayerTimestamps(roomId, startedAtMs, endedAtMs)
             return false
         }
 
-        val totalDurationSec = (durationMinutes.coerceAtLeast(1) * 60L)
-        val initialElapsedSec = if (startedAtMs != null) {
-            ((System.currentTimeMillis() - startedAtMs) / 1000L).coerceIn(0L, totalDurationSec)
+        val resolvedDurationMin = durationMinutes.coerceAtLeast(1)
+        val totalDurationSec = resolvedDurationMin * 60L
+        val (initialElapsedSec, initialRemainingSec) = if (startedAtMs != null) {
+            ServerClock.computeRaceClock(
+                startedAtMs = startedAtMs,
+                endedAtMs = endedAtMs,
+                durationMinutes = resolvedDurationMin
+            )
         } else {
-            0L
+            0L to totalDurationSec
         }
-        val initialRemainingSec = (totalDurationSec - initialElapsedSec).coerceAtLeast(0L)
+
+        val mode = if (raceType.equals("endurance", ignoreCase = true) || resolvedDurationMin >= 24 * 60) {
+            RaceMode.ENDURANCE
+        } else {
+            RaceMode.SPRINT
+        }
 
         val config = RaceConfiguration(
-            mode = if (durationMinutes >= 24 * 60) RaceMode.ENDURANCE else RaceMode.SPRINT,
-            durationMinutes = durationMinutes.coerceAtLeast(1),
+            mode = mode,
+            durationMinutes = resolvedDurationMin,
             participationType = RaceParticipationType.CHALLENGE_FRIEND,
             multiplayerRoomId = roomId,
             roomName = roomName
@@ -154,7 +180,10 @@ class TrackingSessionManager(
         synchronized(stateLock) {
             userWeightKg = if (weightKg > 20f) weightKg else FitnessMetricsCalculator.DEFAULT_WEIGHT_KG
             antiCheatEngine = AntiCheatEngine(config.mode)
-            lastLocationTimeMs = System.currentTimeMillis()
+            lastLocationTimeMs = 0L
+            lastCreditedStepsSnapshot = 0
+            authoritativeStartedAtMs = startedAtMs
+            authoritativeEndedAtMs = endedAtMs ?: startedAtMs?.plus(totalDurationSec * 1000L)
             opponentTargetSpeedMps = 0.0
         }
 
@@ -164,6 +193,7 @@ class TrackingSessionManager(
             elapsedSeconds = initialElapsedSec,
             remainingSeconds = initialRemainingSec,
             distanceMeters = 0.0,
+            serverAcceptedDistanceMeters = 0.0,
             steps = 0,
             hasStepSensor = hasStepSensor,
             caloriesBurned = 0.0,
@@ -177,13 +207,92 @@ class TrackingSessionManager(
             triggeredEvents = emptyList(),
             lastCompletedRaceId = null,
             multiplayerRoomId = roomId,
+            startedAtServerMs = startedAtMs,
+            endedAtServerMs = endedAtMs ?: startedAtMs?.plus(totalDurationSec * 1000L),
             lastAccelerationMagnitude = 9.81f,
             lastLocationSpeedKmh = 0.0,
             lastLocationIsMock = false,
             multiplayerTimerExpired = false,
+            rejectedFixesCount = 0,
             gpsError = null
         )
         return true
+    }
+
+    /**
+     * Hydrates missing authoritative server timestamps on reconnect without resetting
+     * tracking state or shifting an already-established `startedAtServerMs`.
+     */
+    fun syncMultiplayerTimestamps(
+        roomId: String,
+        startedAtMs: Long?,
+        endedAtMs: Long?
+    ) {
+        if (roomId.isBlank() || _state.value.multiplayerRoomId != roomId) return
+        val totalDurationMin = _state.value.configuration?.durationMinutes ?: return
+        var changed = false
+        val newStart: Long?
+        val newEnd: Long?
+        synchronized(stateLock) {
+            if (authoritativeStartedAtMs == null && startedAtMs != null) {
+                authoritativeStartedAtMs = startedAtMs
+                changed = true
+            }
+            if (authoritativeEndedAtMs == null) {
+                authoritativeEndedAtMs = endedAtMs
+                    ?: authoritativeStartedAtMs?.plus(totalDurationMin * 60_000L)
+                if (authoritativeEndedAtMs != null) changed = true
+            }
+            newStart = authoritativeStartedAtMs
+            newEnd = authoritativeEndedAtMs
+        }
+        if (changed && newStart != null) {
+            val (elapsed, remaining) = ServerClock.computeRaceClock(newStart, newEnd, totalDurationMin)
+            _state.update {
+                it.copy(
+                    startedAtServerMs = newStart,
+                    endedAtServerMs = newEnd,
+                    elapsedSeconds = elapsed,
+                    remainingSeconds = remaining
+                )
+            }
+        }
+    }
+
+    /**
+     * Reconciles UI displayed distance with the server-recomputed authoritative distance
+     * so stationary GPS drift cannot diverge from official race standings.
+     */
+    fun reconcileServerProgress(
+        roomId: String,
+        validatedDistanceMeters: Double,
+        serverSteps: Int? = null,
+        serverCalories: Double? = null
+    ) {
+        if (roomId.isBlank() || !validatedDistanceMeters.isFinite() || validatedDistanceMeters < 0.0) return
+        _state.update { current ->
+            if (current.multiplayerRoomId != roomId) return@update current
+            val reconciledSteps = if (serverSteps != null && serverSteps >= 0) {
+                maxOf(current.steps, serverSteps)
+            } else {
+                current.steps
+            }
+            val reconciledCalories = if (serverCalories != null && serverCalories >= 0.0) {
+                serverCalories
+            } else {
+                current.caloriesBurned
+            }
+            current.copy(
+                distanceMeters = validatedDistanceMeters,
+                serverAcceptedDistanceMeters = validatedDistanceMeters,
+                steps = reconciledSteps,
+                caloriesBurned = reconciledCalories,
+                currentPaceSecPerKm = FitnessMetricsCalculator.calculatePaceSecPerKm(
+                    validatedDistanceMeters,
+                    current.elapsedSeconds
+                )
+            )
+        }
     }
 
     fun setGpsError(message: String?) {
@@ -248,16 +357,31 @@ class TrackingSessionManager(
                 return false
             }
 
-            newElapsed = current.elapsedSeconds + 1L
             val config = current.configuration
-            newRemaining = if (config != null && config.mode != RaceMode.SOLO) {
-                (current.remainingSeconds - 1L).coerceAtLeast(0L)
+            val serverStartMs = authoritativeStartedAtMs
+            val serverEndMs = authoritativeEndedAtMs
+            if (current.isMultiplayer && serverStartMs != null && config != null) {
+                // Compute directly from immutable server timestamps via monotonic ServerClock
+                val clockNow = if (nowMs > 0L) nowMs else ServerClock.nowMs()
+                val pair = ServerClock.computeRaceClock(
+                    startedAtMs = serverStartMs,
+                    endedAtMs = serverEndMs,
+                    durationMinutes = config.durationMinutes,
+                    referenceNowMs = clockNow
+                )
+                newElapsed = pair.first
+                newRemaining = pair.second
             } else {
-                0L
+                newElapsed = current.elapsedSeconds + 1L
+                newRemaining = if (config != null && config.mode != RaceMode.SOLO) {
+                    (current.remainingSeconds - 1L).coerceAtLeast(0L)
+                } else {
+                    0L
+                }
             }
 
             // Check step-distance consistency every 15 seconds
-            if (newElapsed % 15L == 0L) {
+            if (newElapsed > 0L && newElapsed % 15L == 0L) {
                 engine?.evaluateStepDistanceConsistency(
                     distanceMeters = current.distanceMeters,
                     steps = current.steps,
@@ -292,7 +416,12 @@ class TrackingSessionManager(
             )
         }
 
-        val hitZero = config != null && config.mode != RaceMode.SOLO && newRemaining == 0L
+        val hasStartedOnServer = !current.isMultiplayer ||
+            (authoritativeStartedAtMs != null && nowMs >= (authoritativeStartedAtMs ?: 0L))
+        val hitZero = hasStartedOnServer &&
+            config != null &&
+            config.mode != RaceMode.SOLO &&
+            newRemaining == 0L
         if (hitZero && current.isMultiplayer) {
             _state.update { it.copy(multiplayerTimerExpired = true) }
             return false
@@ -300,8 +429,6 @@ class TrackingSessionManager(
         // Return true if timed solo/local race naturally hit 0 seconds
         return hitZero
     }
-
-
 
     fun onLocationUpdate(
         latitude: Double,
@@ -314,15 +441,27 @@ class TrackingSessionManager(
         val current = _state.value
         if (current.lifecycle != TrackingLifecycleState.ACTIVE) return
 
+        // Do not credit distance during server countdown before race starts
+        val startGateMs = synchronized(stateLock) { authoritativeStartedAtMs }
+        if (current.isMultiplayer && startGateMs != null && ServerClock.nowMs() < startGateMs) {
+            return
+        }
+
         val (evaluation, addedCalories, score, status, events) = synchronized(stateLock) {
             val engine = antiCheatEngine ?: return
+            if (lastLocationTimeMs > 0L && timestampMs <= lastLocationTimeMs) {
+                return
+            }
+            val recentStepDelta = (current.steps - lastCreditedStepsSnapshot).coerceAtLeast(0)
             val eval = engine.onLocationUpdate(
                 latitude = latitude,
                 longitude = longitude,
                 accuracyMeters = accuracyMeters,
                 reportedSpeedMps = speedMps,
                 isMockLocation = isMock,
-                timestampMs = timestampMs
+                timestampMs = timestampMs,
+                hasStepSensor = current.hasStepSensor,
+                recentStepDelta = recentStepDelta
             )
 
             val deltaSeconds = if (lastLocationTimeMs > 0L) {
@@ -330,7 +469,12 @@ class TrackingSessionManager(
             } else {
                 2.0
             }
-            lastLocationTimeMs = timestampMs
+            if (eval.acceptedPoint != null || eval.rejectReason == null) {
+                lastLocationTimeMs = timestampMs
+            }
+            if (eval.creditedDistanceMeters > 0.0) {
+                lastCreditedStepsSnapshot = current.steps
+            }
 
             val cal = if (eval.creditedDistanceMeters > 0.0) {
                 FitnessMetricsCalculator.estimateCaloriesForSegment(
@@ -356,19 +500,25 @@ class TrackingSessionManager(
             } else {
                 state.routePoints
             }
+            val updatedRejects = if (evaluation.rejectReason != null) {
+                state.rejectedFixesCount + 1
+            } else {
+                state.rejectedFixesCount
+            }
 
             state.copy(
                 distanceMeters = updatedDist,
                 caloriesBurned = state.caloriesBurned + addedCalories,
                 currentPaceSecPerKm = FitnessMetricsCalculator.calculatePaceSecPerKm(updatedDist, state.elapsedSeconds),
                 currentGpsAccuracyMeters = accuracyMeters,
-                hasGpsLock = accuracyMeters <= AntiCheatEngine.MAX_USABLE_ACCURACY_METERS,
+                hasGpsLock = accuracyMeters > 0f && accuracyMeters <= AntiCheatEngine.MAX_USABLE_ACCURACY_METERS,
                 routePoints = updatedPoints,
                 suspicionScore = score,
                 antiCheatStatus = status,
                 triggeredEvents = events,
                 lastLocationSpeedKmh = (speedMps * 3.6).coerceAtLeast(0.0),
                 lastLocationIsMock = isMock,
+                rejectedFixesCount = updatedRejects,
                 gpsError = if (isMock) "Mock location detected." else null
             )
         }
@@ -518,6 +668,10 @@ class TrackingSessionManager(
     fun resetToIdle() {
         synchronized(stateLock) {
             antiCheatEngine = null
+            lastLocationTimeMs = 0L
+            lastCreditedStepsSnapshot = 0
+            authoritativeStartedAtMs = null
+            authoritativeEndedAtMs = null
         }
         _state.value = LiveTrackingState()
     }

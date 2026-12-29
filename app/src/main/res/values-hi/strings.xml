@@ -544,4 +544,12 @@
     <string name="tracking_countdown_title">दौड़ शुरू होने में</string>
     <string name="tracking_finishing">समाप्त हो रहा है…</string>
     <string name="tracking_server_timer_note">सर्वर टाइमर सिंक है • चैट में बैकग्राउंड GPS सक्रिय रहता है</string>
+    <string name="portal_race_type_label">दौड़ का प्रकार</string>
+    <string name="portal_type_sprint">तेज़ दौड़</string>
+    <string name="portal_type_endurance">24-घंटे सहनशक्ति</string>
+    <string name="portal_endurance_fixed_duration">निश्चित 24 घंटे (1440 मिनट), सर्वर-सिंक समय सीमा के साथ</string>
+    <string name="portal_duration_24h_short">24 घं</string>
+    <string name="portal_visibility_public">सार्वजनिक</string>
+    <string name="portal_visibility_friends">दोस्त</string>
+    <string name="portal_visibility_private">निजी</string>
 </resources>

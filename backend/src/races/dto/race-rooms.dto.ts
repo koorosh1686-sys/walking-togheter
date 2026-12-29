@@ -91,6 +91,12 @@ export class RaceRoomSampleDto {
   @Min(0)
   sequence!: number;
 
+  @ApiPropertyOptional({ example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  client_sample_id?: string;
+
   @ApiProperty({ example: '2026-12-27T12:00:00.000Z' })
   @IsDateString()
   recorded_at!: string;

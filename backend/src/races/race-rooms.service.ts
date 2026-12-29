@@ -783,11 +783,16 @@ export class RaceRoomsService {
       }
 
       const countdownStartedAt = new Date();
+      const startedAt = new Date(countdownStartedAt.getTime() + COUNTDOWN_SECONDS * 1000);
+      const endedAt = new Date(startedAt.getTime() + room.durationMinutes * 60 * 1000);
       await tx.raceRoom.update({
         where: { id: roomId },
         data: {
           status: RaceRoomStatus.COUNTDOWN,
+          countdownSeconds: COUNTDOWN_SECONDS,
           countdownStartedAt,
+          startedAt,
+          endedAt,
         },
       });
       return tx.raceRoom.findUnique({ where: { id: roomId }, include: ROOM_INCLUDE });
@@ -798,6 +803,8 @@ export class RaceRoomsService {
       room_id: roomId,
       countdown_seconds: formatted.countdown_seconds,
       countdown_started_at: formatted.countdown_started_at,
+      started_at: formatted.started_at,
+      ended_at: formatted.ended_at,
       server_time: formatted.server_time,
       room: formatted,
     };
@@ -829,6 +836,9 @@ export class RaceRoomsService {
         where: { id: roomId },
         data: {
           status: RaceRoomStatus.CANCELLED,
+          countdownStartedAt: null,
+          startedAt: null,
+          endedAt: null,
           cancelledAt: new Date(),
           cancelReason: 'Cancelled by room creator.',
         },
@@ -1079,6 +1089,12 @@ export class RaceRoomsService {
     let lastSequence = participant.lastSequence;
     let acceptedCount = 0;
     let rejectedCount = 0;
+    let alreadyProcessedCount = 0;
+    const rejectedReasons: Record<string, number> = {};
+    const recordReject = (reason: string) => {
+      rejectedCount++;
+      rejectedReasons[reason] = (rejectedReasons[reason] ?? 0) + 1;
+    };
     const expiresAt = new Date(Date.now() + RAW_RETENTION_DAYS * 24 * 60 * 60 * 1000);
 
     const lastStored = await this.prisma.raceProgressPoint.findFirst({
@@ -1108,17 +1124,36 @@ export class RaceRoomsService {
         }
       : null;
 
+    const minAllowedMs = room.startedAt ? room.startedAt.getTime() - 2_000 : null;
+    const maxAllowedMs = room.endedAt ? room.endedAt.getTime() + 15_000 : null;
+
     for (const s of sortedSamples) {
       const recordedAt = new Date(s.recorded_at);
-      if (Number.isNaN(recordedAt.getTime()) || s.sequence <= lastSequence) {
-        rejectedCount++;
+      if (Number.isNaN(recordedAt.getTime())) {
+        recordReject('invalid_timestamp');
+        continue;
+      }
+      if (s.sequence <= lastSequence) {
+        alreadyProcessedCount++;
+        recordReject('duplicate_sequence');
+        continue;
+      }
+      if (minAllowedMs !== null && recordedAt.getTime() < minAllowedMs) {
+        recordReject('before_race_start');
+        continue;
+      }
+      if (maxAllowedMs !== null && recordedAt.getTime() > maxAllowedMs) {
+        recordReject('after_race_end');
         continue;
       }
 
+      const clientSampleId = s.client_sample_id?.trim() || null;
       const sampleHash = crypto
         .createHash('sha256')
         .update(
-          `${roomId}:${userId}:${s.sequence}:${s.recorded_at}:${s.latitude.toFixed(6)}:${s.longitude.toFixed(6)}:${s.distance_meters.toFixed(1)}`,
+          clientSampleId
+            ? `${roomId}:${userId}:cid:${clientSampleId}`
+            : `${roomId}:${userId}:seq:${s.sequence}`,
         )
         .digest('hex');
 
@@ -1145,7 +1180,7 @@ export class RaceRoomsService {
 
       const quickCheck = this.antiCheat.validateProgressPoint(prevPoint, candidate);
       if (!quickCheck.valid) {
-        rejectedCount++;
+        recordReject(quickCheck.reason?.includes('later') ? 'out_of_order_timestamp' : 'invalid_sample');
         continue;
       }
 
@@ -1167,6 +1202,7 @@ export class RaceRoomsService {
             gyroMagnitude: s.gyro_magnitude ?? null,
             activityType: s.activity_type ?? null,
             sequence: s.sequence,
+            clientSampleId,
             sampleHash,
             validationStatus: 'ACCEPTED',
             hasStepSensor: s.has_step_sensor ?? null,
@@ -1186,7 +1222,8 @@ export class RaceRoomsService {
           err instanceof Prisma.PrismaClientKnownRequestError &&
           err.code === 'P2002'
         ) {
-          rejectedCount++;
+          alreadyProcessedCount++;
+          recordReject('duplicate_idempotent');
           continue;
         }
         throw err;
@@ -1318,6 +1355,12 @@ export class RaceRoomsService {
     return {
       accepted_count: acceptedCount,
       rejected_count: rejectedCount,
+      already_processed_count: alreadyProcessedCount,
+      last_sequence: lastSequence,
+      rejected_reasons: rejectedReasons,
+      server_time: new Date().toISOString(),
+      started_at: room.startedAt?.toISOString() ?? null,
+      ended_at: room.endedAt?.toISOString() ?? null,
       validated_distance_meters: evalResult.disqualified
         ? participant.validatedDistanceMeters
         : evalResult.verifiedDistanceMeters,
@@ -1382,8 +1425,10 @@ export class RaceRoomsService {
         return null;
       }
 
+      const now = new Date();
+      const effectiveEnd = room.endedAt && room.endedAt <= now ? room.endedAt : now;
       const durationSeconds = room.startedAt
-        ? Math.max(1, Math.round((Date.now() - room.startedAt.getTime()) / 1000))
+        ? Math.max(1, Math.round((effectiveEnd.getTime() - room.startedAt.getTime()) / 1000))
         : room.durationMinutes * 60;
 
       const eligible = room.participants
@@ -1454,12 +1499,11 @@ export class RaceRoomsService {
         }
       }
 
-      const now = new Date();
       return tx.raceRoom.update({
         where: { id: roomId },
         data: {
           status: RaceRoomStatus.COMPLETED,
-          endedAt: room.endedAt && room.endedAt <= now ? room.endedAt : now,
+          endedAt: effectiveEnd,
           winnerId,
           statsApplied: true,
         },
@@ -1526,17 +1570,23 @@ export class RaceRoomsService {
       include: ROOM_INCLUDE,
     });
     for (const room of countingDown) {
-      const startAt =
-        (room.countdownStartedAt?.getTime() ?? now.getTime()) +
-        room.countdownSeconds * 1000;
-      if (now.getTime() >= startAt) {
-        const endAt = new Date(now.getTime() + room.durationMinutes * 60 * 1000);
+      const targetStartAt =
+        room.startedAt ??
+        new Date(
+          (room.countdownStartedAt?.getTime() ?? now.getTime()) +
+            room.countdownSeconds * 1000,
+        );
+      if (now.getTime() >= targetStartAt.getTime()) {
+        // Preserve the original immutable startedAt and endedAt set when the host pressed Start
+        const targetEndAt =
+          room.endedAt ??
+          new Date(targetStartAt.getTime() + room.durationMinutes * 60 * 1000);
         const claimed = await this.prisma.raceRoom.updateMany({
           where: { id: room.id, status: RaceRoomStatus.COUNTDOWN },
           data: {
             status: RaceRoomStatus.IN_PROGRESS,
-            startedAt: now,
-            endedAt: endAt,
+            startedAt: targetStartAt,
+            endedAt: targetEndAt,
           },
         });
         if (claimed.count === 0) continue;

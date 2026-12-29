@@ -556,4 +556,12 @@
     <string name="tracking_countdown_title">يبدأ السباق خلال</string>
     <string name="tracking_finishing">جاري الإنهاء…</string>
     <string name="tracking_server_timer_note">مؤقت الخادم متزامن • يستمر GPS في الخلفية أثناء الدردشة</string>
+    <string name="portal_race_type_label">نوع السباق</string>
+    <string name="portal_type_sprint">سرعة</string>
+    <string name="portal_type_endurance">تحمل ٢٤ ساعة</string>
+    <string name="portal_endurance_fixed_duration">٢٤ ساعة ثابتة (١٤٤٠ دقيقة) بموعد نهائي متزامن مع الخادم</string>
+    <string name="portal_duration_24h_short">٢٤س</string>
+    <string name="portal_visibility_public">عام</string>
+    <string name="portal_visibility_friends">الأصدقاء</string>
+    <string name="portal_visibility_private">خاص</string>
 </resources>

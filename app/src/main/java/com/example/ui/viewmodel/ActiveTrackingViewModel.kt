@@ -15,6 +15,7 @@ import com.example.data.remote.NetworkClient
 import com.example.data.remote.RaceRoomDto
 import com.example.data.remote.RaceRoomResultsDto
 import com.example.data.remote.RaceRoomSampleRequest
+import com.example.data.remote.ServerClock
 import com.example.data.remote.SubmitRoomSamplesRequest
 import com.example.domain.model.RaceConfiguration
 import com.example.tracking.LiveTrackingState
@@ -34,6 +35,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 class ActiveTrackingViewModel(
     private val sessionManager: TrackingSessionManager,
@@ -95,14 +97,18 @@ class ActiveTrackingViewModel(
         val hasStepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null ||
             sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null
 
-        val startedAtMs = parseIsoMillis(room.startedAt)
+        ServerClock.syncFromIso(room.serverTime)
+        val startedAtMs = ServerClock.parseIsoUtcMillis(room.startedAt)
+        val endedAtMs = ServerClock.parseIsoUtcMillis(room.endedAt)
         val startedNew = sessionManager.beginMultiplayerSession(
             roomId = room.id,
             roomName = room.roomName,
             durationMinutes = room.durationMinutes,
             weightKg = userWeightKg,
             hasStepSensor = hasStepSensor,
-            startedAtMs = startedAtMs
+            startedAtMs = startedAtMs,
+            endedAtMs = endedAtMs,
+            raceType = room.raceType
         )
 
         if (startedNew) {
@@ -118,6 +124,15 @@ class ActiveTrackingViewModel(
             startTelemetryUploader(room.id)
         }
         return true
+    }
+
+    fun syncMultiplayerTimestamps(room: RaceRoomDto) {
+        ServerClock.syncFromIso(room.serverTime)
+        sessionManager.syncMultiplayerTimestamps(
+            roomId = room.id,
+            startedAtMs = ServerClock.parseIsoUtcMillis(room.startedAt),
+            endedAtMs = ServerClock.parseIsoUtcMillis(room.endedAt)
+        )
     }
 
     private fun startTelemetryUploader(roomId: String) {
@@ -168,6 +183,7 @@ class ActiveTrackingViewModel(
                     val isLastInBatch = idx == sampled.lastIndex
                     val sample = RaceRoomSampleRequest(
                         sequence = nextSequence++,
+                        clientSampleId = UUID.randomUUID().toString(),
                         recordedAt = formatIsoUtc(pt.timestampMs),
                         latitude = pt.latitude,
                         longitude = pt.longitude,
@@ -197,7 +213,8 @@ class ActiveTrackingViewModel(
                 val lastPt = state.routePoints.last()
                 val finalSample = RaceRoomSampleRequest(
                     sequence = nextSequence++,
-                    recordedAt = formatIsoUtc(System.currentTimeMillis()),
+                    clientSampleId = UUID.randomUUID().toString(),
+                    recordedAt = formatIsoUtc(ServerClock.nowMs()),
                     latitude = lastPt.latitude,
                     longitude = lastPt.longitude,
                     accuracy = lastPt.accuracyMeters.toDouble().coerceIn(0.0, 5000.0),
@@ -227,6 +244,21 @@ class ActiveTrackingViewModel(
                     repeat(batch.size.coerceAtMost(pendingSamples.size)) {
                         pendingSamples.removeAt(0)
                     }
+                }
+                if (resp != null) {
+                    ServerClock.syncFromIso(resp.serverTime)
+                    sessionManager.syncMultiplayerTimestamps(
+                        roomId = roomId,
+                        startedAtMs = ServerClock.parseIsoUtcMillis(resp.startedAt),
+                        endedAtMs = ServerClock.parseIsoUtcMillis(resp.endedAt)
+                    )
+                    // Reconcile displayed distance with authoritative server-validated distance
+                    sessionManager.reconcileServerProgress(
+                        roomId = roomId,
+                        validatedDistanceMeters = resp.validatedDistanceMeters,
+                        serverSteps = resp.steps,
+                        serverCalories = resp.calories
+                    )
                 }
                 _telemetryError.value = if (resp?.disqualified == true) {
                     resp.disqualificationReason ?: "Fair-play verification failed."

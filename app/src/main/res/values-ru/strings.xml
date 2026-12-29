@@ -569,4 +569,12 @@
     <string name="tracking_countdown_title">СТАРТ ЧЕРЕЗ</string>
     <string name="tracking_finishing">Завершение…</string>
     <string name="tracking_server_timer_note">Таймер сервера синхронизирован • GPS активен в фоне в чате</string>
+    <string name="portal_race_type_label">Тип забега</string>
+    <string name="portal_type_sprint">Спринт</string>
+    <string name="portal_type_endurance">Выносливость 24 ч</string>
+    <string name="portal_endurance_fixed_duration">Фиксированно 24 часа (1440 мин) с серверным временем окончания</string>
+    <string name="portal_duration_24h_short">24 ч</string>
+    <string name="portal_visibility_public">Публичная</string>
+    <string name="portal_visibility_friends">Друзья</string>
+    <string name="portal_visibility_private">Приватная</string>
 </resources>

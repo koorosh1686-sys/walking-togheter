@@ -18,12 +18,14 @@ import android.location.Location
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.WalkingTogetherApp
+import com.example.data.remote.ServerClock
 import com.example.i18n.LocaleManager
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
@@ -59,10 +61,32 @@ class TrackingForegroundService : Service(), SensorEventListener {
     private var accelerometerSensor: Sensor? = null
     private var gyroscopeSensor: Sensor? = null
     private var isLocationRegistered = false
+    private var areSensorsRegistered = false
+    private var lastAcceptedFixTimeMs = 0L
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
+            val nowElapsedNanos = SystemClock.elapsedRealtimeNanos()
             for (location in result.locations) {
+                // Reject stale cached fixes older than 10 seconds
+                val fixAgeNanos = nowElapsedNanos - location.elapsedRealtimeNanos
+                if (location.elapsedRealtimeNanos > 0L && fixAgeNanos > MAX_FIX_AGE_NANOS) {
+                    continue
+                }
+                if (!location.latitude.isFinite() || !location.longitude.isFinite() ||
+                    location.latitude !in -90.0..90.0 || location.longitude !in -180.0..180.0
+                ) {
+                    continue
+                }
+                if (!location.hasAccuracy() || !location.accuracy.isFinite() || location.accuracy <= 0f) {
+                    continue
+                }
+                val fixTimeMs = if (location.time > 0L) location.time else System.currentTimeMillis()
+                if (fixTimeMs <= lastAcceptedFixTimeMs) {
+                    continue
+                }
+                lastAcceptedFixTimeMs = fixTimeMs
+
                 val isMock = isLocationMocked(location)
                 sessionManager.onLocationUpdate(
                     latitude = location.latitude,
@@ -70,7 +94,7 @@ class TrackingForegroundService : Service(), SensorEventListener {
                     accuracyMeters = location.accuracy,
                     speedMps = if (location.hasSpeed()) location.speed else 0f,
                     isMock = isMock,
-                    timestampMs = System.currentTimeMillis()
+                    timestampMs = fixTimeMs
                 )
             }
         }
@@ -181,6 +205,7 @@ class TrackingForegroundService : Service(), SensorEventListener {
     }
 
     private fun registerSensors() {
+        if (areSensorsRegistered) return
         stepCounterBaseline = null
         val hasActivityPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
             ContextCompat.checkSelfPermission(
@@ -202,6 +227,7 @@ class TrackingForegroundService : Service(), SensorEventListener {
         gyroscopeSensor?.let {
             sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
         }
+        areSensorsRegistered = true
     }
 
     private fun registerLocationUpdates() {
@@ -217,9 +243,11 @@ class TrackingForegroundService : Service(), SensorEventListener {
 
         if (!hasFine && !hasCoarse) return
 
+        // Min distance 0f lets AntiCheatEngine apply accuracy-aware stationary deadband
+        // while keeping step-confirmed slow walks accurate.
         val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 2000L)
             .setMinUpdateIntervalMillis(1000L)
-            .setMinUpdateDistanceMeters(1.5f)
+            .setMinUpdateDistanceMeters(0f)
             .build()
 
         try {
@@ -239,7 +267,12 @@ class TrackingForegroundService : Service(), SensorEventListener {
         timerJob = serviceScope.launch {
             while (isActive) {
                 delay(1000L)
-                val shouldAutoFinish = sessionManager.onTimerTick(System.currentTimeMillis())
+                val nowMs = if (sessionManager.state.value.isMultiplayer) {
+                    ServerClock.nowMs()
+                } else {
+                    System.currentTimeMillis()
+                }
+                val shouldAutoFinish = sessionManager.onTimerTick(nowMs)
                 updateNotification()
                 if (shouldAutoFinish) {
                     sessionManager.finishAndSaveRace()
@@ -294,7 +327,12 @@ class TrackingForegroundService : Service(), SensorEventListener {
 
     private fun stopTrackingAndService() {
         timerJob?.cancel()
-        runCatching { sensorManager?.unregisterListener(this) }
+        if (areSensorsRegistered) {
+            runCatching { sensorManager?.unregisterListener(this) }
+            areSensorsRegistered = false
+        }
+        stepCounterBaseline = null
+        lastAcceptedFixTimeMs = 0L
         if (isLocationRegistered) {
             runCatching { fusedLocationClient.removeLocationUpdates(locationCallback) }
             isLocationRegistered = false
@@ -305,7 +343,10 @@ class TrackingForegroundService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         timerJob?.cancel()
-        runCatching { sensorManager?.unregisterListener(this) }
+        if (areSensorsRegistered) {
+            runCatching { sensorManager?.unregisterListener(this) }
+            areSensorsRegistered = false
+        }
         if (isLocationRegistered) {
             runCatching { fusedLocationClient.removeLocationUpdates(locationCallback) }
             isLocationRegistered = false
@@ -381,6 +422,7 @@ class TrackingForegroundService : Service(), SensorEventListener {
         private const val TAG = "TrackingFgService"
         private const val CHANNEL_ID = "walking_together_tracking"
         private const val NOTIFICATION_ID = 4021
+        private const val MAX_FIX_AGE_NANOS = 10_000_000_000L
 
         const val ACTION_START = "com.example.tracking.START"
         const val ACTION_PAUSE = "com.example.tracking.PAUSE"
