@@ -75,6 +75,7 @@ import com.example.data.remote.RaceRoomDto
 import com.example.data.remote.RoomParticipantDto
 import com.example.data.remote.ServerClock
 import com.example.domain.logic.FitnessMetricsCalculator
+import com.example.domain.logic.RaceStandings
 import com.example.domain.model.RaceMode
 import com.example.domain.model.RaceParticipationType
 import com.example.domain.model.TrackPoint
@@ -577,15 +578,19 @@ fun ActiveTrackingScreen(
             // Live Multiplayer Standings Card (2-4 real participants)
             if (multiplayerRoom != null && multiplayerRoom.participants.isNotEmpty()) {
                 item {
-                    val sorted = remember(multiplayerRoom.participants) {
-                        multiplayerRoom.participants.sortedWith(
-                            compareBy<RoomParticipantDto> { it.disqualified }
-                                .thenByDescending { it.distanceMeters }
+                    val ranked = remember(
+                        multiplayerRoom.participants,
+                        currentUserId,
+                        trackingState.serverAcceptedDistanceMeters
+                    ) {
+                        RaceStandings.rankParticipants(
+                            participants = multiplayerRoom.participants,
+                            currentUserId = currentUserId,
+                            selfServerAcceptedMeters = trackingState.serverAcceptedDistanceMeters
                         )
                     }
                     val maxDistMeters = maxOf(
-                        sorted.maxOfOrNull { it.distanceMeters } ?: 0.0,
-                        trackingState.distanceKm * 1000.0,
+                        ranked.maxOfOrNull { it.authoritativeMeters } ?: 0.0,
                         50.0
                     )
 
@@ -636,24 +641,24 @@ fun ActiveTrackingScreen(
 
                         Spacer(modifier = Modifier.height(8.dp))
 
-                        sorted.forEachIndexed { idx, participant ->
+                        ranked.forEachIndexed { idx, entry ->
+                            val participant = entry.participant
                             val isMe = participant.userId == currentUserId
-                            val shownMeters = if (isMe) {
-                                trackingState.serverAcceptedDistanceMeters ?: participant.distanceMeters
-                            } else {
-                                participant.distanceMeters
-                            }
+                            val shownMeters = entry.authoritativeMeters
                             val distanceKm = shownMeters / 1000.0
                             val fraction = (shownMeters / maxDistMeters).toFloat().coerceIn(0.04f, 1f)
+                            val isUnderReview = participant.riskLevel.equals("UNDER_REVIEW", ignoreCase = true)
+                            val prefix = when {
+                                participant.disqualified -> "DQ"
+                                isUnderReview -> "?"
+                                else -> "${entry.rank ?: (idx + 1)}."
+                            }
                             val label = buildString {
-                                append("${idx + 1}. ")
+                                append("$prefix ")
                                 append(
                                     if (isMe) stringResource(R.string.label_you)
                                     else participant.displayName.ifBlank { participant.username }
                                 )
-                                if (participant.disqualified) {
-                                    append(" (DQ)")
-                                }
                             }
                             DuelProgressRow(
                                 name = label,
@@ -661,11 +666,12 @@ fun ActiveTrackingScreen(
                                 fraction = fraction,
                                 barColor = when {
                                     participant.disqualified -> StatusInvalid
+                                    isUnderReview -> StatusWarning
                                     isMe -> LimeAccent
                                     else -> TextSecondary
                                 }
                             )
-                            if (idx < sorted.lastIndex) {
+                            if (idx < ranked.lastIndex) {
                                 Spacer(modifier = Modifier.height(8.dp))
                             }
                         }

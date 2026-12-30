@@ -235,14 +235,12 @@ fun WalkingTogetherRoot(
         val room = portalState.activeRoom?.takeIf { it.id == targetRoomId } ?: return@LaunchedEffect
         val isParticipant = userProfile.backendUserId.isNotBlank() &&
             room.participants.any { it.userId == userProfile.backendUserId }
-        val isRaceActive = room.status == "COUNTDOWN" || room.status == "IN_PROGRESS"
-        if (isParticipant && isRaceActive) {
-            val isInChat = currentRoute?.startsWith(AppRoutes.CONVERSATION) == true
-            if (currentRoute != AppRoutes.ACTIVE_TRACKING && !isInChat) {
-                navController.navigate(AppRoutes.ACTIVE_TRACKING) {
-                    launchSingleTop = true
-                }
+        if (MultiplayerNavPolicy.shouldAutoEnterTracking(room.status, isParticipant, currentRoute)) {
+            navController.navigate(AppRoutes.ACTIVE_TRACKING) {
+                launchSingleTop = true
             }
+            racePortalViewModel.consumeAutoEnterRoom()
+        } else if (MultiplayerNavPolicy.isTerminalStatus(room.status)) {
             racePortalViewModel.consumeAutoEnterRoom()
         }
     }
@@ -280,11 +278,20 @@ fun WalkingTogetherRoot(
                 }
             }
             "COMPLETED", "CANCELLED", "EXPIRED" -> {
+                val wasTrackingThisRoom = trackingState.multiplayerRoomId == room.id ||
+                    trackingState.lastCompletedMultiplayerRoomId == room.id
                 if (trackingState.multiplayerRoomId == room.id &&
                     trackingState.lifecycle != TrackingLifecycleState.IDLE &&
                     trackingState.lifecycle != TrackingLifecycleState.COMPLETED
                 ) {
-                    trackingViewModel.stopMultiplayerTrackingOnly(context)
+                    trackingViewModel.stopMultiplayerTrackingOnly(context, room.id)
+                }
+                if (wasTrackingThisRoom && currentRoute == AppRoutes.ACTIVE_TRACKING) {
+                    racePortalViewModel.loadResults(room.id)
+                    navController.navigate(AppRoutes.raceLobbyRoute(room.id)) {
+                        popUpTo(AppRoutes.ACTIVE_TRACKING) { inclusive = true }
+                        launchSingleTop = true
+                    }
                 }
             }
         }
@@ -300,6 +307,7 @@ fun WalkingTogetherRoot(
                 }
                 racePortalViewModel.loadRoom(roomId)
                 navController.navigate(AppRoutes.raceLobbyRoute(roomId)) {
+                    popUpTo(AppRoutes.ACTIVE_TRACKING) { inclusive = true }
                     launchSingleTop = true
                 }
             }
@@ -404,14 +412,19 @@ fun WalkingTogetherRoot(
                     AppRoutes.INTRO
                 }
             }
-            val showChromeNavigation = currentRoute != null &&
-                currentRoute != AppRoutes.ACTIVE_TRACKING &&
-                currentRoute != AppRoutes.INTRO &&
-                currentRoute != AppRoutes.CALL &&
-                !currentRoute.startsWith(AppRoutes.CONVERSATION) &&
-                !currentRoute.startsWith(AppRoutes.SIGN_UP) &&
-                !currentRoute.startsWith(AppRoutes.RACE_LOBBY) &&
-                !currentRoute.startsWith(AppRoutes.PUBLIC_PROFILE)
+            val lobbyRoomIdArg = if (currentRoute?.startsWith(AppRoutes.RACE_LOBBY) == true) {
+                val raw = navBackStackEntry?.arguments?.getString("roomId").orEmpty()
+                runCatching { Uri.decode(raw) }.getOrDefault(raw)
+            } else {
+                null
+            }
+            val currentLobbyStatus = portalState.activeRoom
+                ?.takeIf { !lobbyRoomIdArg.isNullOrBlank() && it.id == lobbyRoomIdArg }
+                ?.status
+            val showChromeNavigation = MultiplayerNavPolicy.shouldShowBottomNavigation(
+                currentRoute = currentRoute,
+                activeRoomStatus = currentLobbyStatus
+            )
 
             fun navigateTopLevel(targetRoute: String) {
                 val actualRoute = if (targetRoute == AppRoutes.CREATE_RACE_WITH_ARG) {
@@ -703,12 +716,41 @@ fun WalkingTogetherRoot(
                         ) { backStackEntry ->
                             val rawRoomId = backStackEntry.arguments?.getString("roomId").orEmpty()
                             val roomId = runCatching { Uri.decode(rawRoomId) }.getOrDefault(rawRoomId)
+                            val roomStatusForNav = portalState.activeRoom?.takeIf { it.id == roomId }?.status
+                            fun exitCompletedLobbyTo(targetRoute: String) {
+                                if (trackingState.lifecycle == TrackingLifecycleState.COMPLETED &&
+                                    (trackingState.lastCompletedMultiplayerRoomId == roomId || trackingState.multiplayerRoomId == null)
+                                ) {
+                                    trackingViewModel.clearCompletedSession()
+                                }
+                                if (MultiplayerNavPolicy.isTerminalStatus(roomStatusForNav)) {
+                                    racePortalViewModel.resetAutoEnterTracking(roomId)
+                                }
+                                navController.navigate(targetRoute) {
+                                    popUpTo(AppRoutes.HOME) { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                            }
                             RaceLobbyScreen(
                                 roomId = roomId,
                                 currentUserId = userProfile.backendUserId,
                                 uiState = portalState,
                                 friends = friendsState.friends,
-                                onBack = { navController.popBackStack() },
+                                onBack = {
+                                    val prevRoute = navController.previousBackStackEntry?.destination?.route
+                                    when (MultiplayerNavPolicy.resolveLobbyBackAction(roomStatusForNav, prevRoute)) {
+                                        MultiplayerNavPolicy.LobbyBackAction.ExitToPortal -> {
+                                            exitCompletedLobbyTo(AppRoutes.RACE_PORTAL)
+                                        }
+                                        MultiplayerNavPolicy.LobbyBackAction.PopBackStack -> {
+                                            if (!navController.popBackStack()) {
+                                                exitCompletedLobbyTo(AppRoutes.RACE_PORTAL)
+                                            }
+                                        }
+                                    }
+                                },
+                                onDoneToHome = { exitCompletedLobbyTo(AppRoutes.HOME) },
+                                onBackToPortal = { exitCompletedLobbyTo(AppRoutes.RACE_PORTAL) },
                                 onLoadRoom = {
                                     friendsViewModel.refreshAll()
                                     racePortalViewModel.loadRoom(it)
@@ -717,10 +759,14 @@ fun WalkingTogetherRoot(
                                 onToggleReady = { id, ready -> racePortalViewModel.toggleReady(id, ready) },
                                 onStartEarly = { id -> racePortalViewModel.startCountdownEarly(id) },
                                 onLeaveRoom = { id ->
-                                    racePortalViewModel.leaveRoom(id) { navController.popBackStack() }
+                                    racePortalViewModel.leaveRoom(id) {
+                                        if (!navController.popBackStack()) exitCompletedLobbyTo(AppRoutes.RACE_PORTAL)
+                                    }
                                 },
                                 onCancelRoom = { id ->
-                                    racePortalViewModel.cancelRoom(id) { navController.popBackStack() }
+                                    racePortalViewModel.cancelRoom(id) {
+                                        if (!navController.popBackStack()) exitCompletedLobbyTo(AppRoutes.RACE_PORTAL)
+                                    }
                                 },
                                 onInviteFriends = { id, userIds ->
                                     racePortalViewModel.inviteUsersToRoom(id, userIds)
@@ -868,6 +914,7 @@ fun WalkingTogetherRoot(
                                             }
                                             racePortalViewModel.loadRoom(mpRoomId)
                                             navController.navigate(AppRoutes.raceLobbyRoute(mpRoomId)) {
+                                                popUpTo(AppRoutes.ACTIVE_TRACKING) { inclusive = true }
                                                 launchSingleTop = true
                                             }
                                         }
@@ -885,12 +932,26 @@ fun WalkingTogetherRoot(
                                     }
                                 },
                                 onNavigateBackBackground = {
-                                    if (!mpRoomId.isNullOrBlank()) {
-                                        navController.navigate(AppRoutes.raceLobbyRoute(mpRoomId)) {
-                                            launchSingleTop = true
+                                    val action = MultiplayerNavPolicy.resolveTrackingBackAction(
+                                        activeMultiplayerRoomId = trackingState.multiplayerRoomId ?: activeMpRoom?.id,
+                                        lastCompletedMultiplayerRoomId = trackingState.lastCompletedMultiplayerRoomId,
+                                        activeRoomStatus = portalState.activeRoom?.status
+                                    )
+                                    when (action) {
+                                        is MultiplayerNavPolicy.TrackingBackAction.GoToLobby -> {
+                                            navController.navigate(AppRoutes.raceLobbyRoute(action.roomId)) {
+                                                launchSingleTop = true
+                                            }
                                         }
-                                    } else {
-                                        navController.popBackStack(AppRoutes.HOME, inclusive = false)
+                                        is MultiplayerNavPolicy.TrackingBackAction.GoToCompletedResults -> {
+                                            navController.navigate(AppRoutes.raceLobbyRoute(action.roomId)) {
+                                                popUpTo(AppRoutes.ACTIVE_TRACKING) { inclusive = true }
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                        MultiplayerNavPolicy.TrackingBackAction.GoHome -> {
+                                            navController.popBackStack(AppRoutes.HOME, inclusive = false)
+                                        }
                                     }
                                 }
                             )

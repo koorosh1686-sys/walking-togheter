@@ -33,6 +33,29 @@ data class TrackPoint(
     val accuracyMeters: Float
 )
 
+/**
+ * Immutable telemetry snapshot captured at the exact instant a GPS fix arrives.
+ * Carries a permanent [clientSampleId] so network retries are strictly idempotent and
+ * exact per-fix [stepsAtCapture] so server-side slow-walk confirmation uses real step deltas.
+ */
+data class CapturedTelemetrySample(
+    val clientSampleId: String,
+    val timestampMs: Long,
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyMeters: Float,
+    val speedMps: Float,
+    val distanceMetersAtCapture: Double,
+    val stepsAtCapture: Int,
+    val caloriesAtCapture: Double,
+    val accelerationMagnitude: Float,
+    val gyroMagnitudeRadPerSec: Float?,
+    val hasStepSensor: Boolean,
+    val hasGyroSensor: Boolean,
+    val isMock: Boolean,
+    val clientSuspicionScore: Int
+)
+
 data class RaceConfiguration(
     val mode: RaceMode,
     val durationMinutes: Int,

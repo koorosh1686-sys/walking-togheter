@@ -51,7 +51,9 @@ sealed class RealtimeEvent {
         val countdownStartedAt: String? = null,
         val startedAt: String? = null,
         val endedAt: String? = null,
-        val serverTime: String? = null
+        val serverTime: String? = null,
+        val lastSequence: Int? = null,
+        val winnerId: String? = null
     ) : RealtimeEvent()
 }
 
@@ -445,7 +447,10 @@ class RealtimeSocketClient(
             endedAt = root?.optString("ended_at")?.takeIf { it.isNotBlank() }
                 ?: nestedRoom?.optString("ended_at")?.takeIf { it.isNotBlank() },
             serverTime = root?.optString("server_time")?.takeIf { it.isNotBlank() }
-                ?: nestedRoom?.optString("server_time")?.takeIf { it.isNotBlank() }
+                ?: nestedRoom?.optString("server_time")?.takeIf { it.isNotBlank() },
+            lastSequence = root?.takeIf { it.has("last_sequence") && !it.isNull("last_sequence") }?.optInt("last_sequence"),
+            winnerId = root?.optString("winner_id")?.takeIf { it.isNotBlank() }
+                ?: nestedRoom?.optString("winner_id")?.takeIf { it.isNotBlank() }
         )
     }
 

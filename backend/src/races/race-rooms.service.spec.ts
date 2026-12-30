@@ -850,14 +850,26 @@ describe('RaceRoomsService', () => {
         { ...makeRoom().participants[0], lastSequence: 2 },
       ],
     });
-    const prisma = {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'room-1' }]),
       raceRoom: { findUnique: jest.fn().mockResolvedValue(activeRoom) },
       raceProgressPoint: {
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({}),
         findMany: jest.fn().mockResolvedValue([]),
       },
-      raceRoomParticipant: { update: jest.fn().mockResolvedValue({}) },
+      raceRoomParticipant: {
+        findUnique: jest.fn().mockResolvedValue(activeRoom.participants[0]),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      antiCheatEvidence: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({}),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
     } as unknown as PrismaService;
 
     const service = new RaceRoomsService(prisma, antiCheat, notifications);
@@ -951,5 +963,299 @@ describe('RaceRoomsService', () => {
     await service.finalizeRoom('room-1');
 
     expect(resultUpsert.mock.calls[0][0].create.durationSeconds).toBe(86_400);
+  });
+
+  it('runs a full 2-participant race simulation: handles delayed/duplicate samples, recomputes from persisted telemetry, and ranks by distance', async () => {
+    const startMs = Date.now() - 400_000;
+    const endMs = startMs + 600_000;
+    const roomState: any = makeRoom({
+      status: RaceRoomStatus.IN_PROGRESS,
+      startedAt: new Date(startMs),
+      endedAt: new Date(endMs),
+      statsApplied: false,
+      participants: [
+        {
+          ...makeRoom().participants[0],
+          id: 'p1',
+          userId: 'u1',
+          lastSequence: -1,
+          validatedDistanceMeters: 99999, // tampered cached value must be ignored on finalize!
+          steps: 0,
+          calories: 0,
+          avgSpeedKmh: 0,
+          trackingQuality: 100,
+          suspicionScore: 0,
+          antiCheatRiskLevel: AntiCheatRiskLevel.NORMAL,
+          disqualified: false,
+          disqualificationReason: null,
+          resultSubmitted: false,
+          finishedAt: null,
+          finalPosition: null,
+          user: makeUser('u1', 'Ali'),
+        },
+        {
+          ...makeRoom().participants[0],
+          id: 'p2',
+          userId: 'u2',
+          role: RaceParticipantRole.PARTICIPANT,
+          lastSequence: -1,
+          validatedDistanceMeters: 88888, // tampered cached value must be ignored on finalize!
+          steps: 0,
+          calories: 0,
+          avgSpeedKmh: 0,
+          trackingQuality: 100,
+          suspicionScore: 0,
+          antiCheatRiskLevel: AntiCheatRiskLevel.NORMAL,
+          disqualified: false,
+          disqualificationReason: null,
+          resultSubmitted: false,
+          finishedAt: null,
+          finalPosition: null,
+          user: makeUser('u2', 'Sara'),
+        },
+      ],
+    });
+    const storedPoints: any[] = [];
+    const resultsMap = new Map<string, any>();
+    const users = new Map<string, any>([
+      ['u1', { id: 'u1', totalDistanceMeters: 0, totalCalories: 0, racesCompleted: 0, totalWins: 0 }],
+      ['u2', { id: 'u2', totalDistanceMeters: 0, totalCalories: 0, racesCompleted: 0, totalWins: 0 }],
+    ]);
+
+    const tx: any = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'room-1' }]),
+      raceRoom: {
+        findUnique: jest.fn(async () => ({ ...roomState, participants: roomState.participants.map((p: any) => ({ ...p })) })),
+        update: jest.fn(async ({ data }: any) => {
+          Object.assign(roomState, data);
+          return { ...roomState, participants: roomState.participants.map((p: any) => ({ ...p })) };
+        }),
+      },
+      raceRoomParticipant: {
+        findUnique: jest.fn(async ({ where }: any) => {
+          const found = roomState.participants.find((p: any) => p.id === where.id);
+          return found ? { ...found } : null;
+        }),
+        findMany: jest.fn(async () => roomState.participants.map((p: any) => ({ ...p }))),
+        update: jest.fn(async ({ where, data }: any) => {
+          const idx = roomState.participants.findIndex((p: any) => p.id === where.id);
+          roomState.participants[idx] = { ...roomState.participants[idx], ...data };
+          return roomState.participants[idx];
+        }),
+      },
+      raceProgressPoint: {
+        findFirst: jest.fn(async ({ where, orderBy }: any) => {
+          let rows = storedPoints.filter((pt) => pt.roomId === where.roomId && pt.userId === where.userId);
+          if (where.OR) {
+            rows = rows.filter((pt) =>
+              where.OR.some(
+                (cond: any) =>
+                  (cond.clientSampleId && pt.clientSampleId === cond.clientSampleId) ||
+                  (cond.sampleHash && pt.sampleHash === cond.sampleHash),
+              ),
+            );
+          }
+          if (where.recordedAt?.gte) {
+            rows = rows.filter((pt) => pt.recordedAt.getTime() >= where.recordedAt.gte.getTime());
+          }
+          if (where.recordedAt?.lte) {
+            rows = rows.filter((pt) => pt.recordedAt.getTime() <= where.recordedAt.lte.getTime());
+          }
+          if (orderBy) {
+            rows.sort((a, b) => b.recordedAt.getTime() - a.recordedAt.getTime() || b.sequence - a.sequence);
+          }
+          return rows[0] ?? null;
+        }),
+        create: jest.fn(async ({ data }: any) => {
+          storedPoints.push({ id: `pt-${storedPoints.length + 1}`, ...data });
+          return data;
+        }),
+        findMany: jest.fn(async ({ where }: any) => {
+          let rows = storedPoints.filter((pt) => pt.roomId === where.roomId && pt.userId === where.userId);
+          if (where.recordedAt?.gte) {
+            rows = rows.filter((pt) => pt.recordedAt.getTime() >= where.recordedAt.gte.getTime());
+          }
+          if (where.recordedAt?.lte) {
+            rows = rows.filter((pt) => pt.recordedAt.getTime() <= where.recordedAt.lte.getTime());
+          }
+          return rows.sort((a, b) => a.recordedAt.getTime() - b.recordedAt.getTime() || a.sequence - b.sequence);
+        }),
+      },
+      antiCheatEvidence: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({}),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      raceResult: {
+        upsert: jest.fn(async ({ where, create, update }: any) => {
+          const key = `${where.roomId_userId.roomId}:${where.roomId_userId.userId}`;
+          const next = resultsMap.has(key) ? { ...resultsMap.get(key), ...update } : { ...create, completedAt: new Date() };
+          resultsMap.set(key, next);
+          return next;
+        }),
+      },
+      user: {
+        findUnique: jest.fn(async ({ where }: any) => users.get(where.id) ?? null),
+        update: jest.fn(async ({ where, data }: any) => {
+          users.set(where.id, { ...users.get(where.id), ...data });
+          return users.get(where.id);
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+      raceRoom: {
+        findUnique: jest.fn(async () => ({ ...roomState, participants: roomState.participants.map((p: any) => ({ ...p })) })),
+      },
+      raceResult: {
+        findMany: jest.fn(async () =>
+          Array.from(resultsMap.values()).map((r) => ({
+            ...r,
+            user: makeUser(r.userId, r.userId === 'u1' ? 'Ali' : 'Sara'),
+          })),
+        ),
+      },
+    } as unknown as PrismaService;
+    const emitted: Array<{ event: string; payload: any }> = [];
+    const realtime = {
+      emitToRaceRoom: jest.fn((_roomId, event, payload) => emitted.push({ event, payload })),
+      emitToUser: jest.fn(),
+      emitToPortal: jest.fn(),
+      isUserOnline: jest.fn().mockReturnValue(true),
+    };
+
+    const service = new RaceRoomsService(prisma, antiCheat, notifications, realtime as any);
+
+    // Build realistic walking tracks:
+    // Participant A (u1): ~440m north (0.0001 deg ~ 11.1m every 8s, 40 segments), ~595 steps
+    // Participant B (u2): ~220m north (0.00005 deg ~ 5.5m every 8s, 40 segments), MORE steps (900)
+    const buildTrack = (prefix: string, latStep: number, stepInc: number, fakeClientDist: number) =>
+      Array.from({ length: 41 }, (_, i) => ({
+        sequence: i,
+        client_sample_id: `${prefix}-cid-${i}`,
+        recorded_at: new Date(startMs + 2_000 + i * 8_000).toISOString(),
+        latitude: 35.6892 + i * latStep,
+        longitude: 51.3890,
+        accuracy: 6,
+        distance_meters: fakeClientDist, // Server MUST ignore tampered client distance
+        steps: i * stepInc,
+        calories: i * 0.6,
+        speed_kmh: 5.0,
+        acceleration_magnitude: 10.1,
+        has_step_sensor: true,
+      }));
+
+    const trackA = buildTrack('a', 0.0001, 15, 100);
+    const trackB = buildTrack('b', 0.00005, 22, 9999);
+
+    // Upload A out-of-order across two batches with duplicate retry
+    await service.submitSamples('u1', 'room-1', trackA.slice(0, 20));
+    const dupRetry = await service.submitSamples('u1', 'room-1', [trackA[18], trackA[19], trackA[20]]);
+    expect(dupRetry.already_processed_count).toBe(2);
+    expect(dupRetry.accepted_count).toBe(1);
+    await service.submitSamples('u1', 'room-1', trackA.slice(21));
+
+    // Upload B in two batches (higher steps, lower distance, inflated client distance)
+    await service.submitSamples('u2', 'room-1', trackB.slice(0, 25));
+    await service.submitSamples('u2', 'room-1', trackB.slice(25));
+
+    // Emitted participant updates include monotonic last_sequence
+    const u1Updates = emitted.filter((e) => e.event === 'race:participant:updated' && e.payload.user_id === 'u1');
+    expect(u1Updates[u1Updates.length - 1].payload.last_sequence).toBe(40);
+
+    // Check formatRoom returns authoritative rank (A=#1, B=#2) and last_sequence
+    const liveRoom = await service.getRoom('u1', 'room-1');
+    const liveA = liveRoom.participants.find((p) => p.user_id === 'u1')!;
+    const liveB = liveRoom.participants.find((p) => p.user_id === 'u2')!;
+    expect(liveA.rank).toBe(1);
+    expect(liveB.rank).toBe(2);
+    expect(liveA.last_sequence).toBe(40);
+    expect(liveB.last_sequence).toBe(40);
+    expect(liveA.distance_meters).toBeGreaterThan(liveB.distance_meters);
+
+    // Both finish -> finalizeRoom recomputes from persisted telemetry
+    await service.finishRoom('u2', 'room-1');
+    const finalResults = await service.finishRoom('u1', 'room-1');
+
+    expect(finalResults.status).toBe(RaceRoomStatus.COMPLETED);
+    expect(finalResults.winner_id).toBe('u1');
+    expect(finalResults.results.map((r) => r.user_id)).toEqual(['u1', 'u2']);
+    expect(finalResults.results.map((r) => r.final_position)).toEqual([1, 2]);
+    // Tampered cached/client distances MUST NOT appear in results
+    expect(finalResults.results[0].distance_meters).toBeLessThan(600);
+    expect(finalResults.results[0].distance_meters).toBeGreaterThan(400);
+    expect(finalResults.results[1].distance_meters).toBeLessThan(300);
+    expect(finalResults.results[1].distance_meters).toBeGreaterThan(180);
+
+    // Calling submitSamples after COMPLETED must be rejected
+    await expect(
+      service.submitSamples('u1', 'room-1', [
+        {
+          sequence: 41,
+          client_sample_id: 'late-after-complete',
+          recorded_at: new Date(startMs + 400_000).toISOString(),
+          latitude: 35.695,
+          longitude: 51.389,
+          accuracy: 6,
+          distance_meters: 500,
+          steps: 700,
+          calories: 30,
+          speed_kmh: 5,
+          acceleration_magnitude: 10,
+        },
+      ]),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('breaks distance ties deterministically by steps descending then userId ascending', () => {
+    const { compareParticipantsByRank } = require('./race-rooms.service');
+    const pLowSteps = { userId: 'a', validatedDistanceMeters: 500.0, steps: 600, disqualified: false, antiCheatRiskLevel: AntiCheatRiskLevel.NORMAL };
+    const pHighSteps = { userId: 'z', validatedDistanceMeters: 500.005, steps: 650, disqualified: false, antiCheatRiskLevel: AntiCheatRiskLevel.NORMAL };
+    const pReview = { userId: 'b', validatedDistanceMeters: 900, steps: 1200, disqualified: false, antiCheatRiskLevel: AntiCheatRiskLevel.UNDER_REVIEW };
+    const pDq = { userId: 'c', validatedDistanceMeters: 1500, steps: 2000, disqualified: true, antiCheatRiskLevel: AntiCheatRiskLevel.DISQUALIFIED };
+    const ordered = [pDq, pReview, pLowSteps, pHighSteps].sort(compareParticipantsByRank);
+    expect(ordered.map((p) => p.userId)).toEqual(['z', 'a', 'b', 'c']);
+  });
+
+  it('rejects empty persisted telemetry from inheriting tampered cached distance during finalizeRoom', async () => {
+    const startedAt = new Date(Date.now() - 60_000);
+    const activeRoom = makeRoom({
+      status: RaceRoomStatus.IN_PROGRESS,
+      startedAt,
+      endedAt: new Date(startedAt.getTime() + 600_000),
+      statsApplied: false,
+      participants: [
+        {
+          ...makeRoom().participants[0],
+          validatedDistanceMeters: 5000, // tampered cache with zero persisted GPS points
+          steps: 6000,
+          calories: 300,
+        },
+      ],
+    });
+    const resultUpsert = jest.fn().mockResolvedValue({});
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'room-1' }]),
+      raceRoom: {
+        findUnique: jest.fn().mockResolvedValue(activeRoom),
+        update: jest.fn().mockImplementation(async ({ data }) => ({ ...activeRoom, ...data })),
+      },
+      raceProgressPoint: { findMany: jest.fn().mockResolvedValue([]) },
+      raceRoomParticipant: { update: jest.fn().mockResolvedValue({}) },
+      raceResult: { upsert: resultUpsert },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ id: 'u1', totalDistanceMeters: 0, totalCalories: 0, racesCompleted: 0, totalWins: 0 }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+      raceResult: { findMany: jest.fn().mockResolvedValue([]) },
+    } as unknown as PrismaService;
+
+    const service = new RaceRoomsService(prisma, antiCheat, notifications);
+    await service.finalizeRoom('room-1');
+    expect(resultUpsert.mock.calls[0][0].create.distanceMeters).toBe(0);
+    expect(resultUpsert.mock.calls[0][0].create.steps).toBe(0);
   });
 });

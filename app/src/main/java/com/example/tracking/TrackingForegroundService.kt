@@ -81,7 +81,16 @@ class TrackingForegroundService : Service(), SensorEventListener {
                 if (!location.hasAccuracy() || !location.accuracy.isFinite() || location.accuracy <= 0f) {
                     continue
                 }
-                val fixTimeMs = if (location.time > 0L) location.time else System.currentTimeMillis()
+                val fixTimeMs = if (sessionManager.state.value.isMultiplayer) {
+                    if (location.elapsedRealtimeNanos > 0L) {
+                        val ageMs = (fixAgeNanos / 1_000_000L).coerceAtLeast(0L)
+                        ServerClock.nowMs() - ageMs
+                    } else {
+                        ServerClock.nowMs()
+                    }
+                } else {
+                    if (location.time > 0L) location.time else System.currentTimeMillis()
+                }
                 if (fixTimeMs <= lastAcceptedFixTimeMs) {
                     continue
                 }
@@ -232,6 +241,7 @@ class TrackingForegroundService : Service(), SensorEventListener {
 
     private fun registerLocationUpdates() {
         if (isLocationRegistered) return
+        lastAcceptedFixTimeMs = 0L
         val hasFine = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.ACCESS_FINE_LOCATION

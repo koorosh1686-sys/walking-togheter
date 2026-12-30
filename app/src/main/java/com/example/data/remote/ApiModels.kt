@@ -386,7 +386,9 @@ data class RoomParticipantDto(
     val disqualified: Boolean = false,
     @Json(name = "disqualification_reason") val disqualificationReason: String? = null,
     @Json(name = "final_position") val finalPosition: Int? = null,
-    @Json(name = "result_submitted") val resultSubmitted: Boolean = false
+    @Json(name = "result_submitted") val resultSubmitted: Boolean = false,
+    @Json(name = "last_sequence") val lastSequence: Int = -1,
+    val rank: Int? = null
 )
 
 data class RaceRoomDto(

@@ -173,7 +173,9 @@ export class AntiCheatService {
     options: EvaluateRaceOptions,
   ): AntiCheatEvaluationResult {
     const points = [...rawPoints].sort(
-      (a, b) => a.recordedAt.getTime() - b.recordedAt.getTime(),
+      (a, b) =>
+        a.recordedAt.getTime() - b.recordedAt.getTime() ||
+        (a.sequence ?? 0) - (b.sequence ?? 0),
     );
 
     const events: SuspicionEvent[] = [];
@@ -456,7 +458,9 @@ export class AntiCheatService {
   ): MultiplayerAntiCheatResult {
     const base = this.evaluateParticipant(rawPoints, options);
     const points = [...rawPoints].sort(
-      (a, b) => a.recordedAt.getTime() - b.recordedAt.getTime(),
+      (a, b) =>
+        a.recordedAt.getTime() - b.recordedAt.getTime() ||
+        (a.sequence ?? 0) - (b.sequence ?? 0),
     );
     const extraEvents: SuspicionEvent[] = [];
 
@@ -628,7 +632,9 @@ export class AntiCheatService {
     rejectedReasons: Record<string, number>;
   } {
     const points = [...rawPoints].sort(
-      (a, b) => a.recordedAt.getTime() - b.recordedAt.getTime(),
+      (a, b) =>
+        a.recordedAt.getTime() - b.recordedAt.getTime() ||
+        (a.sequence ?? 0) - (b.sequence ?? 0),
     );
     const rejectedReasons: Record<string, number> = {};
     const recordReject = (reason: string) => {

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +59,7 @@ import com.example.data.remote.FriendItemDto
 import com.example.data.remote.RaceRoomResultsDto
 import com.example.data.remote.RoomParticipantDto
 import com.example.data.remote.ServerClock
+import com.example.domain.logic.RaceStandings
 import kotlinx.coroutines.delay
 import com.example.ui.components.FitnessPanelCard
 import com.example.ui.components.UserAvatar
@@ -91,10 +93,14 @@ fun RaceLobbyScreen(
     onInviteFriends: (String, List<String>) -> Unit,
     onOpenProfile: (String) -> Unit,
     onOpenChat: (String) -> Unit = {},
-    onEnterActiveRace: (String) -> Unit = {}
+    onEnterActiveRace: (String) -> Unit = {},
+    onDoneToHome: () -> Unit = onBack,
+    onBackToPortal: () -> Unit = onBack
 ) {
     val clipboard = LocalClipboardManager.current
     var showInviteDialog by remember { mutableStateOf(false) }
+
+    BackHandler { onBack() }
 
     DisposableEffect(roomId) {
         onLoadRoom(roomId)
@@ -344,9 +350,100 @@ fun RaceLobbyScreen(
 
             // Results Section when completed
             val results = uiState.activeResults?.takeIf { it.roomId == roomId }
-            if (room.status == "COMPLETED" && results != null) {
+            if (room.status == "COMPLETED") {
                 item {
-                    RaceResultsSection(results = results, onOpenProfile = onOpenProfile)
+                    if (results != null) {
+                        RaceResultsSection(results = results, onOpenProfile = onOpenProfile)
+                    } else {
+                        val fallbackRanked = RaceStandings.rankParticipants(
+                            participants = room.participants,
+                            currentUserId = currentUserId,
+                            selfServerAcceptedMeters = null
+                        )
+                        FitnessPanelCard(borderColor = LimeAccent.copy(alpha = 0.5f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.lobby_results_title),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = LimeAccent
+                                )
+                                CircularProgressIndicator(
+                                    color = LimeAccent,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            fallbackRanked.forEach { entry ->
+                                val p = entry.participant
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${if (p.disqualified) "DQ" else "#${entry.rank ?: "-"}"} ${p.displayName}",
+                                        color = if (p.disqualified) StatusInvalid else TextPrimary,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        text = "${"%.2f".format(entry.authoritativeMeters / 1000.0)} km · ${p.steps}",
+                                        color = TextSecondary,
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Terminal Action Bar so completed/cancelled/expired races always have explicit exit controls
+        if (room.status in listOf("COMPLETED", "CANCELLED", "EXPIRED")) {
+            Surface(color = CharcoalPanel, border = BorderStroke(1.dp, PanelBorder)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onDoneToHome,
+                        colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("lobby_done_home_button")
+                    ) {
+                        Text(stringResource(R.string.action_done), fontWeight = FontWeight.Bold)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = onBackToPortal,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("lobby_back_to_portal_button")
+                        ) {
+                            Text(stringResource(R.string.portal_title), color = TextPrimary, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { onOpenChat(room.id) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("lobby_results_chat_button")
+                        ) {
+                            Text(stringResource(R.string.lobby_open_chat), color = LimeAccent, maxLines = 1)
+                        }
+                    }
                 }
             }
         }
@@ -570,7 +667,7 @@ private fun RaceResultsSection(
                             text = if (row.disqualified) {
                                 row.disqualificationReason ?: stringResource(R.string.result_disqualified)
                             } else {
-                                "${"%.2f".format(row.distanceMeters / 1000.0)} km · ${row.riskLevel}"
+                                "${"%.2f".format(row.distanceMeters / 1000.0)} km · ${row.steps} · ${row.riskLevel}"
                             },
                             color = if (row.disqualified) StatusInvalid else TextSecondary,
                             style = MaterialTheme.typography.bodySmall

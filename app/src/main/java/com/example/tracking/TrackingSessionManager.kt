@@ -6,6 +6,7 @@ import com.example.domain.anticheat.AntiCheatEngine
 import com.example.domain.logic.FitnessMetricsCalculator
 import com.example.domain.model.AntiCheatEvent
 import com.example.domain.model.AntiCheatStatus
+import com.example.domain.model.CapturedTelemetrySample
 import com.example.domain.model.RaceConfiguration
 import com.example.domain.model.RaceMode
 import com.example.domain.model.RaceParticipationType
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.UUID
 import kotlin.math.roundToInt
 
 enum class TrackingLifecycleState {
@@ -49,6 +51,7 @@ data class LiveTrackingState(
     val antiCheatStatus: AntiCheatStatus = AntiCheatStatus.VALID,
     val triggeredEvents: List<AntiCheatEvent> = emptyList(),
     val lastCompletedRaceId: Long? = null,
+    val lastCompletedMultiplayerRoomId: String? = null,
     val multiplayerRoomId: String? = null,
     val startedAtServerMs: Long? = null,
     val endedAtServerMs: Long? = null,
@@ -83,6 +86,18 @@ class TrackingSessionManager(
     private var lastCreditedStepsSnapshot: Int = 0
     private var authoritativeStartedAtMs: Long? = null
     private var authoritativeEndedAtMs: Long? = null
+    private val telemetryQueue = ArrayDeque<CapturedTelemetrySample>()
+
+    fun drainNewTelemetrySamples(maxCount: Int = 60): List<CapturedTelemetrySample> {
+        synchronized(stateLock) {
+            if (telemetryQueue.isEmpty()) return emptyList()
+            val out = ArrayList<CapturedTelemetrySample>(minOf(maxCount, telemetryQueue.size))
+            while (telemetryQueue.isNotEmpty() && out.size < maxCount) {
+                out.add(telemetryQueue.removeFirst())
+            }
+            return out
+        }
+    }
 
     fun beginSession(config: RaceConfiguration, weightKg: Float, hasStepSensor: Boolean) {
         val targetDurationSec = if (config.mode == RaceMode.SOLO) 0L else config.durationMinutes * 60L
@@ -94,6 +109,7 @@ class TrackingSessionManager(
             authoritativeStartedAtMs = null
             authoritativeEndedAtMs = null
             opponentTargetSpeedMps = 0.0
+            telemetryQueue.clear()
         }
 
         _state.value = LiveTrackingState(
@@ -185,6 +201,7 @@ class TrackingSessionManager(
             authoritativeStartedAtMs = startedAtMs
             authoritativeEndedAtMs = endedAtMs ?: startedAtMs?.plus(totalDurationSec * 1000L)
             opponentTargetSpeedMps = 0.0
+            telemetryQueue.clear()
         }
 
         _state.value = LiveTrackingState(
@@ -299,12 +316,19 @@ class TrackingSessionManager(
         _state.update { it.copy(gpsError = message) }
     }
 
-    fun markMultiplayerCompleted() {
-        _state.update {
-            it.copy(
+    fun markMultiplayerCompleted(roomId: String? = null) {
+        _state.update { current ->
+            val completedId = roomId ?: current.multiplayerRoomId ?: current.lastCompletedMultiplayerRoomId
+            current.copy(
                 lifecycle = TrackingLifecycleState.COMPLETED,
-                multiplayerTimerExpired = false
+                multiplayerRoomId = null,
+                lastCompletedMultiplayerRoomId = completedId,
+                multiplayerTimerExpired = false,
+                gpsError = null
             )
+        }
+        synchronized(stateLock) {
+            telemetryQueue.clear()
         }
     }
 
@@ -441,9 +465,9 @@ class TrackingSessionManager(
         val current = _state.value
         if (current.lifecycle != TrackingLifecycleState.ACTIVE) return
 
-        // Do not credit distance during server countdown before race starts
+        // Do not credit distance or capture telemetry during server countdown before race starts
         val startGateMs = synchronized(stateLock) { authoritativeStartedAtMs }
-        if (current.isMultiplayer && startGateMs != null && ServerClock.nowMs() < startGateMs) {
+        if (current.isMultiplayer && startGateMs != null && timestampMs < startGateMs) {
             return
         }
 
@@ -469,7 +493,12 @@ class TrackingSessionManager(
             } else {
                 2.0
             }
-            if (eval.acceptedPoint != null || eval.rejectReason == null) {
+            val validForQueue = latitude.isFinite() && longitude.isFinite() &&
+                latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
+                accuracyMeters.isFinite() && accuracyMeters > 0f &&
+                accuracyMeters <= AntiCheatEngine.MAX_USABLE_ACCURACY_METERS
+
+            if (eval.acceptedPoint != null || eval.rejectReason == null || eval.rejectReason == "stationary_drift") {
                 lastLocationTimeMs = timestampMs
             }
             if (eval.creditedDistanceMeters > 0.0) {
@@ -485,6 +514,31 @@ class TrackingSessionManager(
             } else {
                 0.0
             }
+
+            if (current.isMultiplayer && validForQueue) {
+                val sample = CapturedTelemetrySample(
+                    clientSampleId = UUID.randomUUID().toString(),
+                    timestampMs = timestampMs,
+                    latitude = latitude,
+                    longitude = longitude,
+                    accuracyMeters = accuracyMeters,
+                    speedMps = speedMps,
+                    distanceMetersAtCapture = (current.distanceMeters + eval.creditedDistanceMeters).coerceAtLeast(0.0),
+                    stepsAtCapture = current.steps.coerceAtLeast(0),
+                    caloriesAtCapture = (current.caloriesBurned + cal).coerceAtLeast(0.0),
+                    accelerationMagnitude = current.lastAccelerationMagnitude,
+                    gyroMagnitudeRadPerSec = if (current.hasGyroscope) current.lastGyroMagnitudeRadPerSec else null,
+                    hasStepSensor = current.hasStepSensor,
+                    hasGyroSensor = current.hasGyroscope,
+                    isMock = isMock,
+                    clientSuspicionScore = engine.getCurrentScore()
+                )
+                if (telemetryQueue.size >= MAX_QUEUED_TELEMETRY_SAMPLES) {
+                    telemetryQueue.removeFirst()
+                }
+                telemetryQueue.addLast(sample)
+            }
+
             LocationSnapshot(eval, cal, engine.getCurrentScore(), engine.getCurrentStatus(), engine.getEvents())
         }
 
@@ -672,6 +726,7 @@ class TrackingSessionManager(
             lastCreditedStepsSnapshot = 0
             authoritativeStartedAtMs = null
             authoritativeEndedAtMs = null
+            telemetryQueue.clear()
         }
         _state.value = LiveTrackingState()
     }
@@ -686,5 +741,6 @@ class TrackingSessionManager(
 
     companion object {
         private const val TAG = "TrackingSessionMgr"
+        private const val MAX_QUEUED_TELEMETRY_SAMPLES = 1000
     }
 }

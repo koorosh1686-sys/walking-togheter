@@ -86,6 +86,11 @@ class RacePortalViewModel(
                 if (currentRoom != null && event.roomId == currentRoom.id && event.userId != null) {
                     val updatedParticipants = currentRoom.participants.map { p ->
                         if (p.userId == event.userId) {
+                            // Ignore stale out-of-order telemetry broadcasts that carry an older sequence
+                            val incomingSeq = event.lastSequence
+                            if (incomingSeq != null && p.lastSequence >= 0 && incomingSeq < p.lastSequence) {
+                                return@map p
+                            }
                             p.copy(
                                 distanceMeters = event.distanceMeters ?: p.distanceMeters,
                                 steps = event.steps ?: p.steps,
@@ -94,7 +99,8 @@ class RacePortalViewModel(
                                 trackingQuality = event.trackingQuality ?: p.trackingQuality,
                                 riskLevel = event.riskLevel ?: p.riskLevel,
                                 disqualified = event.disqualified || p.disqualified,
-                                disqualificationReason = event.disqualificationReason ?: p.disqualificationReason
+                                disqualificationReason = event.disqualificationReason ?: p.disqualificationReason,
+                                lastSequence = incomingSeq ?: p.lastSequence
                             )
                         } else {
                             p
@@ -140,6 +146,15 @@ class RacePortalViewModel(
             }
             "race:finished" -> {
                 if (!targetRoomId.isNullOrBlank()) {
+                    if (currentRoom != null && currentRoom.id == targetRoomId) {
+                        val completed = currentRoom.copy(
+                            status = "COMPLETED",
+                            winnerId = event.winnerId ?: currentRoom.winnerId,
+                            endedAt = event.endedAt ?: currentRoom.endedAt,
+                            serverTime = event.serverTime ?: currentRoom.serverTime
+                        )
+                        applyActiveRoom(completed)
+                    }
                     loadRoom(targetRoomId)
                     loadResults(targetRoomId)
                 }
@@ -199,6 +214,7 @@ class RacePortalViewModel(
             room
         }
 
+        val isTerminal = mergedRoom.status in setOf("COMPLETED", "CANCELLED", "EXPIRED")
         val autoEnterKey = when (mergedRoom.status) {
             "COUNTDOWN", "IN_PROGRESS" -> "${mergedRoom.id}:${mergedRoom.status}"
             else -> null
@@ -210,7 +226,11 @@ class RacePortalViewModel(
         _uiState.update { current ->
             current.copy(
                 activeRoom = mergedRoom,
-                autoEnterRoomId = if (shouldTriggerAutoEnter) mergedRoom.id else current.autoEnterRoomId,
+                autoEnterRoomId = when {
+                    isTerminal -> if (current.autoEnterRoomId == mergedRoom.id) null else current.autoEnterRoomId
+                    shouldTriggerAutoEnter -> mergedRoom.id
+                    else -> current.autoEnterRoomId
+                },
                 errorMessage = null
             )
         }
