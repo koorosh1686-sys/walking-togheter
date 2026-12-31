@@ -805,8 +805,12 @@ describe('RaceRoomsService', () => {
       endedAt: null,
     });
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'room-1' }]),
       raceInvitation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      raceRoom: { update: roomUpdate },
+      raceRoom: {
+        findUnique: jest.fn().mockResolvedValue(countdownRoom),
+        update: roomUpdate,
+      },
     };
     const prisma = {
       raceRoom: { findUnique: jest.fn().mockResolvedValue(countdownRoom) },
@@ -1258,4 +1262,196 @@ describe('RaceRoomsService', () => {
     expect(resultUpsert.mock.calls[0][0].create.distanceMeters).toBe(0);
     expect(resultUpsert.mock.calls[0][0].create.steps).toBe(0);
   });
+
+  it('cancelRoom is idempotent on CANCELLED/EXPIRED and rejects IN_PROGRESS/COMPLETED', async () => {
+    const makePrismaForStatus = (status: RaceRoomStatus) => {
+      const room = makeRoom({ status });
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'room-1' }]),
+        raceRoom: {
+          findUnique: jest.fn().mockResolvedValue(room),
+          update: jest.fn(),
+        },
+        raceInvitation: { updateMany: jest.fn() },
+      };
+      return {
+        tx,
+        prisma: {
+          $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+        } as unknown as PrismaService,
+      };
+    };
+
+    const cancelled = makePrismaForStatus(RaceRoomStatus.CANCELLED);
+    const svcCancelled = new RaceRoomsService(cancelled.prisma, antiCheat, notifications);
+    const resCancelled = await svcCancelled.cancelRoom('u1', 'room-1');
+    expect(resCancelled.status).toBe(RaceRoomStatus.CANCELLED);
+    expect(cancelled.tx.raceRoom.update).not.toHaveBeenCalled();
+
+    const expired = makePrismaForStatus(RaceRoomStatus.EXPIRED);
+    const svcExpired = new RaceRoomsService(expired.prisma, antiCheat, notifications);
+    const resExpired = await svcExpired.cancelRoom('u1', 'room-1');
+    expect(resExpired.status).toBe(RaceRoomStatus.EXPIRED);
+    expect(expired.tx.raceRoom.update).not.toHaveBeenCalled();
+
+    const active = makePrismaForStatus(RaceRoomStatus.IN_PROGRESS);
+    const svcActive = new RaceRoomsService(active.prisma, antiCheat, notifications);
+    await expect(svcActive.cancelRoom('u1', 'room-1')).rejects.toBeInstanceOf(ConflictException);
+
+    const completed = makePrismaForStatus(RaceRoomStatus.COMPLETED);
+    const svcCompleted = new RaceRoomsService(completed.prisma, antiCheat, notifications);
+    await expect(svcCompleted.cancelRoom('u1', 'room-1')).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('submitSamples early-disqualified response includes full sync metadata fields', async () => {
+    const startedAt = new Date(Date.now() - 30_000);
+    const endedAt = new Date(Date.now() + 300_000);
+    const dqParticipant = {
+      ...makeRoom().participants[0],
+      disqualified: true,
+      disqualificationReason: 'Mock location detected.',
+      lastSequence: 7,
+      validatedDistanceMeters: 120.5,
+      steps: 165,
+      calories: 9.4,
+      trackingQuality: 65,
+    };
+    const room = makeRoom({
+      status: RaceRoomStatus.IN_PROGRESS,
+      startedAt,
+      endedAt,
+      participants: [dqParticipant],
+    });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'room-1' }]),
+      raceRoom: { findUnique: jest.fn().mockResolvedValue(room) },
+      raceRoomParticipant: { findUnique: jest.fn().mockResolvedValue(dqParticipant) },
+    };
+    const prisma = {
+      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+    } as unknown as PrismaService;
+    const service = new RaceRoomsService(prisma, antiCheat, notifications);
+
+    const resp = await service.submitSamples('u1', 'room-1', [
+      {
+        sequence: 8,
+        client_sample_id: 's-8',
+        recorded_at: new Date().toISOString(),
+        latitude: 35.6892,
+        longitude: 51.389,
+        accuracy: 8,
+        distance_meters: 150,
+        steps: 200,
+        calories: 12,
+        speed_kmh: 5,
+        acceleration_magnitude: 10,
+      },
+    ]);
+
+    expect(resp.disqualified).toBe(true);
+    expect(resp.already_processed_count).toBe(0);
+    expect(resp.last_sequence).toBe(7);
+    expect(resp.server_time).toBeDefined();
+    expect(resp.started_at).toBe(startedAt.toISOString());
+    expect(resp.ended_at).toBe(endedAt.toISOString());
+    expect(resp.validated_distance_meters).toBe(120.5);
+    expect(resp.steps).toBe(165);
+    expect(resp.calories).toBe(9.4);
+    expect(resp.tracking_quality).toBe(65);
+  });
+
+  it('finishRoom rejects non-active rooms and finalizeRoom returns null for CANCELLED/EXPIRED', async () => {
+    for (const status of [
+      RaceRoomStatus.WAITING_FOR_PLAYERS,
+      RaceRoomStatus.CANCELLED,
+      RaceRoomStatus.EXPIRED,
+    ]) {
+      const room = makeRoom({ status });
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'room-1' }]),
+        raceRoom: { findUnique: jest.fn().mockResolvedValue(room), update: jest.fn() },
+        raceRoomParticipant: { update: jest.fn(), findMany: jest.fn() },
+      };
+      const prisma = {
+        $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+      } as unknown as PrismaService;
+      const service = new RaceRoomsService(prisma, antiCheat, notifications);
+
+      await expect(service.finishRoom('u1', 'room-1')).rejects.toBeInstanceOf(ConflictException);
+      expect(await service.finalizeRoom('room-1')).toBeNull();
+      expect(tx.raceRoom.update).not.toHaveBeenCalled();
+    }
+  });
+
+  it('processLifecycleTick isolates per-room failures and skips concurrently started stale rooms', async () => {
+    const past = new Date(Date.now() - 60_000);
+    const badCountdown = makeRoom({
+      id: 'room-bad',
+      status: RaceRoomStatus.COUNTDOWN,
+      countdownStartedAt: past,
+      startedAt: past,
+      endedAt: new Date(past.getTime() + 600_000),
+    });
+    const goodCountdown = makeRoom({
+      id: 'room-good',
+      status: RaceRoomStatus.COUNTDOWN,
+      countdownStartedAt: past,
+      startedAt: past,
+      endedAt: new Date(past.getTime() + 600_000),
+    });
+    const staleStartedConcurrently = makeRoom({
+      id: 'room-race',
+      status: RaceRoomStatus.WAITING_FOR_PLAYERS,
+      expiresAt: past,
+    });
+    const staleTrulyExpired = makeRoom({
+      id: 'room-exp',
+      status: RaceRoomStatus.WAITING_FOR_PLAYERS,
+      expiresAt: past,
+    });
+
+    const emittedEvents: string[] = [];
+    const realtime = {
+      isUserOnline: jest.fn().mockReturnValue(true),
+      emitToRaceRoom: jest.fn((_r: string, event: string) => emittedEvents.push(event)),
+      emitToUser: jest.fn(),
+      emitToPortal: jest.fn(),
+    };
+    const prisma = {
+      raceRoom: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([badCountdown, goodCountdown]) // countdown
+          .mockResolvedValueOnce([]) // elapsed
+          .mockResolvedValueOnce([staleStartedConcurrently, staleTrulyExpired]), // stale
+        updateMany: jest.fn().mockImplementation(async ({ where }: { where: { id: string } }) => {
+          if (where.id === 'room-bad') throw new Error('Simulated DB transient error');
+          if (where.id === 'room-good') return { count: 1 };
+          if (where.id === 'room-race') return { count: 0 }; // concurrently moved to COUNTDOWN
+          if (where.id === 'room-exp') return { count: 1 };
+          return { count: 0 };
+        }),
+        findUnique: jest.fn().mockImplementation(async ({ where }: { where: { id: string } }) =>
+          where.id === 'room-good'
+            ? { ...goodCountdown, status: RaceRoomStatus.IN_PROGRESS }
+            : null,
+        ),
+      },
+      raceInvitation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    } as unknown as PrismaService;
+
+    const service = new RaceRoomsService(prisma, antiCheat, notifications, realtime as any);
+    const result = await service.processLifecycleTick();
+
+    expect(result.startedCount).toBe(1);
+    expect(result.expiredCount).toBe(1);
+    expect(emittedEvents).toContain('race:started');
+    expect(emittedEvents).toContain('race:cancelled');
+    // Only room-exp should emit race:cancelled, NOT room-race
+    const cancelledRooms = realtime.emitToRaceRoom.mock.calls
+      .filter((c) => c[1] === 'race:cancelled')
+      .map((c) => c[0]);
+    expect(cancelledRooms).toEqual(['room-exp']);
+  });
 });
+

@@ -260,4 +260,72 @@ describe('AntiCheatService', () => {
     expect(res.rejectedReasons.mock_location).toBe(1);
     expect(res.rejectedReasons.gps_jump).toBe(1);
   });
+
+  it('haversineMeters handles antipodal and non-finite coordinates without returning NaN', () => {
+    const { haversineMeters } = require('../common/utils/geo.util');
+    expect(Number.isFinite(haversineMeters(0, 0, 0, 180))).toBe(true);
+    expect(haversineMeters(0, 0, 0, 180)).toBeGreaterThan(20_000_000);
+    expect(haversineMeters(90, 0, -90, 0)).toBeGreaterThan(20_000_000);
+    expect(haversineMeters(Number.NaN, 51.0, 35.0, 51.0)).toBe(0);
+    expect(haversineMeters(35.0, Number.POSITIVE_INFINITY, 35.0, 51.0)).toBe(0);
+  });
+
+  it('does not double-penalize or credit fake return distance on isolated multipath GPS spike', () => {
+    // 0s at A, 2s wild spike to B (~111m), 4s back near A (+3m real move), 6s +3m real move
+    const points = [
+      makePoint(0, { latitude: 35.68920, longitude: 51.38900, accuracy: 8, distanceMeters: 0, steps: 0, speedKmh: 5 }),
+      makePoint(2, { latitude: 35.69020, longitude: 51.38900, accuracy: 8, distanceMeters: 111, steps: 4, speedKmh: 5 }),
+      makePoint(4, { latitude: 35.68923, longitude: 51.38900, accuracy: 8, distanceMeters: 222, steps: 8, speedKmh: 5 }),
+      makePoint(6, { latitude: 35.68926, longitude: 51.38900, accuracy: 8, distanceMeters: 225, steps: 12, speedKmh: 5 }),
+    ];
+
+    const evalRes = service.evaluateParticipant(points, {
+      raceType: RaceType.sprint,
+      durationMinutes: 10,
+    });
+    const jumpEvents = evalRes.events.filter((e) => e.code === 'GPS_JUMP');
+    expect(jumpEvents).toHaveLength(1);
+
+    const distRes = service.computeVerifiedDistanceMeters(points);
+    expect(distRes.rejectedReasons.gps_jump).toBe(1);
+    expect(distRes.verifiedDistanceMeters).toBeLessThan(15);
+  });
+
+  it('relocates GPS anchor after two consecutive agreeing fixes or >=20s gap', () => {
+    // 2 consecutive fixes near B (within 35m of each other) relocate anchor
+    const twoAgree = [
+      makePoint(0, { latitude: 35.68920, longitude: 51.38900, accuracy: 8, steps: 0, speedKmh: 5 }),
+      makePoint(2, { latitude: 35.69020, longitude: 51.38900, accuracy: 8, steps: 4, speedKmh: 5 }), // rejected candidate
+      makePoint(4, { latitude: 35.69025, longitude: 51.38900, accuracy: 8, steps: 8, speedKmh: 5 }), // confirms relocation (~5.5m from candidate)
+      makePoint(6, { latitude: 35.69030, longitude: 51.38900, accuracy: 8, steps: 12, speedKmh: 5 }), // normal move (~5.5m from B)
+    ];
+    const twoAgreeRes = service.computeVerifiedDistanceMeters(twoAgree);
+    expect(twoAgreeRes.rejectedReasons.gps_jump).toBe(2);
+    expect(twoAgreeRes.verifiedDistanceMeters).toBeGreaterThan(2);
+    expect(twoAgreeRes.verifiedDistanceMeters).toBeLessThan(15);
+
+    // Long gap >= 20s relocates anchor without counting teleport jump distance
+    const longGap = [
+      makePoint(0, { latitude: 35.68920, longitude: 51.38900, accuracy: 8, steps: 0, speedKmh: 5 }),
+      makePoint(25, { latitude: 35.69500, longitude: 51.38900, accuracy: 8, steps: 10, speedKmh: 5 }), // ~645m in 25s -> jump (>65km/h)
+      makePoint(27, { latitude: 35.69505, longitude: 51.38900, accuracy: 8, steps: 14, speedKmh: 5 }), // ~5.5m from relocated anchor
+    ];
+    const longGapRes = service.computeVerifiedDistanceMeters(longGap);
+    expect(longGapRes.verifiedDistanceMeters).toBeGreaterThan(2);
+    expect(longGapRes.verifiedDistanceMeters).toBeLessThan(20);
+  });
+
+  it('guards non-finite accelerometerFreqHz safely without NaN suspicion score', () => {
+    const points = [
+      makePoint(0, { accelerometerFreqHz: Number.NaN }),
+      makePoint(12, { accelerometerFreqHz: Number.POSITIVE_INFINITY }),
+    ];
+    const res = service.evaluateParticipant(points, {
+      raceType: RaceType.sprint,
+      durationMinutes: 10,
+    });
+    expect(Number.isFinite(res.suspicionScore)).toBe(true);
+    expect(res.events.some((e) => e.code === 'UNNATURAL_SHAKING_FREQ')).toBe(false);
+  });
 });
+

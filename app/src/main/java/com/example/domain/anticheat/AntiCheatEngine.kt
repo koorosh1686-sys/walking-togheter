@@ -47,6 +47,7 @@ class AntiCheatEngine(
     private val accelWindow = ArrayDeque<AccelSample>(160)
 
     private var lastValidPoint: TrackPoint? = null
+    private var pendingJumpCandidate: TrackPoint? = null
     private var cumulativeValidDistanceMeters: Double = 0.0
 
     /**
@@ -134,32 +135,42 @@ class AntiCheatEngine(
             return LocationEvaluation(0.0, null, rejectReason = "duplicate_coordinates")
         }
 
-        val deltaSeconds = ((timestampMs - previous.timestampMs) / 1000.0).coerceAtLeast(0.5)
+        val rawDeltaSeconds = (timestampMs - previous.timestampMs) / 1000.0
+        val deltaSeconds = rawDeltaSeconds.coerceAtLeast(0.5)
         val computedSpeedMps = deltaMeters / deltaSeconds
         val effectiveSpeedKmh = maxOf(computedSpeedMps, reportedSpeedMps.toDouble()) * 3.6
 
         // Layer 2: GPS jump detection (+25 points per jump)
         // Aligned with server: >40m in <3s, >180m in <=6s, >350m in <=15s, or >65 km/h over >20m
-        val isGpsJump = (deltaMeters > 40.0 && deltaSeconds < 3.0) ||
-            (deltaMeters > 180.0 && deltaSeconds <= 6.0) ||
-            (deltaMeters > 350.0 && deltaSeconds <= 15.0) ||
-            (computedSpeedMps * 3.6 > 65.0 && deltaMeters > 20.0)
+        val isGpsJump = (deltaMeters > 40.0 && rawDeltaSeconds < 3.0) ||
+            (deltaMeters > 180.0 && rawDeltaSeconds <= 6.0) ||
+            (deltaMeters > 350.0 && rawDeltaSeconds <= 15.0) ||
+            (rawDeltaSeconds > 0.0 && (deltaMeters / rawDeltaSeconds) * 3.6 > 65.0 && deltaMeters > 20.0)
 
         if (isGpsJump) {
-            if (lastJumpFlagTimeMs == 0L || timestampMs - lastJumpFlagTimeMs > 10_000L) {
-                lastJumpFlagTimeMs = timestampMs
-                addEvent(
-                    timestampMs = timestampMs,
-                    ruleName = "GPS Jump Detected",
-                    description = "Sudden ${deltaMeters.toInt()}m displacement in ${deltaSeconds.toInt()}s.",
-                    points = 25
-                )
+            val pending = pendingJumpCandidate
+            val agreesWithPending = pending != null &&
+                haversineMeters(pending.latitude, pending.longitude, latitude, longitude) <= 35.0
+            if (agreesWithPending || rawDeltaSeconds >= 20.0) {
+                // Two consecutive fixes agree at the new location (or long outage): relocate anchor
+                lastValidPoint = currentPoint
+                pendingJumpCandidate = null
+            } else {
+                pendingJumpCandidate = currentPoint
+                if (lastJumpFlagTimeMs == 0L || timestampMs - lastJumpFlagTimeMs > 10_000L) {
+                    lastJumpFlagTimeMs = timestampMs
+                    addEvent(
+                        timestampMs = timestampMs,
+                        ruleName = "GPS Jump Detected",
+                        description = "Sudden ${deltaMeters.toInt()}m displacement in ${rawDeltaSeconds.toInt()}s.",
+                        points = 25
+                    )
+                }
             }
-            // Update baseline point so subsequent real fixes don't chain-jump,
-            // but do NOT credit teleported distance.
-            lastValidPoint = currentPoint
+            // Do NOT credit teleported distance.
             return LocationEvaluation(creditedDistanceMeters = 0.0, acceptedPoint = null, rejectReason = "gps_jump")
         }
+        pendingJumpCandidate = null
 
         // Accuracy-aware stationary deadband: prevents stationary desk/pocket GPS bounce
         // from accumulating walking distance while keeping anchor fixed for genuine slow walks.
@@ -355,13 +366,17 @@ class AntiCheatEngine(
          * Haversine great-circle distance in meters between two WGS84 coordinates.
          */
         fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+            if (!lat1.isFinite() || !lon1.isFinite() || !lat2.isFinite() || !lon2.isFinite()) {
+                return 0.0
+            }
             val earthRadius = 6_371_000.0
             val dLat = Math.toRadians(lat2 - lat1)
             val dLon = Math.toRadians(lon2 - lon1)
-            val a = sin(dLat / 2) * sin(dLat / 2) +
+            val rawA = sin(dLat / 2) * sin(dLat / 2) +
                 cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
                 sin(dLon / 2) * sin(dLon / 2)
-            val c = 2 * atan2(sqrt(a), sqrt(1 - a))
+            val a = rawA.coerceIn(0.0, 1.0)
+            val c = 2 * atan2(sqrt(a), sqrt((1.0 - a).coerceAtLeast(0.0)))
             return earthRadius * c
         }
     }

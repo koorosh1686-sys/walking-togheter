@@ -244,7 +244,9 @@ class NetworkClient(
             .build()
     }
 
-    val api: WalkingTogetherApi? by lazy {
+    internal var apiOverrideForTest: WalkingTogetherApi? = null
+
+    private val retrofitApi: WalkingTogetherApi? by lazy {
         if (!BackendConfig.isConfigured) {
             null
         } else {
@@ -256,6 +258,9 @@ class NetworkClient(
                 .create(WalkingTogetherApi::class.java)
         }
     }
+
+    val api: WalkingTogetherApi?
+        get() = apiOverrideForTest ?: retrofitApi
 
     suspend fun getValidBackendAccessToken(forceRefresh: Boolean = false): String? {
         val current = backendTokenStore.getTokens() ?: return null

@@ -15,6 +15,7 @@ import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags 
 import {
   AntiCheatRiskLevel,
   EvidenceReviewStatus,
+  RaceRoomStatus,
 } from '@prisma/client';
 import { IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import {
@@ -22,7 +23,9 @@ import {
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
 import { AdminGuard } from '../common/guards/admin.guard';
+import { calculateLevelProgress } from '../common/utils/level.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { compareParticipantsByRank } from '../races/race-rooms.service';
 import { RedisService } from '../redis/redis.service';
 
 class ReviewEvidenceDto {
@@ -117,6 +120,19 @@ export class AntiCheatReviewController {
       });
 
       if (evidence.roomId) {
+        if (typeof (tx as any).$queryRaw === 'function') {
+          await tx.$queryRaw`SELECT "id" FROM "race_rooms" WHERE "id" = ${evidence.roomId}::uuid FOR UPDATE`;
+        }
+        const room = await tx.raceRoom.findUnique({
+          where: { id: evidence.roomId },
+          select: { id: true, status: true, statsApplied: true, winnerId: true },
+        });
+        const prevResults = await tx.raceResult.findMany({
+          where: { roomId: evidence.roomId },
+        });
+        const prevResultByUser = new Map(prevResults.map((r) => [r.userId, r]));
+        const prevWinnerId = room?.winnerId ?? null;
+
         const isDq = reviewStatus === EvidenceReviewStatus.CONFIRMED_DQ;
         await tx.raceRoomParticipant.updateMany({
           where: { roomId: evidence.roomId, userId: evidence.userId },
@@ -145,14 +161,36 @@ export class AntiCheatReviewController {
           },
         });
 
-        // Recompute standings deterministically inside the room
+        // Recompute standings deterministically using the shared authoritative comparator
         const results = await tx.raceResult.findMany({
           where: { roomId: evidence.roomId },
         });
         if (results.length > 0) {
           const eligible = results
-            .filter((r) => !r.disqualified)
-            .sort((a, b) => b.distanceMeters - a.distanceMeters);
+            .filter(
+              (r) =>
+                !r.disqualified &&
+                r.antiCheatRiskLevel !== AntiCheatRiskLevel.UNDER_REVIEW,
+            )
+            .sort((a, b) =>
+              compareParticipantsByRank(
+                {
+                  userId: a.userId,
+                  validatedDistanceMeters: a.distanceMeters,
+                  steps: a.steps,
+                  disqualified: a.disqualified,
+                  antiCheatRiskLevel: a.antiCheatRiskLevel,
+                },
+                {
+                  userId: b.userId,
+                  validatedDistanceMeters: b.distanceMeters,
+                  steps: b.steps,
+                  disqualified: b.disqualified,
+                  antiCheatRiskLevel: b.antiCheatRiskLevel,
+                },
+              ),
+            );
+          const nextWinnerId = eligible[0]?.userId ?? null;
           for (let i = 0; i < eligible.length; i++) {
             await tx.raceResult.update({
               where: { id: eligible[i].id },
@@ -163,20 +201,64 @@ export class AntiCheatReviewController {
               data: { finalPosition: i + 1 },
             });
           }
-          for (const dq of results.filter((r) => r.disqualified)) {
+          for (const ineligible of results.filter(
+            (r) =>
+              r.disqualified ||
+              r.antiCheatRiskLevel === AntiCheatRiskLevel.UNDER_REVIEW,
+          )) {
             await tx.raceResult.update({
-              where: { id: dq.id },
+              where: { id: ineligible.id },
               data: { finalPosition: null },
             });
             await tx.raceRoomParticipant.updateMany({
-              where: { roomId: evidence.roomId, userId: dq.userId },
+              where: { roomId: evidence.roomId, userId: ineligible.userId },
               data: { finalPosition: null },
             });
           }
           await tx.raceRoom.update({
             where: { id: evidence.roomId },
-            data: { winnerId: eligible[0]?.userId ?? null },
+            data: { winnerId: nextWinnerId },
           });
+
+          // Reconcile lifetime User stats when a COMPLETED room's eligibility or winner changes
+          if (room?.status === RaceRoomStatus.COMPLETED && room.statsApplied) {
+            for (const updatedRow of results) {
+              const prevRow = prevResultByUser.get(updatedRow.userId);
+              if (!prevRow) continue;
+              const wasCounted = prevRow.countedTowardStats;
+              const isNowCounted = updatedRow.countedTowardStats;
+              const wasWin = wasCounted && prevWinnerId === updatedRow.userId;
+              const isNowWin = isNowCounted && nextWinnerId === updatedRow.userId;
+
+              const distDelta =
+                (isNowCounted ? updatedRow.distanceMeters : 0) -
+                (wasCounted ? prevRow.distanceMeters : 0);
+              const calDelta =
+                (isNowCounted ? updatedRow.calories : 0) -
+                (wasCounted ? prevRow.calories : 0);
+              const raceDelta = (isNowCounted ? 1 : 0) - (wasCounted ? 1 : 0);
+              const winDelta = (isNowWin ? 1 : 0) - (wasWin ? 1 : 0);
+
+              if (distDelta !== 0 || calDelta !== 0 || raceDelta !== 0 || winDelta !== 0) {
+                const user = await tx.user.findUnique({
+                  where: { id: updatedRow.userId },
+                });
+                if (user) {
+                  const newDistance = Math.max(0, user.totalDistanceMeters + distDelta);
+                  await tx.user.update({
+                    where: { id: updatedRow.userId },
+                    data: {
+                      totalDistanceMeters: newDistance,
+                      totalCalories: Math.max(0, user.totalCalories + calDelta),
+                      racesCompleted: Math.max(0, user.racesCompleted + raceDelta),
+                      totalWins: Math.max(0, user.totalWins + winDelta),
+                      level: calculateLevelProgress(newDistance).level,
+                    },
+                  });
+                }
+              }
+            }
+          }
         }
       }
 

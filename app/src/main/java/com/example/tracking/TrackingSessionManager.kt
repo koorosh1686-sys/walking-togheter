@@ -84,6 +84,17 @@ class TrackingSessionManager(
     private var opponentTargetSpeedMps: Double = 0.0
     private var lastLocationTimeMs: Long = 0L
     private var lastCreditedStepsSnapshot: Int = 0
+    private var authSteps: Int = 0
+    private var lastEnqueuedSteps: Int = 0
+    private var authDistanceMeters: Double = 0.0
+    private var authCaloriesBurned: Double = 0.0
+    private var authHasStepSensor: Boolean = true
+    private var authHasGyroscope: Boolean = false
+    private var authLastAccelMag: Float = 9.81f
+    private var authLastGyroMag: Float = 0f
+    private var authHasGpsLock: Boolean = false
+    private var droppedTelemetrySamplesCount: Int = 0
+    private val recentRouteRing = ArrayDeque<TrackPoint>(6)
     private var authoritativeStartedAtMs: Long? = null
     private var authoritativeEndedAtMs: Long? = null
     private val telemetryQueue = ArrayDeque<CapturedTelemetrySample>()
@@ -104,8 +115,19 @@ class TrackingSessionManager(
         synchronized(stateLock) {
             userWeightKg = if (weightKg > 20f) weightKg else FitnessMetricsCalculator.DEFAULT_WEIGHT_KG
             antiCheatEngine = AntiCheatEngine(config.mode)
-            lastLocationTimeMs = System.currentTimeMillis()
+            lastLocationTimeMs = 0L
             lastCreditedStepsSnapshot = 0
+            authSteps = 0
+            lastEnqueuedSteps = 0
+            authDistanceMeters = 0.0
+            authCaloriesBurned = 0.0
+            authHasStepSensor = hasStepSensor
+            authHasGyroscope = false
+            authLastAccelMag = 9.81f
+            authLastGyroMag = 0f
+            authHasGpsLock = false
+            droppedTelemetrySamplesCount = 0
+            recentRouteRing.clear()
             authoritativeStartedAtMs = null
             authoritativeEndedAtMs = null
             opponentTargetSpeedMps = 0.0
@@ -198,6 +220,17 @@ class TrackingSessionManager(
             antiCheatEngine = AntiCheatEngine(config.mode)
             lastLocationTimeMs = 0L
             lastCreditedStepsSnapshot = 0
+            authSteps = 0
+            lastEnqueuedSteps = 0
+            authDistanceMeters = 0.0
+            authCaloriesBurned = 0.0
+            authHasStepSensor = hasStepSensor
+            authHasGyroscope = false
+            authLastAccelMag = 9.81f
+            authLastGyroMag = 0f
+            authHasGpsLock = false
+            droppedTelemetrySamplesCount = 0
+            recentRouteRing.clear()
             authoritativeStartedAtMs = startedAtMs
             authoritativeEndedAtMs = endedAtMs ?: startedAtMs?.plus(totalDurationSec * 1000L)
             opponentTargetSpeedMps = 0.0
@@ -287,6 +320,16 @@ class TrackingSessionManager(
         serverCalories: Double? = null
     ) {
         if (roomId.isBlank() || !validatedDistanceMeters.isFinite() || validatedDistanceMeters < 0.0) return
+        synchronized(stateLock) {
+            if (_state.value.multiplayerRoomId != roomId) return
+            authDistanceMeters = validatedDistanceMeters
+            if (serverSteps != null && serverSteps >= 0) {
+                authSteps = maxOf(authSteps, serverSteps)
+            }
+            if (serverCalories != null && serverCalories.isFinite() && serverCalories >= 0.0) {
+                authCaloriesBurned = maxOf(authCaloriesBurned, serverCalories)
+            }
+        }
         _state.update { current ->
             if (current.multiplayerRoomId != roomId) return@update current
             val reconciledSteps = if (serverSteps != null && serverSteps >= 0) {
@@ -294,8 +337,8 @@ class TrackingSessionManager(
             } else {
                 current.steps
             }
-            val reconciledCalories = if (serverCalories != null && serverCalories >= 0.0) {
-                serverCalories
+            val reconciledCalories = if (serverCalories != null && serverCalories.isFinite() && serverCalories >= 0.0) {
+                maxOf(current.caloriesBurned, serverCalories)
             } else {
                 current.caloriesBurned
             }
@@ -334,8 +377,9 @@ class TrackingSessionManager(
 
     fun setPaused(paused: Boolean) {
         if (!paused) {
+            val isMp = _state.value.isMultiplayer
             synchronized(stateLock) {
-                lastLocationTimeMs = System.currentTimeMillis()
+                lastLocationTimeMs = if (isMp) ServerClock.nowMs() else System.currentTimeMillis()
             }
         }
         _state.update { current ->
@@ -404,12 +448,12 @@ class TrackingSessionManager(
                 }
             }
 
-            // Check step-distance consistency every 15 seconds
+            // Check step-distance consistency every 15 seconds using atomic counters
             if (newElapsed > 0L && newElapsed % 15L == 0L) {
                 engine?.evaluateStepDistanceConsistency(
-                    distanceMeters = current.distanceMeters,
-                    steps = current.steps,
-                    hasStepSensor = current.hasStepSensor,
+                    distanceMeters = authDistanceMeters,
+                    steps = authSteps,
+                    hasStepSensor = authHasStepSensor,
                     timestampMs = nowMs
                 )
             }
@@ -471,12 +515,12 @@ class TrackingSessionManager(
             return
         }
 
-        val (evaluation, addedCalories, score, status, events) = synchronized(stateLock) {
+        val (evaluation, addedCalories, score, status, events, snapshotDist, snapshotCal) = synchronized(stateLock) {
             val engine = antiCheatEngine ?: return
             if (lastLocationTimeMs > 0L && timestampMs <= lastLocationTimeMs) {
                 return
             }
-            val recentStepDelta = (current.steps - lastCreditedStepsSnapshot).coerceAtLeast(0)
+            val recentStepDelta = (authSteps - lastCreditedStepsSnapshot).coerceAtLeast(0)
             val eval = engine.onLocationUpdate(
                 latitude = latitude,
                 longitude = longitude,
@@ -484,7 +528,7 @@ class TrackingSessionManager(
                 reportedSpeedMps = speedMps,
                 isMockLocation = isMock,
                 timestampMs = timestampMs,
-                hasStepSensor = current.hasStepSensor,
+                hasStepSensor = authHasStepSensor,
                 recentStepDelta = recentStepDelta
             )
 
@@ -502,7 +546,7 @@ class TrackingSessionManager(
                 lastLocationTimeMs = timestampMs
             }
             if (eval.creditedDistanceMeters > 0.0) {
-                lastCreditedStepsSnapshot = current.steps
+                lastCreditedStepsSnapshot = authSteps
             }
 
             val cal = if (eval.creditedDistanceMeters > 0.0) {
@@ -515,35 +559,46 @@ class TrackingSessionManager(
                 0.0
             }
 
+            authDistanceMeters += eval.creditedDistanceMeters
+            authCaloriesBurned += cal
+            authHasGpsLock = accuracyMeters.isFinite() && accuracyMeters > 0f &&
+                accuracyMeters <= AntiCheatEngine.MAX_USABLE_ACCURACY_METERS
+
+            if (eval.acceptedPoint != null) {
+                if (recentRouteRing.size >= 6) recentRouteRing.removeFirst()
+                recentRouteRing.addLast(eval.acceptedPoint)
+            }
+
             if (current.isMultiplayer && validForQueue) {
+                val safeSteps = maxOf(lastEnqueuedSteps, authSteps.coerceAtLeast(0))
+                lastEnqueuedSteps = safeSteps
                 val sample = CapturedTelemetrySample(
                     clientSampleId = UUID.randomUUID().toString(),
                     timestampMs = timestampMs,
                     latitude = latitude,
                     longitude = longitude,
                     accuracyMeters = accuracyMeters,
-                    speedMps = speedMps,
-                    distanceMetersAtCapture = (current.distanceMeters + eval.creditedDistanceMeters).coerceAtLeast(0.0),
-                    stepsAtCapture = current.steps.coerceAtLeast(0),
-                    caloriesAtCapture = (current.caloriesBurned + cal).coerceAtLeast(0.0),
-                    accelerationMagnitude = current.lastAccelerationMagnitude,
-                    gyroMagnitudeRadPerSec = if (current.hasGyroscope) current.lastGyroMagnitudeRadPerSec else null,
-                    hasStepSensor = current.hasStepSensor,
-                    hasGyroSensor = current.hasGyroscope,
+                    speedMps = if (speedMps.isFinite() && speedMps >= 0f) speedMps else 0f,
+                    distanceMetersAtCapture = authDistanceMeters.coerceAtLeast(0.0),
+                    stepsAtCapture = safeSteps,
+                    caloriesAtCapture = authCaloriesBurned.coerceAtLeast(0.0),
+                    accelerationMagnitude = authLastAccelMag,
+                    gyroMagnitudeRadPerSec = if (authHasGyroscope) authLastGyroMag else null,
+                    hasStepSensor = authHasStepSensor,
+                    hasGyroSensor = authHasGyroscope,
                     isMock = isMock,
                     clientSuspicionScore = engine.getCurrentScore()
                 )
-                if (telemetryQueue.size >= MAX_QUEUED_TELEMETRY_SAMPLES) {
-                    telemetryQueue.removeFirst()
-                }
-                telemetryQueue.addLast(sample)
+                enqueueTelemetryWithCompaction(sample)
             }
 
-            LocationSnapshot(eval, cal, engine.getCurrentScore(), engine.getCurrentStatus(), engine.getEvents())
+            LocationSnapshot(
+                eval, cal, engine.getCurrentScore(), engine.getCurrentStatus(), engine.getEvents(),
+                authDistanceMeters, authCaloriesBurned
+            )
         }
 
         _state.update { state ->
-            val updatedDist = state.distanceMeters + evaluation.creditedDistanceMeters
             val updatedPoints = if (evaluation.acceptedPoint != null) {
                 // Keep route list bounded cleanly for smooth Canvas rendering
                 if (state.routePoints.size >= 1500) {
@@ -561,16 +616,16 @@ class TrackingSessionManager(
             }
 
             state.copy(
-                distanceMeters = updatedDist,
-                caloriesBurned = state.caloriesBurned + addedCalories,
-                currentPaceSecPerKm = FitnessMetricsCalculator.calculatePaceSecPerKm(updatedDist, state.elapsedSeconds),
+                distanceMeters = snapshotDist,
+                caloriesBurned = snapshotCal,
+                currentPaceSecPerKm = FitnessMetricsCalculator.calculatePaceSecPerKm(snapshotDist, state.elapsedSeconds),
                 currentGpsAccuracyMeters = accuracyMeters,
                 hasGpsLock = accuracyMeters > 0f && accuracyMeters <= AntiCheatEngine.MAX_USABLE_ACCURACY_METERS,
                 routePoints = updatedPoints,
                 suspicionScore = score,
                 antiCheatStatus = status,
                 triggeredEvents = events,
-                lastLocationSpeedKmh = (speedMps * 3.6).coerceAtLeast(0.0),
+                lastLocationSpeedKmh = if (speedMps.isFinite()) (speedMps * 3.6).coerceAtLeast(0.0) else 0.0,
                 lastLocationIsMock = isMock,
                 rejectedFixesCount = updatedRejects,
                 gpsError = if (isMock) "Mock location detected." else null
@@ -583,14 +638,18 @@ class TrackingSessionManager(
         val current = _state.value
         if (current.lifecycle != TrackingLifecycleState.ACTIVE) return
 
-        val weight = synchronized(stateLock) { userWeightKg }
-        // Add subtle step-based calorie contribution when walking indoors/between GPS updates
-        val stepCalorieBoost = if (!current.hasGpsLock) stepDelta * 0.038 * (weight / 70.0) else 0.0
+        val (newSteps, newCalories) = synchronized(stateLock) {
+            // Add subtle step-based calorie contribution when walking indoors/between GPS updates
+            val stepCalorieBoost = if (!authHasGpsLock) stepDelta * 0.038 * (userWeightKg / 70.0) else 0.0
+            authSteps += stepDelta
+            authCaloriesBurned += stepCalorieBoost
+            authSteps to authCaloriesBurned
+        }
 
         _state.update {
             it.copy(
-                steps = it.steps + stepDelta,
-                caloriesBurned = it.caloriesBurned + stepCalorieBoost
+                steps = maxOf(it.steps, newSteps),
+                caloriesBurned = maxOf(it.caloriesBurned, newCalories)
             )
         }
     }
@@ -599,7 +658,14 @@ class TrackingSessionManager(
         val current = _state.value
         if (current.lifecycle != TrackingLifecycleState.ACTIVE) return
         val mag = kotlin.math.sqrt((x * x + y * y + z * z).toDouble()).toFloat()
-        if (!current.hasGyroscope || kotlin.math.abs(mag - current.lastGyroMagnitudeRadPerSec) > 0.15f) {
+        if (!mag.isFinite()) return
+        val shouldEmit = synchronized(stateLock) {
+            val changed = !authHasGyroscope || kotlin.math.abs(mag - authLastGyroMag) > 0.15f
+            authHasGyroscope = true
+            authLastGyroMag = mag
+            changed
+        }
+        if (shouldEmit) {
             _state.update { it.copy(hasGyroscope = true, lastGyroMagnitudeRadPerSec = mag) }
         }
     }
@@ -608,23 +674,28 @@ class TrackingSessionManager(
         val current = _state.value
         if (current.lifecycle != TrackingLifecycleState.ACTIVE) return
 
-        val recentPoints = current.routePoints.takeLast(6)
-        val recentMove = if (recentPoints.size >= 2) {
-            AntiCheatEngine.haversineMeters(
-                recentPoints.first().latitude, recentPoints.first().longitude,
-                recentPoints.last().latitude, recentPoints.last().longitude
-            )
-        } else {
-            0.0
-        }
-
         val mag = kotlin.math.sqrt((x * x + y * y + z * z).toDouble()).toFloat()
-        val (score, status, events) = synchronized(stateLock) {
+        if (!mag.isFinite()) return
+        val (score, status, events, shouldUpdateUi) = synchronized(stateLock) {
             val engine = antiCheatEngine ?: return
+            val recentMove = if (recentRouteRing.size >= 2) {
+                val first = recentRouteRing.first()
+                val last = recentRouteRing.last()
+                AntiCheatEngine.haversineMeters(
+                    first.latitude, first.longitude,
+                    last.latitude, last.longitude
+                )
+            } else {
+                0.0
+            }
             engine.onAccelerometerSample(x, y, z, timestampMs, recentMove)
-            Triple(engine.getCurrentScore(), engine.getCurrentStatus(), engine.getEvents())
+            val prevMag = authLastAccelMag
+            authLastAccelMag = mag
+            val nextScore = engine.getCurrentScore()
+            val changed = nextScore != current.suspicionScore || kotlin.math.abs(mag - prevMag) > 0.35f
+            Quad(nextScore, engine.getCurrentStatus(), engine.getEvents(), changed)
         }
-        if (score != current.suspicionScore || kotlin.math.abs(mag - current.lastAccelerationMagnitude) > 0.35f) {
+        if (shouldUpdateUi) {
             _state.update {
                 it.copy(
                     suspicionScore = score,
@@ -724,6 +795,16 @@ class TrackingSessionManager(
             antiCheatEngine = null
             lastLocationTimeMs = 0L
             lastCreditedStepsSnapshot = 0
+            authSteps = 0
+            lastEnqueuedSteps = 0
+            authDistanceMeters = 0.0
+            authCaloriesBurned = 0.0
+            authHasGyroscope = false
+            authLastAccelMag = 9.81f
+            authLastGyroMag = 0f
+            authHasGpsLock = false
+            droppedTelemetrySamplesCount = 0
+            recentRouteRing.clear()
             authoritativeStartedAtMs = null
             authoritativeEndedAtMs = null
             telemetryQueue.clear()
@@ -731,16 +812,54 @@ class TrackingSessionManager(
         _state.value = LiveTrackingState()
     }
 
+    /**
+     * Retains real walking segments when the offline queue reaches capacity by
+     * evicting redundant stationary duplicates before evicting the oldest sample.
+     */
+    private fun enqueueTelemetryWithCompaction(sample: CapturedTelemetrySample) {
+        if (telemetryQueue.size >= MAX_QUEUED_TELEMETRY_SAMPLES) {
+            var evictedStationary = false
+            val iter = telemetryQueue.iterator()
+            var prev: CapturedTelemetrySample? = null
+            while (iter.hasNext()) {
+                val curr = iter.next()
+                if (prev != null &&
+                    !curr.isMock &&
+                    curr.stepsAtCapture == prev.stepsAtCapture &&
+                    AntiCheatEngine.haversineMeters(
+                        prev.latitude, prev.longitude,
+                        curr.latitude, curr.longitude
+                    ) < 1.5
+                ) {
+                    iter.remove()
+                    evictedStationary = true
+                    break
+                }
+                prev = curr
+            }
+            if (!evictedStationary) {
+                telemetryQueue.removeFirst()
+                droppedTelemetrySamplesCount++
+                Log.w(TAG, "Telemetry queue overflow; dropped oldest sample (total dropped=$droppedTelemetrySamplesCount)")
+            }
+        }
+        telemetryQueue.addLast(sample)
+    }
+
     private data class LocationSnapshot(
         val evaluation: com.example.domain.anticheat.LocationEvaluation,
         val addedCalories: Double,
         val score: Int,
         val status: AntiCheatStatus,
-        val events: List<AntiCheatEvent>
+        val events: List<AntiCheatEvent>,
+        val snapshotDistanceMeters: Double,
+        val snapshotCalories: Double
     )
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     companion object {
         private const val TAG = "TrackingSessionMgr"
-        private const val MAX_QUEUED_TELEMETRY_SAMPLES = 1000
+        private const val MAX_QUEUED_TELEMETRY_SAMPLES = 2000
     }
 }

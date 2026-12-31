@@ -264,7 +264,12 @@ fun WalkingTogetherRoot(
                 val needsStart = trackingState.multiplayerRoomId != room.id ||
                     trackingState.lifecycle == TrackingLifecycleState.IDLE
                 if (needsStart) {
-                    val started = trackingViewModel.startMultiplayerRace(context, room, userProfile.weightKg)
+                    val started = trackingViewModel.startMultiplayerRace(
+                        context = context,
+                        room = room,
+                        userWeightKg = userProfile.weightKg,
+                        currentUserId = userProfile.backendUserId
+                    )
                     if (!started) {
                         locationPermissionLauncher.launch(
                             arrayOf(

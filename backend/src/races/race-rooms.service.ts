@@ -868,19 +868,27 @@ export class RaceRoomsService {
   }
 
   async cancelRoom(userId: string, roomId: string) {
-    const room = await this.prisma.raceRoom.findUnique({ where: { id: roomId } });
-    if (!room) throw new NotFoundException('Race room not found.');
-    if (room.creatorId !== userId) {
-      throw new ForbiddenException('Only the room creator can cancel this room.');
-    }
-    if (
-      room.status === RaceRoomStatus.IN_PROGRESS ||
-      room.status === RaceRoomStatus.COMPLETED
-    ) {
-      throw new ConflictException('Cannot cancel a race that has already started or finished.');
-    }
-
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT "id" FROM "race_rooms" WHERE "id" = ${roomId}::uuid FOR UPDATE`;
+      }
+      const room = await tx.raceRoom.findUnique({ where: { id: roomId } });
+      if (!room) throw new NotFoundException('Race room not found.');
+      if (room.creatorId !== userId) {
+        throw new ForbiddenException('Only the room creator can cancel this room.');
+      }
+      if (
+        room.status === RaceRoomStatus.IN_PROGRESS ||
+        room.status === RaceRoomStatus.COMPLETED
+      ) {
+        throw new ConflictException('Cannot cancel a race that has already started or finished.');
+      }
+      if (
+        room.status === RaceRoomStatus.CANCELLED ||
+        room.status === RaceRoomStatus.EXPIRED
+      ) {
+        return tx.raceRoom.findUnique({ where: { id: roomId }, include: ROOM_INCLUDE });
+      }
       await tx.raceInvitation.updateMany({
         where: { roomId, status: RaceInvitationStatus.PENDING },
         data: { status: RaceInvitationStatus.CANCELLED },
@@ -899,7 +907,7 @@ export class RaceRoomsService {
       });
     });
 
-    const formatted = this.formatRoom(updated);
+    const formatted = this.formatRoom(updated!);
     this.emitToRoomAndParticipants(formatted, 'race:cancelled', formatted);
     this.emitToPortalIfPublic(formatted, 'race:cancelled', formatted);
     return formatted;
@@ -1155,6 +1163,15 @@ export class RaceRoomsService {
           response: {
             accepted_count: 0,
             rejected_count: samples.length,
+            already_processed_count: 0,
+            last_sequence: participant.lastSequence ?? -1,
+            server_time: new Date().toISOString(),
+            started_at: room.startedAt?.toISOString() ?? null,
+            ended_at: room.endedAt?.toISOString() ?? null,
+            validated_distance_meters: participant.validatedDistanceMeters,
+            steps: participant.steps,
+            calories: participant.calories,
+            tracking_quality: participant.trackingQuality,
             disqualified: true,
             risk_level: AntiCheatRiskLevel.DISQUALIFIED,
             disqualification_reason:
@@ -1369,8 +1386,11 @@ export class RaceRoomsService {
         },
       );
 
+      const effectiveNowMs = room.endedAt
+        ? Math.min(Date.now(), room.endedAt.getTime())
+        : Date.now();
       const elapsedSec = room.startedAt
-        ? Math.max(1, (Date.now() - room.startedAt.getTime()) / 1000)
+        ? Math.max(1, (effectiveNowMs - room.startedAt.getTime()) / 1000)
         : 1;
       const avgSpeedKmh = Number(
         ((evalResult.verifiedDistanceMeters / elapsedSec) * 3.6).toFixed(2),
@@ -1510,6 +1530,9 @@ export class RaceRoomsService {
       if (room.status === RaceRoomStatus.COMPLETED) {
         return { shouldFinalize: false };
       }
+      if (room.status !== RaceRoomStatus.IN_PROGRESS) {
+        throw new ConflictException(`Cannot finish a race room with status ${room.status}.`);
+      }
 
       await tx.raceRoomParticipant.update({
         where: { id: me.id },
@@ -1544,7 +1567,7 @@ export class RaceRoomsService {
         where: { id: roomId },
         include: { participants: { where: { leftAt: null } } },
       });
-      if (!room || room.status === RaceRoomStatus.COMPLETED) {
+      if (!room || room.status !== RaceRoomStatus.IN_PROGRESS) {
         return null;
       }
 
@@ -1782,36 +1805,41 @@ export class RaceRoomsService {
       include: ROOM_INCLUDE,
     });
     for (const room of countingDown) {
-      const targetStartAt =
-        room.startedAt ??
-        new Date(
-          (room.countdownStartedAt?.getTime() ?? now.getTime()) +
-            room.countdownSeconds * 1000,
-        );
-      if (now.getTime() >= targetStartAt.getTime()) {
-        // Preserve the original immutable startedAt and endedAt set when the host pressed Start
-        const targetEndAt =
-          room.endedAt ??
-          new Date(targetStartAt.getTime() + room.durationMinutes * 60 * 1000);
-        const claimed = await this.prisma.raceRoom.updateMany({
-          where: { id: room.id, status: RaceRoomStatus.COUNTDOWN },
-          data: {
-            status: RaceRoomStatus.IN_PROGRESS,
-            startedAt: targetStartAt,
-            endedAt: targetEndAt,
-          },
-        });
-        if (claimed.count === 0) continue;
-        const started = await this.prisma.raceRoom.findUnique({
-          where: { id: room.id },
-          include: ROOM_INCLUDE,
-        });
-        if (!started) continue;
-        const formatted = this.formatRoom(started);
-        this.emitToRoomAndParticipants(formatted, 'race:started', formatted);
-        this.emitToRoomAndParticipants(formatted, 'race:room:updated', formatted);
-        this.emitToPortalIfPublic(formatted, 'race:room:updated', formatted);
-        startedCount++;
+      try {
+        const targetStartAt =
+          room.startedAt ??
+          new Date(
+            (room.countdownStartedAt?.getTime() ?? now.getTime()) +
+              room.countdownSeconds * 1000,
+          );
+        if (now.getTime() >= targetStartAt.getTime()) {
+          // Preserve the original immutable startedAt and endedAt set when the host pressed Start
+          const targetEndAt =
+            room.endedAt ??
+            new Date(targetStartAt.getTime() + room.durationMinutes * 60 * 1000);
+          const claimed = await this.prisma.raceRoom.updateMany({
+            where: { id: room.id, status: RaceRoomStatus.COUNTDOWN },
+            data: {
+              status: RaceRoomStatus.IN_PROGRESS,
+              startedAt: targetStartAt,
+              endedAt: targetEndAt,
+            },
+          });
+          if (claimed.count === 0) continue;
+          const started = await this.prisma.raceRoom.findUnique({
+            where: { id: room.id },
+            include: ROOM_INCLUDE,
+          });
+          if (!started) continue;
+          const formatted = this.formatRoom(started);
+          this.emitToRoomAndParticipants(formatted, 'race:started', formatted);
+          this.emitToRoomAndParticipants(formatted, 'race:room:updated', formatted);
+          this.emitToPortalIfPublic(formatted, 'race:room:updated', formatted);
+          startedCount++;
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.error(`Failed to start countdown room ${room.id}: ${msg}`);
       }
     }
 
@@ -1824,11 +1852,16 @@ export class RaceRoomsService {
       select: { id: true },
     });
     for (const r of elapsed) {
-      const fin = await this.finalizeRoom(r.id);
-      if (fin) finalizedCount++;
+      try {
+        const fin = await this.finalizeRoom(r.id);
+        if (fin) finalizedCount++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.error(`Failed to finalize elapsed room ${r.id}: ${msg}`);
+      }
     }
 
-    // 3. Expire stale waiting rooms
+    // 3. Expire stale waiting rooms (conditional updateMany prevents overwriting a concurrent Start)
     const stale = await this.prisma.raceRoom.findMany({
       where: {
         status: {
@@ -1843,29 +1876,43 @@ export class RaceRoomsService {
       include: { participants: { where: { leftAt: null }, select: { userId: true } } },
     });
     for (const r of stale) {
-      const updated = await this.prisma.raceRoom.update({
-        where: { id: r.id },
-        data: { status: RaceRoomStatus.EXPIRED },
-        select: { visibility: true, inviteOnly: true },
-      });
-      this.emitToRoomAndParticipants(
-        { id: r.id, participants: r.participants.map((p) => ({ user_id: p.userId })) },
-        'race:cancelled',
-        {
-          room_id: r.id,
-          status: RaceRoomStatus.EXPIRED,
-          reason: 'Room expired while waiting for players.',
-        },
-      );
-      this.emitToPortalIfPublic(
-        { visibility: updated.visibility, invite_only: updated.inviteOnly },
-        'race:cancelled',
-        {
-          room_id: r.id,
-          status: RaceRoomStatus.EXPIRED,
-        },
-      );
-      expiredCount++;
+      try {
+        const claimed = await this.prisma.raceRoom.updateMany({
+          where: {
+            id: r.id,
+            status: {
+              in: [
+                RaceRoomStatus.WAITING_FOR_PLAYERS,
+                RaceRoomStatus.FULL,
+                RaceRoomStatus.READY,
+              ],
+            },
+          },
+          data: { status: RaceRoomStatus.EXPIRED },
+        });
+        if (claimed.count === 0) continue;
+        this.emitToRoomAndParticipants(
+          { id: r.id, participants: r.participants.map((p) => ({ user_id: p.userId })) },
+          'race:cancelled',
+          {
+            room_id: r.id,
+            status: RaceRoomStatus.EXPIRED,
+            reason: 'Room expired while waiting for players.',
+          },
+        );
+        this.emitToPortalIfPublic(
+          { visibility: r.visibility, invite_only: r.inviteOnly },
+          'race:cancelled',
+          {
+            room_id: r.id,
+            status: RaceRoomStatus.EXPIRED,
+          },
+        );
+        expiredCount++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.error(`Failed to expire stale room ${r.id}: ${msg}`);
+      }
     }
 
     // 4. Expire stale pending invitations

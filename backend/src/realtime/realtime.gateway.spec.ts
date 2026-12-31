@@ -166,4 +166,28 @@ describe('RealtimeGateway (backend JWT-only)', () => {
       ],
     });
   });
+
+  it('rejects race:room:subscribe for blocked non-member users', async () => {
+    const { prisma, gateway } = makeDeps();
+    (prisma as any).raceRoom = {
+      findUnique: jest.fn().mockResolvedValue({
+        id: 'room-blocked',
+        creatorId: 'creator-1',
+        visibility: 'PUBLIC',
+        participants: [],
+      }),
+    };
+    (prisma as any).userBlock = {
+      findFirst: jest.fn().mockResolvedValue({ id: 'block-1' }),
+    };
+
+    const sock = makeSocket();
+    sock.data.user = { userId: 'blocked-user', displayName: 'Blocked' };
+    const res = await gateway.handleSubscribeRaceRoom(sock as any, {
+      roomId: 'room-blocked',
+    });
+    expect(res).toEqual({ ok: false, error: 'Forbidden' });
+    expect(sock.join).not.toHaveBeenCalled();
+  });
 });
+

@@ -97,8 +97,41 @@ object ServerClock {
         return elapsedSec to remainingSec
     }
 
+    private val isoRegex = Regex(
+        """^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})$"""
+    )
+
     fun parseIsoUtcMillis(iso: String?): Long? {
         if (iso.isNullOrBlank()) return null
+        val trimmed = iso.trim()
+        val match = isoRegex.matchEntire(trimmed)
+        if (match != null) {
+            val base = match.groupValues[1]
+            val fracRaw = match.groupValues[2]
+            val zoneRaw = match.groupValues[3]
+            val millis = when {
+                fracRaw.isEmpty() -> "000"
+                fracRaw.length >= 3 -> fracRaw.substring(0, 3)
+                else -> fracRaw.padEnd(3, '0')
+            }
+            val zoneOffsetMs = if (zoneRaw == "Z") {
+                0L
+            } else {
+                val sign = if (zoneRaw.startsWith("-")) -1L else 1L
+                val digits = zoneRaw.substring(1).replace(":", "")
+                val hours = digits.substring(0, 2).toLongOrNull() ?: return null
+                val mins = digits.substring(2, 4).toLongOrNull() ?: return null
+                sign * (hours * 3_600_000L + mins * 60_000L)
+            }
+            val normalizedUtc = "$base.$millis"
+            val baseUtcMs = runCatching {
+                SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                    isLenient = false
+                }.parse(normalizedUtc)?.time
+            }.getOrNull() ?: return null
+            return baseUtcMs - zoneOffsetMs
+        }
         val patterns = listOf(
             "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
             "yyyy-MM-dd'T'HH:mm:ss'Z'"
@@ -107,7 +140,8 @@ object ServerClock {
             val parsed = runCatching {
                 SimpleDateFormat(pattern, Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("UTC")
-                }.parse(iso)?.time
+                    isLenient = false
+                }.parse(trimmed)?.time
             }.getOrNull()
             if (parsed != null) return parsed
         }

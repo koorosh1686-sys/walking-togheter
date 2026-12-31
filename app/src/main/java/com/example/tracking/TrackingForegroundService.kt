@@ -16,6 +16,8 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.location.Location
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
@@ -63,6 +65,9 @@ class TrackingForegroundService : Service(), SensorEventListener {
     private var isLocationRegistered = false
     private var areSensorsRegistered = false
     private var lastAcceptedFixTimeMs = 0L
+    private var currentSessionToken: String? = null
+    private var sensorThread: HandlerThread? = null
+    private var sensorHandler: Handler? = null
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -127,6 +132,12 @@ class TrackingForegroundService : Service(), SensorEventListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
+                val incomingSessionToken = intent.getStringExtra(EXTRA_SESSION_ID)
+                if (incomingSessionToken != null && incomingSessionToken != currentSessionToken) {
+                    currentSessionToken = incomingSessionToken
+                    lastAcceptedFixTimeMs = 0L
+                    stepCounterBaseline = null
+                }
                 if (promoteToForeground()) {
                     registerSensors()
                     registerLocationUpdates()
@@ -222,19 +233,25 @@ class TrackingForegroundService : Service(), SensorEventListener {
                 Manifest.permission.ACTIVITY_RECOGNITION
             ) == PackageManager.PERMISSION_GRANTED
 
+        val thread = sensorThread ?: HandlerThread("wt_sensors").apply { start() }.also {
+            sensorThread = it
+            sensorHandler = Handler(it.looper)
+        }
+        val handler = sensorHandler ?: Handler(thread.looper).also { sensorHandler = it }
+
         if (hasActivityPermission) {
             stepCounterSensor?.let {
-                sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+                sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler)
             } ?: stepDetectorSensor?.let {
-                sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+                sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler)
             }
         }
 
         accelerometerSensor?.let {
-            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI, handler)
         }
         gyroscopeSensor?.let {
-            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler)
         }
         areSensorsRegistered = true
     }
@@ -289,6 +306,14 @@ class TrackingForegroundService : Service(), SensorEventListener {
                     stopTrackingAndService()
                     break
                 }
+                val snap = sessionManager.state.value
+                val mpEndedAt = snap.endedAtServerMs
+                if (snap.isMultiplayer && mpEndedAt != null && nowMs >= mpEndedAt + MULTIPLAYER_GRACE_STOP_MS) {
+                    // Screen-off safety: stop GPS polling once past the server's 15s grace window
+                    // while leaving queued telemetry intact for upload when the UI resumes.
+                    stopTrackingAndService()
+                    break
+                }
             }
         }
     }
@@ -298,7 +323,8 @@ class TrackingForegroundService : Service(), SensorEventListener {
             Sensor.TYPE_STEP_COUNTER -> {
                 val totalSinceBoot = event.values.firstOrNull() ?: return
                 val baseline = stepCounterBaseline
-                if (baseline == null) {
+                if (baseline == null || totalSinceBoot < baseline) {
+                    // Initialize baseline or recover after hardware sensor reset/rollover
                     stepCounterBaseline = totalSinceBoot
                 } else {
                     val delta = (totalSinceBoot - baseline).toInt()
@@ -313,11 +339,16 @@ class TrackingForegroundService : Service(), SensorEventListener {
             }
             Sensor.TYPE_ACCELEROMETER -> {
                 if (event.values.size >= 3) {
+                    val tsMs = if (sessionManager.state.value.isMultiplayer) {
+                        ServerClock.nowMs()
+                    } else {
+                        System.currentTimeMillis()
+                    }
                     sessionManager.onAccelerometerSample(
                         x = event.values[0],
                         y = event.values[1],
                         z = event.values[2],
-                        timestampMs = System.currentTimeMillis()
+                        timestampMs = tsMs
                     )
                 }
             }
@@ -341,6 +372,9 @@ class TrackingForegroundService : Service(), SensorEventListener {
             runCatching { sensorManager?.unregisterListener(this) }
             areSensorsRegistered = false
         }
+        sensorThread?.quitSafely()
+        sensorThread = null
+        sensorHandler = null
         stepCounterBaseline = null
         lastAcceptedFixTimeMs = 0L
         if (isLocationRegistered) {
@@ -357,6 +391,9 @@ class TrackingForegroundService : Service(), SensorEventListener {
             runCatching { sensorManager?.unregisterListener(this) }
             areSensorsRegistered = false
         }
+        sensorThread?.quitSafely()
+        sensorThread = null
+        sensorHandler = null
         if (isLocationRegistered) {
             runCatching { fusedLocationClient.removeLocationUpdates(locationCallback) }
             isLocationRegistered = false
@@ -433,16 +470,21 @@ class TrackingForegroundService : Service(), SensorEventListener {
         private const val CHANNEL_ID = "walking_together_tracking"
         private const val NOTIFICATION_ID = 4021
         private const val MAX_FIX_AGE_NANOS = 10_000_000_000L
+        private const val MULTIPLAYER_GRACE_STOP_MS = 20_000L
 
         const val ACTION_START = "com.example.tracking.START"
         const val ACTION_PAUSE = "com.example.tracking.PAUSE"
         const val ACTION_RESUME = "com.example.tracking.RESUME"
         const val ACTION_STOP = "com.example.tracking.STOP"
+        const val EXTRA_SESSION_ID = "com.example.tracking.EXTRA_SESSION_ID"
 
-        fun startService(context: Context, action: String) {
+        fun startService(context: Context, action: String, sessionId: String? = null) {
             val appContext = context.applicationContext
             val intent = Intent(appContext, TrackingForegroundService::class.java).apply {
                 this.action = action
+                if (sessionId != null) {
+                    putExtra(EXTRA_SESSION_ID, sessionId)
+                }
             }
             runCatching {
                 if (action == ACTION_START) {

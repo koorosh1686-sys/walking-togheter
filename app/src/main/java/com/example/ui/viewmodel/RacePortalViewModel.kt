@@ -163,9 +163,17 @@ class RacePortalViewModel(
             }
             "race:cancelled" -> {
                 if (currentRoom != null && (event.roomId == null || event.roomId == currentRoom.id)) {
+                    val incomingStatus = event.status ?: "CANCELLED"
+                    // Never allow a stale cancellation/expiry event to overwrite a COMPLETED race
+                    if (currentRoom.status == "COMPLETED" ||
+                        statusRank(incomingStatus) < statusRank(currentRoom.status)
+                    ) {
+                        refreshPortal()
+                        return
+                    }
                     _uiState.update {
                         it.copy(
-                            activeRoom = currentRoom.copy(status = event.status ?: "CANCELLED"),
+                            activeRoom = currentRoom.copy(status = incomingStatus),
                             autoEnterRoomId = null
                         )
                     }
@@ -200,12 +208,38 @@ class RacePortalViewModel(
             if (statusRank(room.status) < statusRank(existing.status)) {
                 return
             }
-            // Preserve immutable countdown/start/end timestamps once established
+            // Preserve immutable countdown/start/end timestamps once established,
+            // and merge participant telemetry monotonically during IN_PROGRESS so stale REST
+            // snapshots cannot regress newer socket updates.
             if (room.status == "COUNTDOWN" || room.status == "IN_PROGRESS") {
+                val mergedParticipants = if (room.status == "IN_PROGRESS" && existing.status == "IN_PROGRESS") {
+                    val existingById = existing.participants.associateBy { it.userId }
+                    room.participants.map { incoming ->
+                        val prev = existingById[incoming.userId]
+                        if (prev != null && prev.lastSequence > incoming.lastSequence) {
+                            incoming.copy(
+                                distanceMeters = prev.distanceMeters,
+                                steps = prev.steps,
+                                calories = prev.calories,
+                                avgSpeedKmh = prev.avgSpeedKmh,
+                                trackingQuality = prev.trackingQuality,
+                                riskLevel = prev.riskLevel,
+                                disqualified = prev.disqualified || incoming.disqualified,
+                                disqualificationReason = prev.disqualificationReason ?: incoming.disqualificationReason,
+                                lastSequence = prev.lastSequence
+                            )
+                        } else {
+                            incoming
+                        }
+                    }
+                } else {
+                    room.participants
+                }
                 room.copy(
                     countdownStartedAt = existing.countdownStartedAt ?: room.countdownStartedAt,
                     startedAt = existing.startedAt ?: room.startedAt,
-                    endedAt = existing.endedAt ?: room.endedAt
+                    endedAt = existing.endedAt ?: room.endedAt,
+                    participants = mergedParticipants
                 )
             } else {
                 room

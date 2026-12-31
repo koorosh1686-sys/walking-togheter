@@ -389,6 +389,18 @@ export class RealtimeGateway
     if (!room) return { ok: false, error: 'Room not found' };
 
     const isMember = room.participants.length > 0;
+    if (!isMember) {
+      const block = await this.prisma.userBlock?.findFirst?.({
+        where: {
+          OR: [
+            { blockerId: user.userId, blockedId: room.creatorId },
+            { blockerId: room.creatorId, blockedId: user.userId },
+          ],
+        },
+        select: { id: true },
+      });
+      if (block) return { ok: false, error: 'Forbidden' };
+    }
     if (!isMember && room.visibility === RaceRoomVisibility.PRIVATE) {
       const invited = await this.prisma.raceInvitation.findFirst({
         where: { roomId, inviteeId: user.userId },

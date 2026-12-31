@@ -338,4 +338,23 @@ describe('RacesService & Leveling', () => {
 
     expect(out.id).toBe('race-dup');
   });
+
+  it('rejects syncCompletedRace with completed_at_ms far in the future', async () => {
+    const { service } = buildService();
+    const futureMs = Date.now() + 10 * 60_000; // 10 min in future (> 2 min tolerance)
+
+    await expect(
+      service.syncCompletedRace('u1', {
+        client_race_key: 'future-key-1',
+        type: RaceType.solo,
+        duration_minutes: 10,
+        distance_meters: 1000,
+        steps: 1350,
+        calories: 70,
+        elapsed_seconds: 600,
+        completed_at_ms: futureMs,
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
 });
+

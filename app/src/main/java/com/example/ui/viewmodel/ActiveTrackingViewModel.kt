@@ -73,7 +73,11 @@ class ActiveTrackingViewModel(
             weightKg = userWeightKg,
             hasStepSensor = hasStepSensor
         )
-        TrackingForegroundService.startService(appContext, TrackingForegroundService.ACTION_START)
+        TrackingForegroundService.startService(
+            appContext,
+            TrackingForegroundService.ACTION_START,
+            sessionId = "solo:${System.currentTimeMillis()}"
+        )
     }
 
     /**
@@ -84,7 +88,8 @@ class ActiveTrackingViewModel(
     fun startMultiplayerRace(
         context: Context,
         room: RaceRoomDto,
-        userWeightKg: Float
+        userWeightKg: Float,
+        currentUserId: String = ""
     ): Boolean {
         val appContext = context.applicationContext
         if (!hasLocationPermission(appContext)) {
@@ -99,6 +104,11 @@ class ActiveTrackingViewModel(
         ServerClock.syncFromIso(room.serverTime)
         val startedAtMs = ServerClock.parseIsoUtcMillis(room.startedAt)
         val endedAtMs = ServerClock.parseIsoUtcMillis(room.endedAt)
+        val serverLastSeq = if (currentUserId.isNotBlank()) {
+            room.participants.firstOrNull { it.userId == currentUserId }?.lastSequence ?: -1
+        } else {
+            -1
+        }
         val startedNew = sessionManager.beginMultiplayerSession(
             roomId = room.id,
             roomName = room.roomName,
@@ -112,13 +122,22 @@ class ActiveTrackingViewModel(
 
         if (startedNew) {
             _telemetryError.value = null
-            nextSequence = 0
+            nextSequence = maxOf(0, serverLastSeq + 1)
             synchronized(pendingSamples) { pendingSamples.clear() }
-            TrackingForegroundService.startService(appContext, TrackingForegroundService.ACTION_START)
+            TrackingForegroundService.startService(
+                appContext,
+                TrackingForegroundService.ACTION_START,
+                sessionId = "mp:${room.id}"
+            )
             startTelemetryUploader(room.id)
         } else if (activeUploadRoomId != room.id || telemetryJob?.isActive != true) {
+            nextSequence = maxOf(nextSequence, serverLastSeq + 1)
             // Re-ensure foreground service and uploader after process/UI recreation
-            TrackingForegroundService.startService(appContext, TrackingForegroundService.ACTION_START)
+            TrackingForegroundService.startService(
+                appContext,
+                TrackingForegroundService.ACTION_START,
+                sessionId = "mp:${room.id}"
+            )
             startTelemetryUploader(room.id)
         }
         return true
@@ -160,70 +179,79 @@ class ActiveTrackingViewModel(
         activeUploadRoomId = null
     }
 
-    private suspend fun flushTelemetryBatch(roomId: String, isFinal: Boolean): Boolean {
-        val api = networkClient?.api ?: return false
+    private data class FlushOutcome(val hasMore: Boolean, val succeeded: Boolean)
+
+    private suspend fun flushTelemetryBatch(roomId: String, isFinal: Boolean): FlushOutcome {
+        val api = networkClient?.api ?: return FlushOutcome(hasMore = false, succeeded = false)
         return uploadMutex.withLock {
             val state = sessionManager.state.value
-            val captured = sessionManager.drainNewTelemetrySamples(maxCount = MAX_DRAIN_PER_CYCLE)
+            if (state.multiplayerRoomId == roomId) {
+                val captured = sessionManager.drainNewTelemetrySamples(maxCount = MAX_DRAIN_PER_CYCLE)
 
-            if (captured.isNotEmpty()) {
-                captured.forEachIndexed { idx, pt ->
-                    val isLastInBatch = idx == captured.lastIndex
-                    val sample = RaceRoomSampleRequest(
-                        sequence = nextSequence++,
-                        clientSampleId = pt.clientSampleId,
-                        recordedAt = formatIsoUtc(pt.timestampMs),
-                        latitude = pt.latitude,
-                        longitude = pt.longitude,
-                        accuracy = pt.accuracyMeters.toDouble().coerceIn(0.0, 5000.0),
-                        distanceMeters = pt.distanceMetersAtCapture.coerceAtLeast(0.0),
-                        steps = pt.stepsAtCapture.coerceAtLeast(0),
-                        calories = pt.caloriesAtCapture.coerceAtLeast(0.0),
-                        speedKmh = (pt.speedMps * 3.6).coerceAtLeast(0.0),
-                        accelerationMagnitude = pt.accelerationMagnitude.toDouble().coerceAtLeast(0.0),
-                        gyroMagnitude = pt.gyroMagnitudeRadPerSec?.toDouble()?.coerceAtLeast(0.0),
-                        hasStepSensor = pt.hasStepSensor,
-                        hasGyroSensor = pt.hasGyroSensor,
-                        mockLocation = pt.isMock,
-                        provider = "gps",
-                        clientSuspicionScore = pt.clientSuspicionScore,
-                        isFinal = isFinal && isLastInBatch
-                    )
-                    synchronized(pendingSamples) {
-                        if (pendingSamples.size >= MAX_PENDING_SAMPLES) {
-                            pendingSamples.removeAt(0)
+                if (captured.isNotEmpty()) {
+                    captured.forEachIndexed { idx, pt ->
+                        val isLastInBatch = idx == captured.lastIndex
+                        val sample = RaceRoomSampleRequest(
+                            sequence = nextSequence++,
+                            clientSampleId = pt.clientSampleId,
+                            recordedAt = formatIsoUtc(pt.timestampMs),
+                            latitude = pt.latitude,
+                            longitude = pt.longitude,
+                            accuracy = pt.accuracyMeters.toDouble().coerceIn(0.0, 5000.0),
+                            distanceMeters = pt.distanceMetersAtCapture.coerceAtLeast(0.0),
+                            steps = pt.stepsAtCapture.coerceAtLeast(0),
+                            calories = pt.caloriesAtCapture.coerceAtLeast(0.0),
+                            speedKmh = (pt.speedMps * 3.6).coerceAtLeast(0.0),
+                            accelerationMagnitude = pt.accelerationMagnitude.toDouble().coerceAtLeast(0.0),
+                            gyroMagnitude = pt.gyroMagnitudeRadPerSec?.toDouble()?.coerceAtLeast(0.0),
+                            hasStepSensor = pt.hasStepSensor,
+                            hasGyroSensor = pt.hasGyroSensor,
+                            mockLocation = pt.isMock,
+                            provider = "gps",
+                            clientSuspicionScore = pt.clientSuspicionScore,
+                            isFinal = isFinal && isLastInBatch && synchronized(pendingSamples) { pendingSamples.isEmpty() }
+                        )
+                        synchronized(pendingSamples) {
+                            enqueuePendingWithCompaction(sample)
                         }
-                        pendingSamples.add(sample)
+                    }
+                } else if (isFinal && synchronized(pendingSamples) { pendingSamples.isEmpty() } && state.routePoints.isNotEmpty()) {
+                    val lastPt = state.routePoints.last()
+                    val rawFinalTs = maxOf(lastPt.timestampMs + 1L, ServerClock.nowMs())
+                    val maxAllowedTs = state.endedAtServerMs?.plus(MAX_FINAL_GRACE_MS)
+                    val finalTs = if (maxAllowedTs != null && rawFinalTs > maxAllowedTs) {
+                        maxOf(lastPt.timestampMs + 1L, maxAllowedTs)
+                    } else {
+                        rawFinalTs
+                    }
+                    if (maxAllowedTs == null || finalTs <= maxAllowedTs) {
+                        val finalSample = RaceRoomSampleRequest(
+                            sequence = nextSequence++,
+                            clientSampleId = UUID.randomUUID().toString(),
+                            recordedAt = formatIsoUtc(finalTs),
+                            latitude = lastPt.latitude,
+                            longitude = lastPt.longitude,
+                            accuracy = lastPt.accuracyMeters.toDouble().coerceIn(0.0, 5000.0),
+                            distanceMeters = state.distanceMeters.coerceAtLeast(0.0),
+                            steps = state.steps.coerceAtLeast(0),
+                            calories = state.caloriesBurned.coerceAtLeast(0.0),
+                            speedKmh = state.lastLocationSpeedKmh.coerceAtLeast(0.0),
+                            accelerationMagnitude = state.lastAccelerationMagnitude.toDouble().coerceAtLeast(0.0),
+                            gyroMagnitude = if (state.hasGyroscope) state.lastGyroMagnitudeRadPerSec.toDouble().coerceAtLeast(0.0) else null,
+                            hasStepSensor = state.hasStepSensor,
+                            hasGyroSensor = state.hasGyroscope,
+                            mockLocation = state.lastLocationIsMock,
+                            provider = "gps",
+                            clientSuspicionScore = state.suspicionScore,
+                            isFinal = true
+                        )
+                        synchronized(pendingSamples) { pendingSamples.add(finalSample) }
                     }
                 }
-            } else if (isFinal && state.routePoints.isNotEmpty()) {
-                val lastPt = state.routePoints.last()
-                val finalTs = maxOf(lastPt.timestampMs + 1L, ServerClock.nowMs())
-                val finalSample = RaceRoomSampleRequest(
-                    sequence = nextSequence++,
-                    clientSampleId = UUID.randomUUID().toString(),
-                    recordedAt = formatIsoUtc(finalTs),
-                    latitude = lastPt.latitude,
-                    longitude = lastPt.longitude,
-                    accuracy = lastPt.accuracyMeters.toDouble().coerceIn(0.0, 5000.0),
-                    distanceMeters = state.distanceMeters.coerceAtLeast(0.0),
-                    steps = state.steps.coerceAtLeast(0),
-                    calories = state.caloriesBurned.coerceAtLeast(0.0),
-                    speedKmh = state.lastLocationSpeedKmh.coerceAtLeast(0.0),
-                    accelerationMagnitude = state.lastAccelerationMagnitude.toDouble().coerceAtLeast(0.0),
-                    gyroMagnitude = if (state.hasGyroscope) state.lastGyroMagnitudeRadPerSec.toDouble().coerceAtLeast(0.0) else null,
-                    hasStepSensor = state.hasStepSensor,
-                    hasGyroSensor = state.hasGyroscope,
-                    mockLocation = state.lastLocationIsMock,
-                    provider = "gps",
-                    clientSuspicionScore = state.suspicionScore,
-                    isFinal = true
-                )
-                synchronized(pendingSamples) { pendingSamples.add(finalSample) }
             }
 
             val batch = synchronized(pendingSamples) { pendingSamples.take(MAX_UPLOAD_BATCH_SIZE) }
-            if (batch.isEmpty()) return@withLock false
+            if (batch.isEmpty()) return@withLock FlushOutcome(hasMore = false, succeeded = true)
             val uploadedIds = batch.mapNotNull { it.clientSampleId }.toSet()
 
             runCatching {
@@ -238,6 +266,10 @@ class ActiveTrackingViewModel(
                     }
                 }
                 if (resp != null) {
+                    val serverSeq = resp.lastSequence
+                    if (serverSeq != null && serverSeq >= 0) {
+                        nextSequence = maxOf(nextSequence, serverSeq + 1)
+                    }
                     ServerClock.syncFromIso(resp.serverTime)
                     sessionManager.syncMultiplayerTimestamps(
                         roomId = roomId,
@@ -257,15 +289,42 @@ class ActiveTrackingViewModel(
                 } else {
                     null
                 }
-                return@withLock synchronized(pendingSamples) { pendingSamples.isNotEmpty() }
+                return@withLock FlushOutcome(
+                    hasMore = synchronized(pendingSamples) { pendingSamples.isNotEmpty() },
+                    succeeded = true
+                )
             }.onFailure { err ->
                 val message = BackendConfig.extractApiErrorMessage(err)
                 Log.w(TAG, "Multiplayer sample upload failed (will retry): $message")
                 _telemetryError.value = message
-                return@withLock false
+                return@withLock FlushOutcome(
+                    hasMore = synchronized(pendingSamples) { pendingSamples.isNotEmpty() },
+                    succeeded = false
+                )
             }
-            return@withLock false
+            return@withLock FlushOutcome(hasMore = false, succeeded = false)
         }
+    }
+
+    private fun enqueuePendingWithCompaction(sample: RaceRoomSampleRequest) {
+        if (pendingSamples.size >= MAX_PENDING_SAMPLES) {
+            var evicted = false
+            for (i in 1 until pendingSamples.size) {
+                val prev = pendingSamples[i - 1]
+                val curr = pendingSamples[i]
+                if (!curr.mockLocation && curr.steps == prev.steps &&
+                    kotlin.math.abs(curr.distanceMeters - prev.distanceMeters) < 1.5
+                ) {
+                    pendingSamples.removeAt(i)
+                    evicted = true
+                    break
+                }
+            }
+            if (!evicted) {
+                pendingSamples.removeAt(0)
+            }
+        }
+        pendingSamples.add(sample)
     }
 
     fun pauseRace(context: Context) {
@@ -300,12 +359,22 @@ class ActiveTrackingViewModel(
         stopTelemetryUploader()
 
         viewModelScope.launch {
-            // Drain & upload remaining real GPS points before finishing on the server
-            var remaining = true
-            var attempts = 0
-            while (remaining && attempts < MAX_FINAL_FLUSH_BATCHES) {
-                attempts++
-                remaining = flushTelemetryBatch(roomId = roomId, isFinal = attempts == 1)
+            // Drain & upload remaining real GPS points with bounded retry+backoff on transient errors
+            var batches = 0
+            var transientFailures = 0
+            var done = false
+            while (!done && batches < MAX_FINAL_FLUSH_BATCHES && transientFailures < MAX_FINAL_RETRY_ATTEMPTS) {
+                batches++
+                val outcome = flushTelemetryBatch(roomId = roomId, isFinal = batches == 1)
+                if (!outcome.succeeded) {
+                    transientFailures++
+                    if (transientFailures < MAX_FINAL_RETRY_ATTEMPTS) {
+                        delay(transientFailures * 750L)
+                    }
+                } else {
+                    transientFailures = 0
+                    done = !outcome.hasMore
+                }
             }
             val results = if (api != null) {
                 runCatching { api.finishRaceRoom(roomId).data }
@@ -369,29 +438,14 @@ class ActiveTrackingViewModel(
         private const val MAX_DRAIN_PER_CYCLE = 60
         private const val MAX_UPLOAD_BATCH_SIZE = 30
         private const val MAX_FINAL_FLUSH_BATCHES = 10
-        private const val MAX_PENDING_SAMPLES = 1000
+        private const val MAX_FINAL_RETRY_ATTEMPTS = 3
+        private const val MAX_FINAL_GRACE_MS = 14_000L
+        private const val MAX_PENDING_SAMPLES = 2000
 
         private fun formatIsoUtc(timestampMs: Long): String {
             val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
             sdf.timeZone = TimeZone.getTimeZone("UTC")
             return sdf.format(Date(timestampMs))
-        }
-
-        private fun parseIsoMillis(raw: String?): Long? {
-            if (raw.isNullOrBlank()) return null
-            val patterns = listOf(
-                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-                "yyyy-MM-dd'T'HH:mm:ss'Z'"
-            )
-            for (pattern in patterns) {
-                val parsed = runCatching {
-                    val sdf = SimpleDateFormat(pattern, Locale.US)
-                    sdf.timeZone = TimeZone.getTimeZone("UTC")
-                    sdf.parse(raw)?.time
-                }.getOrNull()
-                if (parsed != null) return parsed
-            }
-            return null
         }
     }
 }

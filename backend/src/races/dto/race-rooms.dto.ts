@@ -122,38 +122,45 @@ export class RaceRoomSampleDto {
   @ApiProperty()
   @IsNumber()
   @Min(0)
+  @Max(300_000)
   distance_meters!: number;
 
   @ApiProperty()
   @IsInt()
   @Min(0)
+  @Max(500_000)
   steps!: number;
 
   @ApiProperty()
   @IsNumber()
   @Min(0)
+  @Max(50_000)
   calories!: number;
 
   @ApiProperty()
   @IsNumber()
   @Min(0)
+  @Max(300)
   speed_kmh!: number;
 
   @ApiProperty()
   @IsNumber()
   @Min(0)
+  @Max(200)
   acceleration_magnitude!: number;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsNumber()
   @Min(0)
+  @Max(50)
   accelerometer_freq_hz?: number;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsNumber()
   @Min(0)
+  @Max(100)
   gyro_magnitude?: number;
 
   @ApiPropertyOptional()
@@ -187,6 +194,7 @@ export class RaceRoomSampleDto {
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(1000)
   client_suspicion_score?: number;
 
   @ApiPropertyOptional()

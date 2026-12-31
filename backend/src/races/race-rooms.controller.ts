@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import {
   AuthenticatedUser,
   CurrentUser,
@@ -198,6 +199,7 @@ export class RaceRoomsController {
     return { success: true, data, message: 'Invitation declined' };
   }
 
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @UseGuards(NonGuestGuard)
   @HttpCode(HttpStatus.OK)
   @Post('race-rooms/:roomId/samples')

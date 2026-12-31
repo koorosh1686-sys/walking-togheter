@@ -192,6 +192,8 @@ export class AntiCheatService {
     // Track stationary window for Sprint abnormal pause detection using real geo displacement
     let stationaryStartMs: number | null = null;
     let stationaryAnchorPoint: RawTelemetryPoint | null = null;
+    let lastGoodPoint: RawTelemetryPoint | null = null;
+    let pendingJumpCandidate: RawTelemetryPoint | null = null;
 
     for (let i = 0; i < points.length; i++) {
       const curr = points[i];
@@ -219,6 +221,7 @@ export class AntiCheatService {
       if (
         !shakeFreqFlagged &&
         typeof curr.accelerometerFreqHz === 'number' &&
+        Number.isFinite(curr.accelerometerFreqHz) &&
         curr.accelerometerFreqHz > AntiCheatService.SHAKE_FREQ_HZ
       ) {
         shakeFreqFlagged = true;
@@ -234,38 +237,64 @@ export class AntiCheatService {
       if (i === 0) {
         stationaryStartMs = curr.recordedAt.getTime();
         stationaryAnchorPoint = curr;
+        lastGoodPoint = curr;
         continue;
       }
 
       const prev = points[i - 1];
-      const timeDiffSec = (curr.recordedAt.getTime() - prev.recordedAt.getTime()) / 1000;
+      const jumpRef = lastGoodPoint ?? prev;
+      const timeDiffSec = (curr.recordedAt.getTime() - jumpRef.recordedAt.getTime()) / 1000;
       const geoDeltaMeters = haversineMeters(
-        prev.latitude,
-        prev.longitude,
+        jumpRef.latitude,
+        jumpRef.longitude,
         curr.latitude,
         curr.longitude,
       );
+      const rawTimeDiffSec = (curr.recordedAt.getTime() - prev.recordedAt.getTime()) / 1000;
       const stepDelta = Math.max(0, curr.steps - prev.steps);
       const reportedDistDelta = Math.max(0, curr.distanceMeters - prev.distanceMeters);
 
       // 2. GPS Jump Detection: > 40 meters in less than 3 seconds -> +25 per jump (capped at 3)
-      if (
-        gpsJumpCount < 3 &&
+      // Preserve lastGoodPoint on isolated spikes so a single multipath glitch returning to the
+      // real path does not trigger a second GPS_JUMP penalty.
+      const isJump =
         timeDiffSec > 0 &&
         timeDiffSec < AntiCheatService.GPS_JUMP_MAX_SECONDS &&
-        geoDeltaMeters > AntiCheatService.GPS_JUMP_DISTANCE_METERS
-      ) {
-        gpsJumpCount++;
-        events.push({
-          code: 'GPS_JUMP',
-          points: 25,
-          timestamp: tsIso,
-          message: `GPS jump detected: ${geoDeltaMeters.toFixed(1)}m in ${timeDiffSec.toFixed(2)}s.`,
-          metadata: {
-            distance_meters: Number(geoDeltaMeters.toFixed(1)),
-            time_diff_seconds: Number(timeDiffSec.toFixed(2)),
-          },
-        });
+        geoDeltaMeters > AntiCheatService.GPS_JUMP_DISTANCE_METERS;
+      if (isJump) {
+        const agreesWithPending =
+          pendingJumpCandidate !== null &&
+          haversineMeters(
+            pendingJumpCandidate.latitude,
+            pendingJumpCandidate.longitude,
+            curr.latitude,
+            curr.longitude,
+          ) <= 35;
+        if (agreesWithPending) {
+          // Two consecutive fixes agree at the new location: confirmed jump/relocation
+          lastGoodPoint = curr;
+          pendingJumpCandidate = null;
+        } else {
+          pendingJumpCandidate = curr;
+          if (gpsJumpCount < 3) {
+            gpsJumpCount++;
+            events.push({
+              code: 'GPS_JUMP',
+              points: 25,
+              timestamp: tsIso,
+              message: `GPS jump detected: ${geoDeltaMeters.toFixed(1)}m in ${timeDiffSec.toFixed(2)}s.`,
+              metadata: {
+                distance_meters: Number(geoDeltaMeters.toFixed(1)),
+                time_diff_seconds: Number(timeDiffSec.toFixed(2)),
+              },
+            });
+          }
+        }
+        // Skip speed/pause checks against the rejected spike point
+        continue;
+      } else {
+        pendingJumpCandidate = null;
+        lastGoodPoint = curr;
       }
 
       // 3. Unrealistic Speed Detection (>35 km/h -> +40, >28 km/h -> +20)
@@ -321,14 +350,14 @@ export class AntiCheatService {
       }
 
       // 6a. GPS Signal Loss (> 45s gap between consecutive updates -> +15)
-      if (timeDiffSec > AntiCheatService.SIGNAL_LOSS_SECONDS && signalLossCount < 2) {
+      if (rawTimeDiffSec > AntiCheatService.SIGNAL_LOSS_SECONDS && signalLossCount < 2) {
         signalLossCount++;
         events.push({
           code: 'GPS_SIGNAL_LOSS',
           points: 15,
           timestamp: tsIso,
-          message: `No GPS update for ${Math.round(timeDiffSec)} seconds during active race.`,
-          metadata: { gap_seconds: Math.round(timeDiffSec) },
+          message: `No GPS update for ${Math.round(rawTimeDiffSec)} seconds during active race.`,
+          metadata: { gap_seconds: Math.round(rawTimeDiffSec) },
         });
       }
 
@@ -642,6 +671,7 @@ export class AntiCheatService {
     };
 
     let anchor: RawTelemetryPoint | null = null;
+    let pendingJumpCandidate: RawTelemetryPoint | null = null;
     let totalMeters = 0;
     let acceptedSegments = 0;
     let rejectedSegments = 0;
@@ -700,19 +730,38 @@ export class AntiCheatService {
       }
 
       const dtSec = dtMs / 1000;
-      const impliedSpeedKmh = (geoDelta / dtSec) * 3.6;
+      const impliedSpeedKmh = dtSec > 0 ? (geoDelta / dtSec) * 3.6 : Infinity;
 
-      // Reject teleportation / GPS jump segments from credited distance
-      if (
+      // Reject teleportation / GPS jump segments from credited distance.
+      // Preserve anchor on isolated spikes so returning to the real path never credits
+      // fake distance; relocate anchor only after 2 consecutive agreeing fixes (<= 35m)
+      // or after a long outage (>= 20s).
+      const isJump =
         (dtSec < AntiCheatService.GPS_JUMP_MAX_SECONDS &&
           geoDelta > AntiCheatService.GPS_JUMP_DISTANCE_METERS) ||
-        (impliedSpeedKmh > 65 && geoDelta > 20)
-      ) {
+        (geoDelta > 180 && dtSec <= 6) ||
+        (geoDelta > 350 && dtSec <= 15) ||
+        (impliedSpeedKmh > 65 && geoDelta > 20);
+      if (isJump) {
         rejectedSegments++;
         recordReject('gps_jump');
-        anchor = curr;
+        const agreesWithPending =
+          pendingJumpCandidate !== null &&
+          haversineMeters(
+            pendingJumpCandidate.latitude,
+            pendingJumpCandidate.longitude,
+            curr.latitude,
+            curr.longitude,
+          ) <= 35;
+        if (agreesWithPending || dtSec >= 20) {
+          anchor = curr;
+          pendingJumpCandidate = null;
+        } else {
+          pendingJumpCandidate = curr;
+        }
         continue;
       }
+      pendingJumpCandidate = null;
 
       // Accuracy-aware stationary deadband: prevents stationary desk/pocket GPS noise
       // from accumulating walking distance while allowing step-confirmed slow walking.

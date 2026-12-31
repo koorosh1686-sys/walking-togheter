@@ -958,7 +958,11 @@ export class RacesService {
       decision === AntiCheatDecision.VALID_BUT_FLAGGED;
     // Offline/client-synced runs have no verified server-side opponent duel, so never trust client did_win
     const didWinCountable = false;
-    const endTime = new Date(normalizeTimestampMs(dto.completed_at_ms));
+    const completedAtMs = normalizeTimestampMs(dto.completed_at_ms);
+    if (completedAtMs > Date.now() + 120_000) {
+      throw new BadRequestException('Race completion timestamp cannot be in the future.');
+    }
+    const endTime = new Date(completedAtMs);
     const startTime = new Date(endTime.getTime() - dto.elapsed_seconds * 1000);
 
     let race: RaceWithUsers;
