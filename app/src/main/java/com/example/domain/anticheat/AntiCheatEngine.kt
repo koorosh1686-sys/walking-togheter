@@ -4,10 +4,8 @@ import com.example.domain.model.AntiCheatEvent
 import com.example.domain.model.AntiCheatStatus
 import com.example.domain.model.RaceMode
 import com.example.domain.model.TrackPoint
+import com.example.domain.tracking.CanonicalDistanceTracker
 import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -32,7 +30,6 @@ class AntiCheatEngine(
     private var mockLocationFlagged = false
     private var speed28FlaggedCount = 0
     private var speed35FlaggedCount = 0
-    private var lastJumpFlagTimeMs = 0L
     private var poorAccuracyStreak = 0
     private var poorAccuracyFlagged = false
     private var stepMismatchFlagged = false
@@ -46,9 +43,16 @@ class AntiCheatEngine(
     private data class AccelSample(val timestampMs: Long, val magnitude: Float)
     private val accelWindow = ArrayDeque<AccelSample>(160)
 
+    private val distanceTracker = CanonicalDistanceTracker()
     private var lastValidPoint: TrackPoint? = null
-    private var pendingJumpCandidate: TrackPoint? = null
-    private var cumulativeValidDistanceMeters: Double = 0.0
+    private var syntheticStepsAccumulator: Int = 0
+    private var lastJumpFlagTimeMs = 0L
+
+    fun syncCanonicalDistance(distanceMeters: Double) {
+        distanceTracker.syncCumulativeDistance(distanceMeters)
+    }
+
+    fun getCanonicalDistanceMeters(): Double = distanceTracker.getTotalDistanceMeters()
 
     /**
      * Evaluates a new GPS location fix.
@@ -63,16 +67,14 @@ class AntiCheatEngine(
         isMockLocation: Boolean,
         timestampMs: Long,
         hasStepSensor: Boolean = true,
-        recentStepDelta: Int = 0
+        recentStepDelta: Int = 0,
+        totalSteps: Int? = null
     ): LocationEvaluation {
-        // Layer 0: Basic coordinate integrity checks
-        if (
-            !latitude.isFinite() ||
-            !longitude.isFinite() ||
-            latitude !in -90.0..90.0 ||
-            longitude !in -180.0..180.0
-        ) {
-            return LocationEvaluation(0.0, null, rejectReason = "invalid_coordinates")
+        val resolvedTotalSteps = if (totalSteps != null) {
+            totalSteps.coerceAtLeast(0)
+        } else {
+            syntheticStepsAccumulator += recentStepDelta.coerceAtLeast(0)
+            syntheticStepsAccumulator
         }
 
         // Layer 1: Mock Location detection (+100 points -> auto-invalidate)
@@ -85,12 +87,22 @@ class AntiCheatEngine(
                 points = 100
             )
         }
-        if (isMockLocation) {
-            return LocationEvaluation(0.0, null, rejectReason = "mock_location")
-        }
+
+        val decision = distanceTracker.process(
+            CanonicalDistanceTracker.Fix(
+                latitude = latitude,
+                longitude = longitude,
+                accuracyMeters = accuracyMeters,
+                speedMps = reportedSpeedMps,
+                isMock = isMockLocation,
+                timestampMs = timestampMs,
+                steps = resolvedTotalSteps,
+                hasStepSensor = hasStepSensor
+            )
+        )
 
         // Layer 4: GPS accuracy checks (+15 points for repeated severe inaccuracy)
-        if (!accuracyMeters.isFinite() || accuracyMeters <= 0f || accuracyMeters > MAX_USABLE_ACCURACY_METERS) {
+        if (decision.rejectReason == "poor_accuracy") {
             poorAccuracyStreak++
             if (poorAccuracyStreak >= 5 && !poorAccuracyFlagged) {
                 poorAccuracyFlagged = true
@@ -101,92 +113,69 @@ class AntiCheatEngine(
                     points = 15
                 )
             }
-            // Reject unusable fix from distance accumulation
-            return LocationEvaluation(creditedDistanceMeters = 0.0, acceptedPoint = null, rejectReason = "poor_accuracy")
-        } else {
-            poorAccuracyStreak = 0
+            return LocationEvaluation(0.0, null, rejectReason = decision.rejectReason)
+        }
+        if (decision.rejectReason == "invalid_coordinates" ||
+            decision.rejectReason == "mock_location" ||
+            decision.rejectReason == "duplicate_or_out_of_order_timestamp"
+        ) {
+            return LocationEvaluation(0.0, null, rejectReason = decision.rejectReason)
         }
 
-        val previous = lastValidPoint
-        if (previous != null && timestampMs <= previous.timestampMs) {
-            return LocationEvaluation(0.0, null, rejectReason = "duplicate_or_out_of_order_timestamp")
-        }
-
+        poorAccuracyStreak = 0
         lastGpsFixTimeMs = timestampMs
+
         val currentPoint = TrackPoint(
             latitude = latitude,
             longitude = longitude,
             timestampMs = timestampMs,
-            speedMps = reportedSpeedMps,
+            speedMps = if (reportedSpeedMps.isFinite() && reportedSpeedMps >= 0f) reportedSpeedMps else 0f,
             accuracyMeters = accuracyMeters
         )
 
-        if (previous == null) {
+        // Layer 2: GPS jump penalty (only on new unconfirmed spikes, never double-penalizing return-to-path)
+        if (decision.isGpsJump) {
+            if (!decision.anchorRelocatedWithoutCredit &&
+                (lastJumpFlagTimeMs == 0L || timestampMs - lastJumpFlagTimeMs > 10_000L)
+            ) {
+                lastJumpFlagTimeMs = timestampMs
+                addEvent(
+                    timestampMs = timestampMs,
+                    ruleName = "GPS Jump Detected",
+                    description = "Sudden ${decision.deltaMetersFromAnchor.toInt()}m displacement in ${decision.rawDeltaSeconds.toInt()}s.",
+                    points = 25
+                )
+            }
+            if (decision.anchorRelocatedWithoutCredit) {
+                lastValidPoint = currentPoint
+            }
+            return LocationEvaluation(
+                creditedDistanceMeters = 0.0,
+                acceptedPoint = null,
+                rejectReason = decision.rejectReason,
+                anchorRelocated = decision.anchorRelocatedWithoutCredit
+            )
+        }
+
+        if (!decision.accepted) {
+            return LocationEvaluation(0.0, null, rejectReason = decision.rejectReason)
+        }
+
+        // First fix sets anchor with 0m credited
+        if (decision.creditedDistanceMeters <= 0.0) {
             lastValidPoint = currentPoint
             lastSignificantMoveTimeMs = timestampMs
             return LocationEvaluation(creditedDistanceMeters = 0.0, acceptedPoint = currentPoint)
         }
 
-        val deltaMeters = haversineMeters(
-            previous.latitude, previous.longitude,
-            latitude, longitude
-        )
-        if (deltaMeters <= 0.01) {
-            return LocationEvaluation(0.0, null, rejectReason = "duplicate_coordinates")
-        }
-
-        val rawDeltaSeconds = (timestampMs - previous.timestampMs) / 1000.0
-        val deltaSeconds = rawDeltaSeconds.coerceAtLeast(0.5)
-        val computedSpeedMps = deltaMeters / deltaSeconds
-        val effectiveSpeedKmh = maxOf(computedSpeedMps, reportedSpeedMps.toDouble()) * 3.6
-
-        // Layer 2: GPS jump detection (+25 points per jump)
-        // Aligned with server: >40m in <3s, >180m in <=6s, >350m in <=15s, or >65 km/h over >20m
-        val isGpsJump = (deltaMeters > 40.0 && rawDeltaSeconds < 3.0) ||
-            (deltaMeters > 180.0 && rawDeltaSeconds <= 6.0) ||
-            (deltaMeters > 350.0 && rawDeltaSeconds <= 15.0) ||
-            (rawDeltaSeconds > 0.0 && (deltaMeters / rawDeltaSeconds) * 3.6 > 65.0 && deltaMeters > 20.0)
-
-        if (isGpsJump) {
-            val pending = pendingJumpCandidate
-            val agreesWithPending = pending != null &&
-                haversineMeters(pending.latitude, pending.longitude, latitude, longitude) <= 35.0
-            if (agreesWithPending || rawDeltaSeconds >= 20.0) {
-                // Two consecutive fixes agree at the new location (or long outage): relocate anchor
-                lastValidPoint = currentPoint
-                pendingJumpCandidate = null
-            } else {
-                pendingJumpCandidate = currentPoint
-                if (lastJumpFlagTimeMs == 0L || timestampMs - lastJumpFlagTimeMs > 10_000L) {
-                    lastJumpFlagTimeMs = timestampMs
-                    addEvent(
-                        timestampMs = timestampMs,
-                        ruleName = "GPS Jump Detected",
-                        description = "Sudden ${deltaMeters.toInt()}m displacement in ${rawDeltaSeconds.toInt()}s.",
-                        points = 25
-                    )
-                }
-            }
-            // Do NOT credit teleported distance.
-            return LocationEvaluation(creditedDistanceMeters = 0.0, acceptedPoint = null, rejectReason = "gps_jump")
-        }
-        pendingJumpCandidate = null
-
-        // Accuracy-aware stationary deadband: prevents stationary desk/pocket GPS bounce
-        // from accumulating walking distance while keeping anchor fixed for genuine slow walks.
-        val maxAccuracyMeters = maxOf(previous.accuracyMeters, accuracyMeters).toDouble()
-        val deadbandMeters = maxOf(
-            MIN_STATIONARY_DEADBAND_METERS,
-            minOf(25.0, maxAccuracyMeters * 0.65)
-        )
-        val stepConfirmedSlowWalk = hasStepSensor && recentStepDelta >= 2 && deltaMeters >= 2.0
-        if (deltaMeters < deadbandMeters && !stepConfirmedSlowWalk) {
-            return LocationEvaluation(creditedDistanceMeters = 0.0, acceptedPoint = null, rejectReason = "stationary_drift")
-        }
+        val deltaSeconds = decision.rawDeltaSeconds.coerceAtLeast(0.5)
+        val computedSpeedMps = decision.deltaMetersFromAnchor / deltaSeconds
+        val safeReportedSpeedMps = if (reportedSpeedMps.isFinite() && reportedSpeedMps >= 0f) reportedSpeedMps.toDouble() else 0.0
+        val effectiveSpeedKmh = maxOf(computedSpeedMps, safeReportedSpeedMps) * 3.6
 
         // Layer 3: Unrealistic speed detection
         // > 35 km/h -> +40 points; > 28 km/h -> +20 points
-        if (effectiveSpeedKmh > 35.0 && deltaMeters > 25.0) {
+        if (effectiveSpeedKmh > 35.0 && decision.deltaMetersFromAnchor > 25.0) {
             if (speed35FlaggedCount < 2) {
                 speed35FlaggedCount++
                 addEvent(
@@ -196,7 +185,7 @@ class AntiCheatEngine(
                     points = 40
                 )
             }
-        } else if (effectiveSpeedKmh > 28.0 && deltaMeters > 20.0) {
+        } else if (effectiveSpeedKmh > 28.0 && decision.deltaMetersFromAnchor > 20.0) {
             if (speed28FlaggedCount < 2) {
                 speed28FlaggedCount++
                 addEvent(
@@ -208,13 +197,15 @@ class AntiCheatEngine(
             }
         }
 
-        if (deltaMeters >= 5.0) {
+        if (decision.deltaMetersFromAnchor >= 5.0) {
             lastSignificantMoveTimeMs = timestampMs
         }
 
         lastValidPoint = currentPoint
-        cumulativeValidDistanceMeters += deltaMeters
-        return LocationEvaluation(creditedDistanceMeters = deltaMeters, acceptedPoint = currentPoint)
+        return LocationEvaluation(
+            creditedDistanceMeters = decision.creditedDistanceMeters,
+            acceptedPoint = currentPoint
+        )
     }
 
     /**
@@ -352,8 +343,8 @@ class AntiCheatEngine(
     }
 
     companion object {
-        const val MAX_USABLE_ACCURACY_METERS = 65f
-        const val MIN_STATIONARY_DEADBAND_METERS = 3.5
+        const val MAX_USABLE_ACCURACY_METERS = CanonicalDistanceTracker.MAX_USABLE_ACCURACY_METERS
+        const val MIN_STATIONARY_DEADBAND_METERS = CanonicalDistanceTracker.MIN_STATIONARY_DEADBAND_METERS
 
         fun scoreToStatus(score: Int): AntiCheatStatus = when {
             score >= 100 -> AntiCheatStatus.INVALIDATED
@@ -365,25 +356,14 @@ class AntiCheatEngine(
         /**
          * Haversine great-circle distance in meters between two WGS84 coordinates.
          */
-        fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-            if (!lat1.isFinite() || !lon1.isFinite() || !lat2.isFinite() || !lon2.isFinite()) {
-                return 0.0
-            }
-            val earthRadius = 6_371_000.0
-            val dLat = Math.toRadians(lat2 - lat1)
-            val dLon = Math.toRadians(lon2 - lon1)
-            val rawA = sin(dLat / 2) * sin(dLat / 2) +
-                cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) *
-                sin(dLon / 2) * sin(dLon / 2)
-            val a = rawA.coerceIn(0.0, 1.0)
-            val c = 2 * atan2(sqrt(a), sqrt((1.0 - a).coerceAtLeast(0.0)))
-            return earthRadius * c
-        }
+        fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double =
+            CanonicalDistanceTracker.haversineMeters(lat1, lon1, lat2, lon2)
     }
 }
 
 data class LocationEvaluation(
     val creditedDistanceMeters: Double,
     val acceptedPoint: TrackPoint?,
-    val rejectReason: String? = null
+    val rejectReason: String? = null,
+    val anchorRelocated: Boolean = false
 )

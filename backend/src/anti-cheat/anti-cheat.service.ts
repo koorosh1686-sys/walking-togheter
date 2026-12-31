@@ -40,7 +40,18 @@ export class AntiCheatService {
   static readonly HIGH_ACCEL_MAGNITUDE = 20.0;
   static readonly POOR_ACCURACY_METERS = 100;
   static readonly MAX_USABLE_ACCURACY_METERS = 65;
+  static readonly DUPLICATE_COORD_EPSILON_METERS = 0.01;
   static readonly MIN_STATIONARY_DEADBAND_METERS = 3.5;
+  static readonly MAX_STATIONARY_DEADBAND_METERS = 25.0;
+  static readonly DEFAULT_ACCURACY_MULTIPLIER = 0.65;
+  static readonly MIN_STATIONARY_UNCORROBORATED_DEADBAND_METERS = 6.5;
+  static readonly MAX_STATIONARY_UNCORROBORATED_DEADBAND_METERS = 30.0;
+  static readonly UNCORROBORATED_ACCURACY_MULTIPLIER = 1.15;
+  static readonly MOVING_SPEED_MPS = 0.8;
+  static readonly MIN_WALK_STEP_RATE_PER_SEC = 0.4;
+  static readonly STEP_BURST_MAX_SECONDS = 6.0;
+  static readonly MIN_STEP_CONFIRMED_METERS = 2.0;
+  static readonly MAX_METERS_PER_STEP = 1.5;
   static readonly FUTURE_SKEW_MS = 120_000;
 
   private readonly suspiciousThreshold: number;
@@ -132,6 +143,31 @@ export class AntiCheatService {
       return {
         valid: false,
         reason: 'GPS accuracy value is invalid.',
+        quickEvents,
+      };
+    }
+
+    if (Number.isNaN(current.recordedAt.getTime())) {
+      return {
+        valid: false,
+        reason: 'Telemetry timestamp is invalid.',
+        quickEvents,
+      };
+    }
+
+    if (
+      !Number.isFinite(current.distanceMeters) ||
+      current.distanceMeters < 0 ||
+      !Number.isFinite(current.steps) ||
+      current.steps < 0 ||
+      !Number.isFinite(current.calories) ||
+      current.calories < 0 ||
+      !Number.isFinite(current.speedKmh) ||
+      current.speedKmh < 0
+    ) {
+      return {
+        valid: false,
+        reason: 'Telemetry numeric metrics must be finite and non-negative.',
         quickEvents,
       };
     }
@@ -672,6 +708,7 @@ export class AntiCheatService {
 
     let anchor: RawTelemetryPoint | null = null;
     let pendingJumpCandidate: RawTelemetryPoint | null = null;
+    let pendingMoveCandidate: RawTelemetryPoint | null = null;
     let totalMeters = 0;
     let acceptedSegments = 0;
     let rejectedSegments = 0;
@@ -723,7 +760,13 @@ export class AntiCheatService {
         curr.latitude,
         curr.longitude,
       );
-      if (geoDelta <= 0.01) {
+      if (!Number.isFinite(geoDelta)) {
+        rejectedSegments++;
+        recordReject('invalid_distance');
+        continue;
+      }
+      if (geoDelta <= AntiCheatService.DUPLICATE_COORD_EPSILON_METERS) {
+        pendingMoveCandidate = null;
         rejectedSegments++;
         recordReject('duplicate_coordinates');
         continue;
@@ -743,6 +786,7 @@ export class AntiCheatService {
         (geoDelta > 350 && dtSec <= 15) ||
         (impliedSpeedKmh > 65 && geoDelta > 20);
       if (isJump) {
+        pendingMoveCandidate = null;
         rejectedSegments++;
         recordReject('gps_jump');
         const agreesWithPending =
@@ -763,22 +807,87 @@ export class AntiCheatService {
       }
       pendingJumpCandidate = null;
 
-      // Accuracy-aware stationary deadband: prevents stationary desk/pocket GPS noise
-      // from accumulating walking distance while allowing step-confirmed slow walking.
-      const maxAccuracy = Math.max(anchor.accuracy, curr.accuracy);
-      const deadbandMeters = Math.max(
-        AntiCheatService.MIN_STATIONARY_DEADBAND_METERS,
-        Math.min(25.0, maxAccuracy * 0.65),
+      // Mirror CanonicalDistanceTracker.kt 1:1:
+      // Time-windowed step-confirmed slow walk prevents 2 incidental steps over minutes
+      // from unlocking indoor GPS drift while keeping genuine slow walking accurate.
+      const hasStepSensor = curr.hasStepSensor !== false;
+      const safeSpeedMps =
+        Number.isFinite(curr.speedKmh) && curr.speedKmh >= 0 ? curr.speedKmh / 3.6 : 0;
+      const stepDelta = Math.max(
+        0,
+        (Number.isFinite(curr.steps) ? curr.steps : 0) -
+          (Number.isFinite(anchor.steps) ? anchor.steps : 0),
       );
-      const stepDelta = Math.max(0, curr.steps - anchor.steps);
+      const maxAccuracy = Math.max(anchor.accuracy, curr.accuracy);
+      const stepRatePerSec = stepDelta / dtSec;
+      const hasPlausibleStepCadence =
+        (stepDelta >= 2 && stepRatePerSec >= AntiCheatService.MIN_WALK_STEP_RATE_PER_SEC) ||
+        (stepDelta >= 2 && dtSec <= AntiCheatService.STEP_BURST_MAX_SECONDS);
+      const maxPlausibleStepDistance = Math.max(
+        8.0,
+        stepDelta * AntiCheatService.MAX_METERS_PER_STEP,
+      );
       const stepConfirmedSlowWalk =
-        curr.hasStepSensor !== false && stepDelta >= 2 && geoDelta >= 2.0;
+        hasStepSensor &&
+        hasPlausibleStepCadence &&
+        geoDelta >= AntiCheatService.MIN_STEP_CONFIRMED_METERS &&
+        geoDelta <= maxPlausibleStepDistance;
+
+      // Uncorroborated indoor stationary protection when device has a step sensor
+      const isUncorroboratedStationary =
+        hasStepSensor &&
+        !stepConfirmedSlowWalk &&
+        safeSpeedMps < AntiCheatService.MOVING_SPEED_MPS;
+
+      const deadbandMeters = isUncorroboratedStationary
+        ? Math.max(
+            AntiCheatService.MIN_STATIONARY_UNCORROBORATED_DEADBAND_METERS,
+            Math.min(
+              AntiCheatService.MAX_STATIONARY_UNCORROBORATED_DEADBAND_METERS,
+              maxAccuracy * AntiCheatService.UNCORROBORATED_ACCURACY_MULTIPLIER,
+            ),
+          )
+        : Math.max(
+            AntiCheatService.MIN_STATIONARY_DEADBAND_METERS,
+            Math.min(
+              AntiCheatService.MAX_STATIONARY_DEADBAND_METERS,
+              maxAccuracy * AntiCheatService.DEFAULT_ACCURACY_MULTIPLIER,
+            ),
+          );
 
       if (geoDelta < deadbandMeters && !stepConfirmedSlowWalk) {
+        pendingMoveCandidate = null;
         rejectedSegments++;
         recordReject('stationary_drift');
         continue;
       }
+
+      // Hold-and-confirm for isolated uncorroborated indoor spikes at stationary/low speed:
+      // prevents A -> B (+15m bounce, 0 steps) -> A from crediting fake distance.
+      if (isUncorroboratedStationary) {
+        const confirmedBySecondFix =
+          pendingMoveCandidate !== null &&
+          pendingMoveCandidate.recordedAt.getTime() < curr.recordedAt.getTime() &&
+          haversineMeters(
+            pendingMoveCandidate.latitude,
+            pendingMoveCandidate.longitude,
+            curr.latitude,
+            curr.longitude,
+          ) <= Math.max(10.0, maxAccuracy * 0.75) &&
+          haversineMeters(
+            anchor.latitude,
+            anchor.longitude,
+            curr.latitude,
+            curr.longitude,
+          ) >= deadbandMeters;
+        if (!confirmedBySecondFix) {
+          pendingMoveCandidate = curr;
+          rejectedSegments++;
+          recordReject('unconfirmed_stationary_bounce');
+          continue;
+        }
+      }
+      pendingMoveCandidate = null;
 
       totalMeters += geoDelta;
       acceptedSegments++;

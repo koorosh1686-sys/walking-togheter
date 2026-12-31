@@ -82,7 +82,8 @@ class TrackingSessionManager(
     private var antiCheatEngine: AntiCheatEngine? = null
     private var userWeightKg: Float = FitnessMetricsCalculator.DEFAULT_WEIGHT_KG
     private var opponentTargetSpeedMps: Double = 0.0
-    private var lastLocationTimeMs: Long = 0L
+    private var lastSeenFixTimeMs: Long = 0L
+    private var lastAcceptedAnchorTimeMs: Long = 0L
     private var lastCreditedStepsSnapshot: Int = 0
     private var authSteps: Int = 0
     private var lastEnqueuedSteps: Int = 0
@@ -115,7 +116,8 @@ class TrackingSessionManager(
         synchronized(stateLock) {
             userWeightKg = if (weightKg > 20f) weightKg else FitnessMetricsCalculator.DEFAULT_WEIGHT_KG
             antiCheatEngine = AntiCheatEngine(config.mode)
-            lastLocationTimeMs = 0L
+            lastSeenFixTimeMs = 0L
+            lastAcceptedAnchorTimeMs = 0L
             lastCreditedStepsSnapshot = 0
             authSteps = 0
             lastEnqueuedSteps = 0
@@ -178,7 +180,10 @@ class TrackingSessionManager(
         hasStepSensor: Boolean,
         startedAtMs: Long? = null,
         endedAtMs: Long? = null,
-        raceType: String = "sprint"
+        raceType: String = "sprint",
+        initialServerDistanceMeters: Double = 0.0,
+        initialServerSteps: Int = 0,
+        initialServerCalories: Double = 0.0
     ): Boolean {
         if (roomId.isBlank()) return false
         val existing = _state.value
@@ -215,15 +220,30 @@ class TrackingSessionManager(
             roomName = roomName
         )
 
+        val safeInitDist = if (initialServerDistanceMeters.isFinite() && initialServerDistanceMeters >= 0.0) {
+            initialServerDistanceMeters
+        } else {
+            0.0
+        }
+        val safeInitSteps = initialServerSteps.coerceAtLeast(0)
+        val safeInitCalories = if (initialServerCalories.isFinite() && initialServerCalories >= 0.0) {
+            initialServerCalories
+        } else {
+            0.0
+        }
+
         synchronized(stateLock) {
             userWeightKg = if (weightKg > 20f) weightKg else FitnessMetricsCalculator.DEFAULT_WEIGHT_KG
-            antiCheatEngine = AntiCheatEngine(config.mode)
-            lastLocationTimeMs = 0L
-            lastCreditedStepsSnapshot = 0
-            authSteps = 0
-            lastEnqueuedSteps = 0
-            authDistanceMeters = 0.0
-            authCaloriesBurned = 0.0
+            antiCheatEngine = AntiCheatEngine(config.mode).apply {
+                syncCanonicalDistance(safeInitDist)
+            }
+            lastSeenFixTimeMs = 0L
+            lastAcceptedAnchorTimeMs = 0L
+            lastCreditedStepsSnapshot = safeInitSteps
+            authSteps = safeInitSteps
+            lastEnqueuedSteps = safeInitSteps
+            authDistanceMeters = safeInitDist
+            authCaloriesBurned = safeInitCalories
             authHasStepSensor = hasStepSensor
             authHasGyroscope = false
             authLastAccelMag = 9.81f
@@ -242,12 +262,12 @@ class TrackingSessionManager(
             configuration = config,
             elapsedSeconds = initialElapsedSec,
             remainingSeconds = initialRemainingSec,
-            distanceMeters = 0.0,
-            serverAcceptedDistanceMeters = 0.0,
-            steps = 0,
+            distanceMeters = safeInitDist,
+            serverAcceptedDistanceMeters = safeInitDist,
+            steps = safeInitSteps,
             hasStepSensor = hasStepSensor,
-            caloriesBurned = 0.0,
-            currentPaceSecPerKm = 0,
+            caloriesBurned = safeInitCalories,
+            currentPaceSecPerKm = FitnessMetricsCalculator.calculatePaceSecPerKm(safeInitDist, initialElapsedSec),
             currentGpsAccuracyMeters = null,
             hasGpsLock = false,
             opponentDistanceMeters = 0.0,
@@ -323,6 +343,7 @@ class TrackingSessionManager(
         synchronized(stateLock) {
             if (_state.value.multiplayerRoomId != roomId) return
             authDistanceMeters = validatedDistanceMeters
+            antiCheatEngine?.syncCanonicalDistance(validatedDistanceMeters)
             if (serverSteps != null && serverSteps >= 0) {
                 authSteps = maxOf(authSteps, serverSteps)
             }
@@ -377,9 +398,10 @@ class TrackingSessionManager(
 
     fun setPaused(paused: Boolean) {
         if (!paused) {
-            val isMp = _state.value.isMultiplayer
             synchronized(stateLock) {
-                lastLocationTimeMs = if (isMp) ServerClock.nowMs() else System.currentTimeMillis()
+                // Keep lastSeenFixTimeMs/lastAcceptedAnchorTimeMs unchanged so the first real
+                // GPS fix after resume is never blocked by a synthetic wall-clock floor.
+                lastCreditedStepsSnapshot = authSteps
             }
         }
         _state.update { current ->
@@ -517,7 +539,7 @@ class TrackingSessionManager(
 
         val (evaluation, addedCalories, score, status, events, snapshotDist, snapshotCal) = synchronized(stateLock) {
             val engine = antiCheatEngine ?: return
-            if (lastLocationTimeMs > 0L && timestampMs <= lastLocationTimeMs) {
+            if (lastSeenFixTimeMs > 0L && timestampMs <= lastSeenFixTimeMs) {
                 return
             }
             val recentStepDelta = (authSteps - lastCreditedStepsSnapshot).coerceAtLeast(0)
@@ -529,11 +551,13 @@ class TrackingSessionManager(
                 isMockLocation = isMock,
                 timestampMs = timestampMs,
                 hasStepSensor = authHasStepSensor,
-                recentStepDelta = recentStepDelta
+                recentStepDelta = recentStepDelta,
+                totalSteps = authSteps
             )
 
-            val deltaSeconds = if (lastLocationTimeMs > 0L) {
-                ((timestampMs - lastLocationTimeMs) / 1000.0).coerceIn(0.5, 30.0)
+            // Calorie span uses the exact accepted anchor timestamp (never shifted by rejected drift fixes)
+            val deltaSeconds = if (lastAcceptedAnchorTimeMs > 0L) {
+                ((timestampMs - lastAcceptedAnchorTimeMs) / 1000.0).coerceIn(0.5, 60.0)
             } else {
                 2.0
             }
@@ -542,8 +566,13 @@ class TrackingSessionManager(
                 accuracyMeters.isFinite() && accuracyMeters > 0f &&
                 accuracyMeters <= AntiCheatEngine.MAX_USABLE_ACCURACY_METERS
 
-            if (eval.acceptedPoint != null || eval.rejectReason == null || eval.rejectReason == "stationary_drift") {
-                lastLocationTimeMs = timestampMs
+            if (eval.rejectReason != "invalid_coordinates" &&
+                eval.rejectReason != "duplicate_or_out_of_order_timestamp"
+            ) {
+                lastSeenFixTimeMs = timestampMs
+            }
+            if (eval.acceptedPoint != null || eval.anchorRelocated) {
+                lastAcceptedAnchorTimeMs = timestampMs
             }
             if (eval.creditedDistanceMeters > 0.0) {
                 lastCreditedStepsSnapshot = authSteps
@@ -793,7 +822,8 @@ class TrackingSessionManager(
     fun resetToIdle() {
         synchronized(stateLock) {
             antiCheatEngine = null
-            lastLocationTimeMs = 0L
+            lastSeenFixTimeMs = 0L
+            lastAcceptedAnchorTimeMs = 0L
             lastCreditedStepsSnapshot = 0
             authSteps = 0
             lastEnqueuedSteps = 0

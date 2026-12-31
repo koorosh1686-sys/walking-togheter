@@ -41,7 +41,7 @@ object RaceStandings {
             val rawMeters = if (p.userId == currentUserId && selfServerAcceptedMeters != null &&
                 selfServerAcceptedMeters.isFinite() && selfServerAcceptedMeters >= 0.0
             ) {
-                maxOf(p.distanceMeters, selfServerAcceptedMeters)
+                selfServerAcceptedMeters
             } else {
                 p.distanceMeters
             }

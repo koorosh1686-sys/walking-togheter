@@ -65,6 +65,8 @@ class TrackingForegroundService : Service(), SensorEventListener {
     private var isLocationRegistered = false
     private var areSensorsRegistered = false
     private var lastAcceptedFixTimeMs = 0L
+    private var sessionAnchorElapsedNanos = 0L
+    private var sessionAnchorUtcMs = 0L
     private var currentSessionToken: String? = null
     private var sensorThread: HandlerThread? = null
     private var sensorHandler: Handler? = null
@@ -86,17 +88,29 @@ class TrackingForegroundService : Service(), SensorEventListener {
                 if (!location.hasAccuracy() || !location.accuracy.isFinite() || location.accuracy <= 0f) {
                     continue
                 }
-                val fixTimeMs = if (sessionManager.state.value.isMultiplayer) {
-                    if (location.elapsedRealtimeNanos > 0L) {
-                        val ageMs = (fixAgeNanos / 1_000_000L).coerceAtLeast(0L)
-                        ServerClock.nowMs() - ageMs
-                    } else {
-                        ServerClock.nowMs()
+                // Unified session-anchored monotonic clock for BOTH Solo Run and Multiplayer.
+                // Prevents ServerClock RTT re-syncs or device wall-clock changes from dropping
+                // valid walking fixes or distorting dtSec in jump/speed checks.
+                val fixTimeMs = if (location.elapsedRealtimeNanos > 0L) {
+                    if (sessionAnchorElapsedNanos == 0L) {
+                        sessionAnchorElapsedNanos = location.elapsedRealtimeNanos
+                        sessionAnchorUtcMs = if (sessionManager.state.value.isMultiplayer) {
+                            val ageMs = (fixAgeNanos / 1_000_000L).coerceAtLeast(0L)
+                            ServerClock.nowMs() - ageMs
+                        } else {
+                            if (location.time > 0L) location.time else System.currentTimeMillis()
+                        }
                     }
+                    val deltaMs = (location.elapsedRealtimeNanos - sessionAnchorElapsedNanos) / 1_000_000L
+                    sessionAnchorUtcMs + deltaMs
+                } else if (location.time > 0L) {
+                    location.time
+                } else if (sessionManager.state.value.isMultiplayer) {
+                    ServerClock.nowMs()
                 } else {
-                    if (location.time > 0L) location.time else System.currentTimeMillis()
+                    System.currentTimeMillis()
                 }
-                if (fixTimeMs <= lastAcceptedFixTimeMs) {
+                if (lastAcceptedFixTimeMs > 0L && fixTimeMs <= lastAcceptedFixTimeMs) {
                     continue
                 }
                 lastAcceptedFixTimeMs = fixTimeMs
@@ -136,6 +150,8 @@ class TrackingForegroundService : Service(), SensorEventListener {
                 if (incomingSessionToken != null && incomingSessionToken != currentSessionToken) {
                     currentSessionToken = incomingSessionToken
                     lastAcceptedFixTimeMs = 0L
+                    sessionAnchorElapsedNanos = 0L
+                    sessionAnchorUtcMs = 0L
                     stepCounterBaseline = null
                 }
                 if (promoteToForeground()) {
@@ -377,6 +393,8 @@ class TrackingForegroundService : Service(), SensorEventListener {
         sensorHandler = null
         stepCounterBaseline = null
         lastAcceptedFixTimeMs = 0L
+        sessionAnchorElapsedNanos = 0L
+        sessionAnchorUtcMs = 0L
         if (isLocationRegistered) {
             runCatching { fusedLocationClient.removeLocationUpdates(locationCallback) }
             isLocationRegistered = false

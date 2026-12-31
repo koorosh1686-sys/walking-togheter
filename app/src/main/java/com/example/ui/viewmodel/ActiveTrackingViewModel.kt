@@ -104,11 +104,12 @@ class ActiveTrackingViewModel(
         ServerClock.syncFromIso(room.serverTime)
         val startedAtMs = ServerClock.parseIsoUtcMillis(room.startedAt)
         val endedAtMs = ServerClock.parseIsoUtcMillis(room.endedAt)
-        val serverLastSeq = if (currentUserId.isNotBlank()) {
-            room.participants.firstOrNull { it.userId == currentUserId }?.lastSequence ?: -1
+        val myParticipant = if (currentUserId.isNotBlank()) {
+            room.participants.firstOrNull { it.userId == currentUserId }
         } else {
-            -1
+            null
         }
+        val serverLastSeq = myParticipant?.lastSequence ?: -1
         val startedNew = sessionManager.beginMultiplayerSession(
             roomId = room.id,
             roomName = room.roomName,
@@ -117,7 +118,10 @@ class ActiveTrackingViewModel(
             hasStepSensor = hasStepSensor,
             startedAtMs = startedAtMs,
             endedAtMs = endedAtMs,
-            raceType = room.raceType
+            raceType = room.raceType,
+            initialServerDistanceMeters = myParticipant?.distanceMeters ?: 0.0,
+            initialServerSteps = myParticipant?.steps ?: 0,
+            initialServerCalories = myParticipant?.calories ?: 0.0
         )
 
         if (startedNew) {
