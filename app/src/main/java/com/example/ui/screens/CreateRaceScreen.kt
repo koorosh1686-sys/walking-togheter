@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -293,7 +294,7 @@ fun CreateRaceScreen(
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.mode_solo_run_title),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -393,7 +394,7 @@ fun CreateRaceScreen(
                             onClick = { requestPermissionsAndStart() },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(54.dp)
+                                .heightIn(min = 54.dp)
                                 .testTag("create_race_cta_button"),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -429,7 +430,7 @@ private fun ModeSegmentButton(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(48.dp),
+        modifier = modifier.heightIn(min = 48.dp),
         shape = RoundedCornerShape(14.dp),
         color = if (selected) LimeAccentMuted else Color.Transparent,
         border = if (selected) BorderStroke(1.dp, LimeAccent.copy(alpha = 0.45f)) else null
@@ -467,7 +468,7 @@ private fun DurationGridCard(
     val language = LocalAppLanguage.current
     Surface(
         onClick = onClick,
-        modifier = modifier.height(88.dp),
+        modifier = modifier.heightIn(min = 88.dp),
         shape = RoundedCornerShape(18.dp),
         color = if (selected) LimeAccentMuted.copy(alpha = 0.55f) else CharcoalPanel,
         border = BorderStroke(
@@ -477,7 +478,8 @@ private fun DurationGridCard(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .heightIn(min = 88.dp)
                 .padding(12.dp)
         ) {
             if (selected) {
@@ -520,7 +522,7 @@ private fun RaceTypeCard(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(78.dp),
+        modifier = modifier.heightIn(min = 78.dp),
         shape = RoundedCornerShape(18.dp),
         color = if (selected) LimeAccentMuted.copy(alpha = 0.5f) else CharcoalPanel,
         border = BorderStroke(
@@ -530,8 +532,9 @@ private fun RaceTypeCard(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp),
+                .fillMaxWidth()
+                .heightIn(min = 78.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {

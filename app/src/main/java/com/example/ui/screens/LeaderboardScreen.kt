@@ -130,7 +130,8 @@ fun LeaderboardScreen(
                     Text(
                         text = stringResource(R.string.brand_tagline),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        modifier = Modifier.weight(1f)
                     )
                     IconButton(
                         onClick = onRefresh,
@@ -194,14 +195,36 @@ fun LeaderboardScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                                 ) {
-                                                    Text(race.participantA, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                                                    Text(stringResource(R.string.label_vs), style = MaterialTheme.typography.labelSmall, color = LimeAccent)
-                                                    Text(race.participantB, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                                                    Text(
+                                                        race.participantA,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = TextPrimary,
+                                                        maxLines = 1,
+                                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
+                                                    Text(
+                                                        stringResource(R.string.label_vs),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = LimeAccent,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                    Text(
+                                                        race.participantB,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = TextPrimary,
+                                                        maxLines = 1,
+                                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f, fill = false)
+                                                    )
                                                 }
                                                 Text(
                                                     text = "${LocaleManager.formatDecimal(race.distanceAKm, 2, language)} $unitKm • ${race.modeLabel}",
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = TextSecondary
+                                                    color = TextSecondary,
+                                                    maxLines = 1,
+                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
@@ -214,6 +237,8 @@ fun LeaderboardScreen(
                                                 text = stringResource(R.string.status_live),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                 color = OnLimeDark,
+                                                maxLines = 1,
+                                                softWrap = false,
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                             )
                                         }
@@ -280,7 +305,8 @@ fun LeaderboardScreen(
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                         ),
                                         color = if (isSelected) LimeAccent else TextSecondary,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                     )
                                 }
                             )

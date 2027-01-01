@@ -35,6 +35,7 @@ data class BackendAuthTokens(
 interface BackendAuthTokenStore {
     val hasSessionFlow: StateFlow<Boolean>
     fun hasSession(): Boolean
+    suspend fun ensureSessionLoaded(): Boolean = getTokens() != null
     suspend fun getTokens(): BackendAuthTokens?
     suspend fun saveTokens(accessToken: String, refreshToken: String, backendUserId: String)
     suspend fun clear()
@@ -92,6 +93,10 @@ class EncryptedBackendAuthTokenStore(private val context: Context) : BackendAuth
     private var loaded: Boolean = false
 
     override fun hasSession(): Boolean = cachedTokens != null || _hasSessionFlow.value
+
+    override suspend fun ensureSessionLoaded(): Boolean {
+        return if (loaded) cachedTokens != null else getTokens() != null
+    }
 
     override suspend fun getTokens(): BackendAuthTokens? {
         if (loaded) return cachedTokens

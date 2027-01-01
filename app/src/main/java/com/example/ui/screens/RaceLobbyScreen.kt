@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
@@ -261,6 +264,7 @@ fun RaceLobbyScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -269,11 +273,13 @@ fun RaceLobbyScreen(
                                 contentDescription = null,
                                 tint = LimeAccent
                             )
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = stringResource(R.string.lobby_open_chat),
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = TextPrimary
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = stringResource(R.string.lobby_chat_subtitle),
@@ -282,10 +288,13 @@ fun RaceLobbyScreen(
                                 )
                             }
                         }
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = stringResource(R.string.lobby_open_chat_action),
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = LimeAccent
+                            color = LimeAccent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -547,20 +556,37 @@ fun RaceLobbyScreen(
                     if (friends.isEmpty()) {
                         Text(stringResource(R.string.friends_empty_all), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
                     } else {
-                        friends.forEach { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    UserAvatar(item.friend.displayName, size = 36.dp, isOnline = item.online)
-                                    Text(item.friend.displayName, color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
-                                }
-                                TextButton(onClick = { onInviteFriends(roomId, listOf(item.friend.id)) }) {
-                                    Text(stringResource(R.string.action_invite), color = LimeAccent)
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            friends.forEach { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        UserAvatar(item.friend.displayName, size = 36.dp, isOnline = item.online)
+                                        Text(
+                                            text = item.friend.displayName,
+                                            color = TextPrimary,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    TextButton(onClick = { onInviteFriends(roomId, listOf(item.friend.id)) }) {
+                                        Text(stringResource(R.string.action_invite), color = LimeAccent, maxLines = 1, softWrap = false)
+                                    }
                                 }
                             }
                         }

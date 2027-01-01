@@ -94,6 +94,8 @@ class TrackingSessionManager(
     private var authLastAccelMag: Float = 9.81f
     private var authLastGyroMag: Float = 0f
     private var authHasGpsLock: Boolean = false
+    private var loggedFirstGpsFix: Boolean = false
+    private var loggedFirstStepDelta: Boolean = false
     private var droppedTelemetrySamplesCount: Int = 0
     private val recentRouteRing = ArrayDeque<TrackPoint>(6)
     private var authoritativeStartedAtMs: Long? = null
@@ -128,6 +130,8 @@ class TrackingSessionManager(
             authLastAccelMag = 9.81f
             authLastGyroMag = 0f
             authHasGpsLock = false
+            loggedFirstGpsFix = false
+            loggedFirstStepDelta = false
             droppedTelemetrySamplesCount = 0
             recentRouteRing.clear()
             authoritativeStartedAtMs = null
@@ -135,6 +139,7 @@ class TrackingSessionManager(
             opponentTargetSpeedMps = 0.0
             telemetryQueue.clear()
         }
+        DiagnosticLog.info("Session", "beginSession mode=${config.mode} durationMin=${config.durationMinutes} hasStepSensor=$hasStepSensor weightKg=$weightKg")
 
         _state.value = LiveTrackingState(
             lifecycle = TrackingLifecycleState.ACTIVE,
@@ -249,6 +254,8 @@ class TrackingSessionManager(
             authLastAccelMag = 9.81f
             authLastGyroMag = 0f
             authHasGpsLock = false
+            loggedFirstGpsFix = false
+            loggedFirstStepDelta = false
             droppedTelemetrySamplesCount = 0
             recentRouteRing.clear()
             authoritativeStartedAtMs = startedAtMs
@@ -256,6 +263,10 @@ class TrackingSessionManager(
             opponentTargetSpeedMps = 0.0
             telemetryQueue.clear()
         }
+        DiagnosticLog.info(
+            "Session",
+            "beginMultiplayerSession roomId=$roomId raceType=$raceType durationMin=$resolvedDurationMin hasStepSensor=$hasStepSensor initDistM=$safeInitDist initSteps=$safeInitSteps initCal=$safeInitCalories startedAtMs=$startedAtMs endedAtMs=$endedAtMs"
+        )
 
         _state.value = LiveTrackingState(
             lifecycle = TrackingLifecycleState.ACTIVE,
@@ -378,6 +389,20 @@ class TrackingSessionManager(
 
     fun setGpsError(message: String?) {
         _state.update { it.copy(gpsError = message) }
+    }
+
+    /**
+     * Updates whether step counting is actively permitted/available mid-session without
+     * resetting recorded distance, steps, calories, or anti-cheat state.
+     */
+    fun updateStepSensorAvailability(hasStepSensor: Boolean) {
+        synchronized(stateLock) {
+            authHasStepSensor = hasStepSensor
+        }
+        _state.update { current ->
+            if (current.hasStepSensor == hasStepSensor) current else current.copy(hasStepSensor = hasStepSensor)
+        }
+        DiagnosticLog.info("Sensor", "updateStepSensorAvailability hasStepSensor=$hasStepSensor")
     }
 
     fun markMultiplayerCompleted(roomId: String? = null) {
@@ -627,6 +652,23 @@ class TrackingSessionManager(
             )
         }
 
+        val isUsableFix = accuracyMeters.isFinite() && accuracyMeters > 0f &&
+            accuracyMeters <= AntiCheatEngine.MAX_USABLE_ACCURACY_METERS
+        val shouldLogFirstFix = synchronized(stateLock) {
+            if (!loggedFirstGpsFix) {
+                loggedFirstGpsFix = true
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldLogFirstFix) {
+            DiagnosticLog.info(
+                "GPS",
+                "firstFix accuracyM=$accuracyMeters usable=$isUsableFix isMock=$isMock rejectReason=${evaluation.rejectReason} creditedM=${evaluation.creditedDistanceMeters}"
+            )
+        }
+
         _state.update { state ->
             val updatedPoints = if (evaluation.acceptedPoint != null) {
                 // Keep route list bounded cleanly for smooth Canvas rendering
@@ -649,7 +691,7 @@ class TrackingSessionManager(
                 caloriesBurned = snapshotCal,
                 currentPaceSecPerKm = FitnessMetricsCalculator.calculatePaceSecPerKm(snapshotDist, state.elapsedSeconds),
                 currentGpsAccuracyMeters = accuracyMeters,
-                hasGpsLock = accuracyMeters > 0f && accuracyMeters <= AntiCheatEngine.MAX_USABLE_ACCURACY_METERS,
+                hasGpsLock = isUsableFix,
                 routePoints = updatedPoints,
                 suspicionScore = score,
                 antiCheatStatus = status,
@@ -657,7 +699,11 @@ class TrackingSessionManager(
                 lastLocationSpeedKmh = if (speedMps.isFinite()) (speedMps * 3.6).coerceAtLeast(0.0) else 0.0,
                 lastLocationIsMock = isMock,
                 rejectedFixesCount = updatedRejects,
-                gpsError = if (isMock) "Mock location detected." else null
+                gpsError = when {
+                    isMock -> "Mock location detected."
+                    isUsableFix -> null
+                    else -> state.gpsError
+                }
             )
         }
     }
@@ -667,12 +713,17 @@ class TrackingSessionManager(
         val current = _state.value
         if (current.lifecycle != TrackingLifecycleState.ACTIVE) return
 
-        val (newSteps, newCalories) = synchronized(stateLock) {
+        val (newSteps, newCalories, shouldLogFirstStep) = synchronized(stateLock) {
             // Add subtle step-based calorie contribution when walking indoors/between GPS updates
             val stepCalorieBoost = if (!authHasGpsLock) stepDelta * 0.038 * (userWeightKg / 70.0) else 0.0
             authSteps += stepDelta
             authCaloriesBurned += stepCalorieBoost
-            authSteps to authCaloriesBurned
+            val first = !loggedFirstStepDelta
+            if (first) loggedFirstStepDelta = true
+            Triple(authSteps, authCaloriesBurned, first)
+        }
+        if (shouldLogFirstStep) {
+            DiagnosticLog.info("Sensor", "firstStepDelta delta=$stepDelta totalSteps=$newSteps cal=$newCalories hasGpsLock=$authHasGpsLock")
         }
 
         _state.update {
@@ -833,6 +884,8 @@ class TrackingSessionManager(
             authLastAccelMag = 9.81f
             authLastGyroMag = 0f
             authHasGpsLock = false
+            loggedFirstGpsFix = false
+            loggedFirstStepDelta = false
             droppedTelemetrySamplesCount = 0
             recentRouteRing.clear()
             authoritativeStartedAtMs = null

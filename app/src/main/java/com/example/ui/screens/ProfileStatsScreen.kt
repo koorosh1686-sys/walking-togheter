@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -384,18 +386,22 @@ fun ProfileStatsScreen(
                                 Icon(Icons.Rounded.MarkEmailRead, contentDescription = null, tint = StatusWarning)
                                 Text(stringResource(R.string.profile_verify_email_banner), color = TextPrimary, fontWeight = FontWeight.SemiBold)
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 OutlinedButton(
                                     onClick = onSendVerificationEmail,
                                     border = BorderStroke(1.dp, StatusWarning)
                                 ) {
-                                    Text(stringResource(R.string.profile_resend_email), color = StatusWarning)
+                                    Text(stringResource(R.string.profile_resend_email), color = StatusWarning, maxLines = 1)
                                 }
                                 TextButton(onClick = { showVerifyCodeDialog = true }) {
-                                    Text(stringResource(R.string.profile_verify_enter_code), color = LimeAccent)
+                                    Text(stringResource(R.string.profile_verify_enter_code), color = LimeAccent, maxLines = 1)
                                 }
                                 TextButton(onClick = onRefreshVerificationStatus) {
-                                    Text(stringResource(R.string.profile_i_verified), color = TextSecondary)
+                                    Text(stringResource(R.string.profile_i_verified), color = TextSecondary, maxLines = 1)
                                 }
                             }
                         }
@@ -665,7 +671,7 @@ fun ProfileStatsScreen(
                     ) {
                         Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.profile_btn_account), maxLines = 1)
+                        Text(stringResource(R.string.profile_btn_account), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                     Button(
                         onClick = { showEditProfileDialog = true },
@@ -678,7 +684,7 @@ fun ProfileStatsScreen(
                     ) {
                         Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.profile_btn_edit), maxLines = 1)
+                        Text(stringResource(R.string.profile_btn_edit), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                 }
             }

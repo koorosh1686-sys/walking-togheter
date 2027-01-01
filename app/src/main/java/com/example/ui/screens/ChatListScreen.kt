@@ -7,20 +7,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -362,14 +367,23 @@ fun ChatListScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     OutlinedButton(
                                         onClick = { showNewChatDialog = true },
                                         shape = RoundedCornerShape(12.dp),
                                         border = BorderStroke(1.dp, LimeAccent),
-                                        modifier = Modifier.height(48.dp)
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
-                                        Text(stringResource(R.string.chat_btn_new_chat), color = LimeAccent)
+                                        Text(
+                                            text = stringResource(R.string.chat_btn_new_chat),
+                                            color = LimeAccent,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
                                     }
                                     Button(
                                         onClick = { showNewGroupDialog = true },
@@ -378,9 +392,14 @@ fun ChatListScreen(
                                             containerColor = LimeAccent,
                                             contentColor = OnLimeDark
                                         ),
-                                        modifier = Modifier.height(48.dp)
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
-                                        Text(stringResource(R.string.chat_btn_new_group), fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = stringResource(R.string.chat_btn_new_group),
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -718,7 +737,10 @@ private fun NewGroupDialog(
         containerColor = CharcoalPanel,
         title = { Text(stringResource(R.string.chat_dialog_group_title), color = TextPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },

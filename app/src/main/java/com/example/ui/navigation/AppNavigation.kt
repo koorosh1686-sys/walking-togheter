@@ -54,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -201,6 +202,16 @@ fun WalkingTogetherRoot(
         contract = ActivityResultContracts.RequestPermission()
     ) { /* Gracefully continue regardless of grant */ }
 
+    val requiredTrackingPermissions = remember {
+        buildList {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(Manifest.permission.ACTIVITY_RECOGNITION)
+            }
+        }.toTypedArray()
+    }
+
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
@@ -210,8 +221,14 @@ fun WalkingTogetherRoot(
         if (granted && room != null && room.status == "IN_PROGRESS" &&
             room.participants.any { it.userId == userProfile.backendUserId }
         ) {
-            trackingViewModel.startMultiplayerRace(context, room, userProfile.weightKg)
+            trackingViewModel.startMultiplayerRace(
+                context = context,
+                room = room,
+                userWeightKg = userProfile.weightKg,
+                currentUserId = userProfile.backendUserId
+            )
         }
+        trackingViewModel.refreshTrackingPermissions(context)
     }
 
     LaunchedEffect(Unit) {
@@ -271,12 +288,11 @@ fun WalkingTogetherRoot(
                         currentUserId = userProfile.backendUserId
                     )
                     if (!started) {
-                        locationPermissionLauncher.launch(
-                            arrayOf(
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                                Manifest.permission.ACCESS_COARSE_LOCATION
-                            )
-                        )
+                        locationPermissionLauncher.launch(requiredTrackingPermissions)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        locationPermissionLauncher.launch(requiredTrackingPermissions)
                     }
                 } else {
                     trackingViewModel.syncMultiplayerTimestamps(room)
@@ -902,13 +918,18 @@ fun WalkingTogetherRoot(
                                     null
                                 },
                                 onRequestLocationPermission = {
-                                    locationPermissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION
-                                        )
-                                    )
+                                    locationPermissionLauncher.launch(requiredTrackingPermissions)
                                 },
+                                missingStepPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                                    !trackingState.hasStepSensor &&
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.ACTIVITY_RECOGNITION
+                                    ) != PackageManager.PERMISSION_GRANTED &&
+                                    ((context.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager)?.let { sm ->
+                                        sm.getDefaultSensor(android.hardware.Sensor.TYPE_STEP_COUNTER) != null ||
+                                            sm.getDefaultSensor(android.hardware.Sensor.TYPE_STEP_DETECTOR) != null
+                                    } == true),
                                 onPause = { trackingViewModel.pauseRace(context) },
                                 onResume = { trackingViewModel.resumeRace(context) },
                                 onFinishRace = {

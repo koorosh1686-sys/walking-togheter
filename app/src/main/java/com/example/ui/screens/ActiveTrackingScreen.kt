@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -118,6 +119,7 @@ fun ActiveTrackingScreen(
     isFinishingMultiplayer: Boolean = false,
     onOpenPortalChat: (() -> Unit)? = null,
     onRequestLocationPermission: (() -> Unit)? = null,
+    missingStepPermission: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val language = LocalAppLanguage.current
@@ -158,7 +160,7 @@ fun ActiveTrackingScreen(
         onNavigateBackBackground()
     }
 
-    val isPaused = !isMultiplayer && trackingState.lifecycle == TrackingLifecycleState.PAUSED
+    val isPaused = trackingState.lifecycle == TrackingLifecycleState.PAUSED
     val config = trackingState.configuration
 
     val ringProgress = remember(
@@ -229,6 +231,7 @@ fun ActiveTrackingScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -242,13 +245,14 @@ fun ActiveTrackingScreen(
                                 tint = TextPrimary
                             )
                         }
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = multiplayerRoom?.roomName?.takeIf { it.isNotBlank() }
                                     ?: stringResource(R.string.app_name),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TextPrimary,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                             Text(
                                 text = if (isMultiplayer) {
@@ -270,7 +274,8 @@ fun ActiveTrackingScreen(
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -295,7 +300,10 @@ fun ActiveTrackingScreen(
                         Surface(
                             shape = RoundedCornerShape(50),
                             color = statusPillColor.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, statusPillColor)
+                            border = BorderStroke(1.dp, statusPillColor),
+                            modifier = Modifier
+                                .heightIn(min = 28.dp)
+                                .testTag("tracking_status_pill")
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -311,7 +319,9 @@ fun ActiveTrackingScreen(
                                 Text(
                                     text = stringResource(if (isPaused) R.string.status_paused else R.string.status_live),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = statusPillColor
+                                    color = statusPillColor,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -380,7 +390,8 @@ fun ActiveTrackingScreen(
                                 )
                             }
                             if (trackingState.gpsError != null && onRequestLocationPermission != null &&
-                                activeError.contains("permission", ignoreCase = true)
+                                (activeError.contains("permission", ignoreCase = true) ||
+                                    activeError.contains("retry", ignoreCase = true))
                             ) {
                                 Button(
                                     onClick = onRequestLocationPermission,
@@ -391,11 +402,61 @@ fun ActiveTrackingScreen(
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(48.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("tracking_grant_location_button")
                                 ) {
-                                    Text(stringResource(R.string.tracking_grant_location))
+                                    Text(
+                                        text = stringResource(R.string.tracking_grant_location),
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
                                 }
+                            }
+                        }
+                    }
+                }
+            } else if (missingStepPermission && onRequestLocationPermission != null) {
+                item {
+                    FitnessPanelCard(
+                        borderColor = StatusWarning.copy(alpha = 0.65f),
+                        backgroundColor = StatusWarning.copy(alpha = 0.12f),
+                        modifier = Modifier.testTag("tracking_step_permission_banner")
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = StatusWarning,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.permission_location_rationale),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Button(
+                                onClick = onRequestLocationPermission,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = LimeAccent,
+                                    contentColor = OnLimeDark
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("tracking_allow_step_permission_button")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.call_allow_permissions),
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -760,7 +821,7 @@ fun ActiveTrackingScreen(
                                 onClick = { if (isPaused) onResume() else onPause() },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(54.dp)
+                                    .heightIn(min = 54.dp)
                                     .testTag("tracking_pause_resume_button"),
                                 shape = RoundedCornerShape(16.dp),
                                 border = BorderStroke(1.dp, PanelBorder),
@@ -777,7 +838,9 @@ fun ActiveTrackingScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = stringResource(if (isPaused) R.string.tracking_resume else R.string.tracking_pause),
-                                    style = MaterialTheme.typography.labelLarge
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -787,7 +850,7 @@ fun ActiveTrackingScreen(
                             enabled = !isFinishingMultiplayer && !isCountdown,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(54.dp)
+                                .heightIn(min = 54.dp)
                                 .testTag("tracking_finish_button"),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -970,6 +1033,7 @@ private fun DuelProgressRow(
             style = MaterialTheme.typography.bodySmall,
             color = TextSecondary,
             maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.width(96.dp)
         )
         Box(

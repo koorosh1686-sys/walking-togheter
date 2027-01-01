@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
@@ -18,6 +19,7 @@ import com.example.data.remote.RaceRoomSampleRequest
 import com.example.data.remote.ServerClock
 import com.example.data.remote.SubmitRoomSamplesRequest
 import com.example.domain.model.RaceConfiguration
+import com.example.tracking.DiagnosticLog
 import com.example.tracking.LiveTrackingState
 import com.example.tracking.TrackingForegroundService
 import com.example.tracking.TrackingLifecycleState
@@ -53,6 +55,7 @@ class ActiveTrackingViewModel(
     private val uploadMutex = Mutex()
     private var telemetryJob: Job? = null
     private var activeUploadRoomId: String? = null
+    private var firstUploadLoggedRoomId: String? = null
     private var nextSequence: Int = 0
     private val pendingSamples = mutableListOf<RaceRoomSampleRequest>()
 
@@ -62,9 +65,14 @@ class ActiveTrackingViewModel(
         userWeightKg: Float
     ) {
         val appContext = context.applicationContext
-        val sensorManager = appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        val hasStepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null ||
-            sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null
+        val hasHardwareStep = hasHardwareStepSensor(appContext)
+        val hasActivityPerm = hasActivityRecognitionPermission(appContext)
+        val hasStepSensor = hasHardwareStep && hasActivityPerm
+
+        DiagnosticLog.info(
+            "StartRace",
+            "solo mode=${config.mode} hasFine=${hasPreciseLocationPermission(appContext)} hasAnyLoc=${hasLocationPermission(appContext)} hasHwStep=$hasHardwareStep hasActivityPerm=$hasActivityPerm activeStepSensor=$hasStepSensor"
+        )
 
         stopTelemetryUploader()
         _telemetryError.value = null
@@ -73,6 +81,9 @@ class ActiveTrackingViewModel(
             weightKg = userWeightKg,
             hasStepSensor = hasStepSensor
         )
+        if (hasLocationPermission(appContext) && !hasPreciseLocationPermission(appContext)) {
+            sessionManager.setGpsError(PRECISE_LOCATION_WARNING)
+        }
         TrackingForegroundService.startService(
             appContext,
             TrackingForegroundService.ACTION_START,
@@ -92,14 +103,17 @@ class ActiveTrackingViewModel(
         currentUserId: String = ""
     ): Boolean {
         val appContext = context.applicationContext
-        if (!hasLocationPermission(appContext)) {
+        val hasAnyLocation = hasLocationPermission(appContext)
+        val hasFine = hasPreciseLocationPermission(appContext)
+        if (!hasAnyLocation) {
+            DiagnosticLog.warn("StartRace", "mp roomId=${room.id} blocked: missing location permission")
             sessionManager.setGpsError("Location permission is required to track your race.")
             return false
         }
 
-        val sensorManager = appContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        val hasStepSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null ||
-            sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null
+        val hasHardwareStep = hasHardwareStepSensor(appContext)
+        val hasActivityPerm = hasActivityRecognitionPermission(appContext)
+        val hasStepSensor = hasHardwareStep && hasActivityPerm
 
         ServerClock.syncFromIso(room.serverTime)
         val startedAtMs = ServerClock.parseIsoUtcMillis(room.startedAt)
@@ -110,6 +124,10 @@ class ActiveTrackingViewModel(
             null
         }
         val serverLastSeq = myParticipant?.lastSequence ?: -1
+        DiagnosticLog.info(
+            "StartRace",
+            "mp roomId=${room.id} hasUserId=${currentUserId.isNotBlank()} matchedParticipant=${myParticipant != null} hasFine=$hasFine hasHwStep=$hasHardwareStep hasActivityPerm=$hasActivityPerm activeStepSensor=$hasStepSensor serverLastSeq=$serverLastSeq"
+        )
         val startedNew = sessionManager.beginMultiplayerSession(
             roomId = room.id,
             roomName = room.roomName,
@@ -124,8 +142,13 @@ class ActiveTrackingViewModel(
             initialServerCalories = myParticipant?.calories ?: 0.0
         )
 
+        if (!hasFine) {
+            sessionManager.setGpsError(PRECISE_LOCATION_WARNING)
+        }
+
         if (startedNew) {
             _telemetryError.value = null
+            firstUploadLoggedRoomId = null
             nextSequence = maxOf(0, serverLastSeq + 1)
             synchronized(pendingSamples) { pendingSamples.clear() }
             TrackingForegroundService.startService(
@@ -136,6 +159,7 @@ class ActiveTrackingViewModel(
             startTelemetryUploader(room.id)
         } else if (activeUploadRoomId != room.id || telemetryJob?.isActive != true) {
             nextSequence = maxOf(nextSequence, serverLastSeq + 1)
+            sessionManager.updateStepSensorAvailability(hasStepSensor)
             // Re-ensure foreground service and uploader after process/UI recreation
             TrackingForegroundService.startService(
                 appContext,
@@ -143,8 +167,45 @@ class ActiveTrackingViewModel(
                 sessionId = "mp:${room.id}"
             )
             startTelemetryUploader(room.id)
+        } else {
+            sessionManager.updateStepSensorAvailability(hasStepSensor)
         }
         return true
+    }
+
+    /**
+     * Re-evaluates location and step-recognition permissions after a runtime permission dialog
+     * without resetting an active or paused tracking session.
+     */
+    fun refreshTrackingPermissions(context: Context) {
+        val appContext = context.applicationContext
+        val hasHardwareStep = hasHardwareStepSensor(appContext)
+        val hasActivityPerm = hasActivityRecognitionPermission(appContext)
+        val hasStepSensor = hasHardwareStep && hasActivityPerm
+        val hasAnyLoc = hasLocationPermission(appContext)
+        val hasFine = hasPreciseLocationPermission(appContext)
+
+        sessionManager.updateStepSensorAvailability(hasStepSensor)
+        if (hasAnyLoc && !hasFine) {
+            sessionManager.setGpsError(PRECISE_LOCATION_WARNING)
+        } else if (hasFine && sessionManager.state.value.gpsError?.contains("permission", ignoreCase = true) == true) {
+            sessionManager.setGpsError(null)
+        }
+
+        val lifecycle = sessionManager.state.value.lifecycle
+        if (hasAnyLoc && (lifecycle == TrackingLifecycleState.ACTIVE || lifecycle == TrackingLifecycleState.PAUSED)) {
+            if (lifecycle == TrackingLifecycleState.PAUSED && sessionManager.state.value.isMultiplayer) {
+                sessionManager.setPaused(false)
+            }
+            TrackingForegroundService.startService(
+                appContext,
+                TrackingForegroundService.ACTION_REFRESH_PERMISSIONS
+            )
+        }
+        DiagnosticLog.info(
+            "Permissions",
+            "refresh hasAnyLoc=$hasAnyLoc hasFine=$hasFine hasHwStep=$hasHardwareStep hasActivityPerm=$hasActivityPerm activeStepSensor=$hasStepSensor lifecycle=$lifecycle"
+        )
     }
 
     fun syncMultiplayerTimestamps(room: RaceRoomDto) {
@@ -293,6 +354,13 @@ class ActiveTrackingViewModel(
                 } else {
                     null
                 }
+                if (firstUploadLoggedRoomId != roomId) {
+                    firstUploadLoggedRoomId = roomId
+                    DiagnosticLog.info(
+                        "Telemetry",
+                        "firstUpload accepted roomId=$roomId count=${batch.size} seq=${batch.first().sequence}..${batch.last().sequence} hasStepSensor=${batch.last().hasStepSensor} validatedDistM=${resp?.validatedDistanceMeters} steps=${resp?.steps} cal=${resp?.calories} dq=${resp?.disqualified}"
+                    )
+                }
                 return@withLock FlushOutcome(
                     hasMore = synchronized(pendingSamples) { pendingSamples.isNotEmpty() },
                     succeeded = true
@@ -300,6 +368,13 @@ class ActiveTrackingViewModel(
             }.onFailure { err ->
                 val message = BackendConfig.extractApiErrorMessage(err)
                 Log.w(TAG, "Multiplayer sample upload failed (will retry): $message")
+                if (firstUploadLoggedRoomId != roomId) {
+                    firstUploadLoggedRoomId = roomId
+                    DiagnosticLog.warn(
+                        "Telemetry",
+                        "firstUpload rejected roomId=$roomId count=${batch.size} seq=${batch.first().sequence}..${batch.last().sequence} reason=$message"
+                    )
+                }
                 _telemetryError.value = message
                 return@withLock FlushOutcome(
                     hasMore = synchronized(pendingSamples) { pendingSamples.isNotEmpty() },
@@ -421,6 +496,27 @@ class ActiveTrackingViewModel(
         return fine || coarse
     }
 
+    private fun hasPreciseLocationPermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasActivityRecognitionPermission(context: Context): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACTIVITY_RECOGNITION
+            ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasHardwareStepSensor(context: Context): Boolean {
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        return sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null ||
+            sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR) != null
+    }
+
     override fun onCleared() {
         stopTelemetryUploader()
         super.onCleared()
@@ -438,6 +534,7 @@ class ActiveTrackingViewModel(
 
     companion object {
         private const val TAG = "ActiveTrackingVM"
+        const val PRECISE_LOCATION_WARNING = "Precise location permission is required for accurate GPS tracking."
         private const val TELEMETRY_INTERVAL_MS = 3_000L
         private const val MAX_DRAIN_PER_CYCLE = 60
         private const val MAX_UPLOAD_BATCH_SIZE = 30

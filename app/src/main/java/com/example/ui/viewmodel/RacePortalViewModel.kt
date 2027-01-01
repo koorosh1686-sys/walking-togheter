@@ -287,8 +287,8 @@ class RacePortalViewModel(
      */
     fun recoverActiveRoom() {
         val api = networkClient.api ?: return
-        if (!networkClient.hasBackendSession()) return
         viewModelScope.launch {
+            if (!networkClient.ensureBackendSessionLoaded()) return@launch
             runCatching { api.getActiveRaceRoom().data }
                 .onSuccess { room ->
                     if (room != null) {
@@ -312,11 +312,11 @@ class RacePortalViewModel(
 
     fun refreshPortal() {
         val api = networkClient.api ?: return
-        if (!networkClient.hasBackendSession()) {
-            _uiState.update { it.copy(rooms = emptyList(), myRooms = emptyList(), isLoading = false) }
-            return
-        }
         viewModelScope.launch {
+            if (!networkClient.ensureBackendSessionLoaded()) {
+                _uiState.update { it.copy(rooms = emptyList(), myRooms = emptyList(), isLoading = false) }
+                return@launch
+            }
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             runCatching { api.listRaceRooms().data.orEmpty() }
                 .onSuccess { list ->
@@ -335,8 +335,8 @@ class RacePortalViewModel(
 
     fun refreshInvitations() {
         val api = networkClient.api ?: return
-        if (!networkClient.hasBackendSession()) return
         viewModelScope.launch {
+            if (!networkClient.ensureBackendSessionLoaded()) return@launch
             runCatching { api.listPendingRaceInvitations().data.orEmpty() }
                 .onSuccess { invites ->
                     _uiState.update { it.copy(pendingInvitations = invites) }

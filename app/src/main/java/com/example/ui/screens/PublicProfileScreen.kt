@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -207,20 +208,29 @@ fun PublicProfileScreen(
                         Button(
                             onClick = { onMessageUser(profile.id) },
                             colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark),
-                            modifier = Modifier.weight(1f).height(50.dp).testTag("public_profile_message")
+                            modifier = Modifier.weight(1f).heightIn(min = 50.dp).testTag("public_profile_message")
                         ) {
                             Icon(Icons.Rounded.ChatBubbleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.friends_message))
+                            Text(
+                                text = stringResource(R.string.friends_message),
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
                         }
                         OutlinedButton(
                             onClick = { showInviteDialog = true },
                             border = BorderStroke(1.dp, LimeAccent),
-                            modifier = Modifier.weight(1f).height(50.dp).testTag("public_profile_invite_race")
+                            modifier = Modifier.weight(1f).heightIn(min = 50.dp).testTag("public_profile_invite_race")
                         ) {
                             Icon(Icons.Rounded.Flag, contentDescription = null, tint = LimeAccent, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.public_profile_invite_race), color = LimeAccent)
+                            Text(
+                                text = stringResource(R.string.public_profile_invite_race),
+                                color = LimeAccent,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
                         }
                     }
 

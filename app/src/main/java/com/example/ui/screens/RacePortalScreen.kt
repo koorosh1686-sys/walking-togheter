@@ -5,18 +5,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -100,7 +105,10 @@ fun RacePortalScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("portal_back_button")) {
                     Icon(
                         Icons.AutoMirrored.Rounded.ArrowBack,
@@ -108,20 +116,24 @@ fun RacePortalScreen(
                         tint = TextPrimary
                     )
                 }
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.portal_title),
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                        color = TextPrimary
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                     Text(
                         text = stringResource(R.string.portal_subtitle),
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                 }
             }
-            Row {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onRefresh, modifier = Modifier.testTag("portal_refresh_button")) {
                     Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.action_refresh), tint = TextSecondary)
                 }
@@ -129,11 +141,17 @@ fun RacePortalScreen(
                     onClick = { showCreateDialog = true },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = LimeAccent, contentColor = OnLimeDark),
-                    modifier = Modifier.testTag("portal_create_room_button")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("portal_create_room_button")
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.portal_new_room))
+                    Text(
+                        text = stringResource(R.string.portal_new_room),
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }
@@ -414,8 +432,9 @@ private fun RaceRoomCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Rounded.Schedule, contentDescription = null, tint = TextMuted, modifier = Modifier.size(16.dp))
                 val isEndurance = room.raceType.equals("endurance", ignoreCase = true) || room.durationMinutes >= 1440
@@ -432,9 +451,12 @@ private fun RaceRoomCard(
                 Text(
                     text = "$durationLabel · $visLabel",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
             }
+            Spacer(Modifier.width(8.dp))
             Button(
                 onClick = onPrimaryAction,
                 enabled = !isFull,
@@ -444,21 +466,24 @@ private fun RaceRoomCard(
                 ),
                 border = if (isAlreadyMember) BorderStroke(1.dp, LimeAccent) else null,
                 modifier = Modifier
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("join_room_button_${room.id}")
             ) {
                 Text(
-                    when {
+                    text = when {
                         isAlreadyMember -> stringResource(R.string.portal_enter_lobby)
                         isFull -> stringResource(R.string.portal_room_full)
                         else -> stringResource(R.string.portal_join)
-                    }
+                    },
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CreateRaceRoomDialog(
     onDismiss: () -> Unit,
@@ -479,7 +504,9 @@ private fun CreateRaceRoomDialog(
             border = BorderStroke(1.dp, PanelBorder)
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
@@ -590,7 +617,10 @@ private fun CreateRaceRoomDialog(
                     }
                 }
                 Text(stringResource(R.string.portal_visibility_label), style = MaterialTheme.typography.labelMedium, color = TextSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     listOf(
                         "PUBLIC" to stringResource(R.string.portal_visibility_public),
                         "FRIENDS_ONLY" to stringResource(R.string.portal_visibility_friends),
@@ -599,7 +629,7 @@ private fun CreateRaceRoomDialog(
                         FilterChip(
                             selected = visibility == key,
                             onClick = { visibility = key },
-                            label = { Text(label) },
+                            label = { Text(label, maxLines = 1, softWrap = false) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = LimeAccentMuted,
                                 selectedLabelColor = LimeAccent

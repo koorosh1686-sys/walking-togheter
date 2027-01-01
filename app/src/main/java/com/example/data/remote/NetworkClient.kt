@@ -176,6 +176,8 @@ class NetworkClient(
 
     fun hasBackendSession(): Boolean = backendTokenStore.hasSession()
 
+    suspend fun ensureBackendSessionLoaded(): Boolean = backendTokenStore.ensureSessionLoaded()
+
     fun isAnyUserSignedIn(): Boolean = backendTokenStore.hasSession()
 
     private fun buildLoggingInterceptor(): HttpLoggingInterceptor {

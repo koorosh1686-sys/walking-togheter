@@ -63,7 +63,8 @@ class TrackingForegroundService : Service(), SensorEventListener {
     private var accelerometerSensor: Sensor? = null
     private var gyroscopeSensor: Sensor? = null
     private var isLocationRegistered = false
-    private var areSensorsRegistered = false
+    private var areMotionSensorsRegistered = false
+    private var areStepSensorsRegistered = false
     private var lastAcceptedFixTimeMs = 0L
     private var sessionAnchorElapsedNanos = 0L
     private var sessionAnchorUtcMs = 0L
@@ -162,6 +163,13 @@ class TrackingForegroundService : Service(), SensorEventListener {
                     stopSelf()
                 }
             }
+            ACTION_REFRESH_PERMISSIONS -> {
+                if (promoteToForeground()) {
+                    registerSensors()
+                    registerLocationUpdates()
+                    startTimerLoop()
+                }
+            }
             ACTION_PAUSE -> {
                 sessionManager.setPaused(true)
                 updateNotification()
@@ -210,12 +218,36 @@ class TrackingForegroundService : Service(), SensorEventListener {
         return hasFine || hasCoarse
     }
 
+    private fun hasFineLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasActivityRecognitionPermission(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACTIVITY_RECOGNITION
+            ) == PackageManager.PERMISSION_GRANTED
+    }
+
     private fun promoteToForeground(): Boolean {
-        if (!hasLocationPermission()) {
-            Log.w(TAG, "Missing location permission; cannot start location foreground service.")
+        val hasFine = hasFineLocationPermission()
+        val hasCoarse = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) {
+            DiagnosticLog.warn("FGS", "Missing location permission; cannot start location foreground service.")
             sessionManager.setGpsError("Location permission is required for GPS tracking.")
             sessionManager.setPaused(true)
             return false
+        }
+        if (hasCoarse && !hasFine) {
+            DiagnosticLog.warn("FGS", "Coarse-only location permission granted; precise location required for accurate GPS tracking.")
+            sessionManager.setGpsError("Precise location permission is required for accurate GPS tracking.")
         }
         val notification = buildNotification()
         return try {
@@ -228,26 +260,28 @@ class TrackingForegroundService : Service(), SensorEventListener {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            DiagnosticLog.info(
+                "FGS",
+                "promoteToForeground ok session=${currentSessionToken ?: "none"} hasFine=$hasFine hasCoarse=$hasCoarse hasActivity=${hasActivityRecognitionPermission()}"
+            )
             true
         } catch (e: SecurityException) {
-            Log.w(TAG, "SecurityException starting foreground location service: ${e.message}")
+            DiagnosticLog.warn("FGS", "SecurityException starting foreground location service: ${e.message}")
+            sessionManager.setGpsError("Location permission error prevented foreground tracking. Tap retry to resume.")
             sessionManager.setPaused(true)
             false
         } catch (e: IllegalStateException) {
-            Log.w(TAG, "IllegalStateException starting foreground service: ${e.message}")
+            DiagnosticLog.warn("FGS", "IllegalStateException starting foreground service: ${e.message}")
+            sessionManager.setGpsError("Tracking paused because background location could not start. Return to the app to resume.")
             sessionManager.setPaused(true)
             false
         }
     }
 
     private fun registerSensors() {
-        if (areSensorsRegistered) return
-        stepCounterBaseline = null
-        val hasActivityPermission = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.ACTIVITY_RECOGNITION
-            ) == PackageManager.PERMISSION_GRANTED
+        val hasActivityPermission = hasActivityRecognitionPermission()
+        val hasHardwareStep = stepCounterSensor != null || stepDetectorSensor != null
+        sessionManager.updateStepSensorAvailability(hasHardwareStep && hasActivityPermission)
 
         val thread = sensorThread ?: HandlerThread("wt_sensors").apply { start() }.also {
             sensorThread = it
@@ -255,21 +289,40 @@ class TrackingForegroundService : Service(), SensorEventListener {
         }
         val handler = sensorHandler ?: Handler(thread.looper).also { sensorHandler = it }
 
-        if (hasActivityPermission) {
-            stepCounterSensor?.let {
-                sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler)
-            } ?: stepDetectorSensor?.let {
-                sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler)
+        if (!areStepSensorsRegistered) {
+            if (hasActivityPermission && hasHardwareStep) {
+                stepCounterBaseline = null
+                val registered = stepCounterSensor?.let {
+                    sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler) == true
+                } ?: stepDetectorSensor?.let {
+                    sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler) == true
+                } ?: false
+                areStepSensorsRegistered = registered
+                DiagnosticLog.info(
+                    "Sensor",
+                    "stepRegistration registered=$registered counterPresent=${stepCounterSensor != null} detectorPresent=${stepDetectorSensor != null}"
+                )
+            } else {
+                DiagnosticLog.warn(
+                    "Sensor",
+                    "stepRegistration skipped hasActivityPermission=$hasActivityPermission counterPresent=${stepCounterSensor != null} detectorPresent=${stepDetectorSensor != null}"
+                )
             }
         }
 
-        accelerometerSensor?.let {
-            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI, handler)
+        if (!areMotionSensorsRegistered) {
+            val accelOk = accelerometerSensor?.let {
+                sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI, handler) == true
+            } ?: false
+            val gyroOk = gyroscopeSensor?.let {
+                sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler) == true
+            } ?: false
+            areMotionSensorsRegistered = accelOk || gyroOk
+            DiagnosticLog.info(
+                "Sensor",
+                "motionRegistration accelOk=$accelOk (present=${accelerometerSensor != null}) gyroOk=$gyroOk (present=${gyroscopeSensor != null})"
+            )
         }
-        gyroscopeSensor?.let {
-            sensorManager?.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL, handler)
-        }
-        areSensorsRegistered = true
     }
 
     private fun registerLocationUpdates() {
@@ -342,6 +395,7 @@ class TrackingForegroundService : Service(), SensorEventListener {
                 if (baseline == null || totalSinceBoot < baseline) {
                     // Initialize baseline or recover after hardware sensor reset/rollover
                     stepCounterBaseline = totalSinceBoot
+                    DiagnosticLog.info("Sensor", "stepCounterBaseline initialized=$totalSinceBoot")
                 } else {
                     val delta = (totalSinceBoot - baseline).toInt()
                     if (delta > 0) {
@@ -384,9 +438,10 @@ class TrackingForegroundService : Service(), SensorEventListener {
 
     private fun stopTrackingAndService() {
         timerJob?.cancel()
-        if (areSensorsRegistered) {
+        if (areMotionSensorsRegistered || areStepSensorsRegistered) {
             runCatching { sensorManager?.unregisterListener(this) }
-            areSensorsRegistered = false
+            areMotionSensorsRegistered = false
+            areStepSensorsRegistered = false
         }
         sensorThread?.quitSafely()
         sensorThread = null
@@ -405,9 +460,10 @@ class TrackingForegroundService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         timerJob?.cancel()
-        if (areSensorsRegistered) {
+        if (areMotionSensorsRegistered || areStepSensorsRegistered) {
             runCatching { sensorManager?.unregisterListener(this) }
-            areSensorsRegistered = false
+            areMotionSensorsRegistered = false
+            areStepSensorsRegistered = false
         }
         sensorThread?.quitSafely()
         sensorThread = null
@@ -491,6 +547,7 @@ class TrackingForegroundService : Service(), SensorEventListener {
         private const val MULTIPLAYER_GRACE_STOP_MS = 20_000L
 
         const val ACTION_START = "com.example.tracking.START"
+        const val ACTION_REFRESH_PERMISSIONS = "com.example.tracking.REFRESH_PERMISSIONS"
         const val ACTION_PAUSE = "com.example.tracking.PAUSE"
         const val ACTION_RESUME = "com.example.tracking.RESUME"
         const val ACTION_STOP = "com.example.tracking.STOP"
